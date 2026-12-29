@@ -150,7 +150,7 @@ package enum CommandFileManager {
         var rest: [Substring] = []
         var found = false
         for line in lines.dropFirst() {
-            if line.trimmingCharacters(in: .whitespaces) == "---" {
+            if !found && line.trimmingCharacters(in: .whitespaces) == "---" {
                 found = true
                 continue
             }
@@ -175,17 +175,17 @@ package enum CommandFileManager {
         guard fileManager.fileExists(atPath: url.path) else { return nil }
         let body = body(of: url)
         guard !body.isEmpty else { return nil }
-        let arg = argument.trimmingCharacters(in: .whitespacesAndNewlines)
         let placeholder = #/\{\{(?:input|argument)\}\}/#
         var rendered = ""
         var cursor = body.startIndex
         for match in body.matches(of: placeholder) {
             rendered.append(contentsOf: body[cursor..<match.range.lowerBound])
-            rendered.append(contentsOf: arg)
+            rendered.append(contentsOf: argument)
             cursor = match.range.upperBound
         }
         rendered.append(contentsOf: body[cursor...])
-        return rendered.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Keep every supplied argument byte; retain the prior empty-result contract.
+        return rendered.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : rendered
     }
 
     // MARK: - Write

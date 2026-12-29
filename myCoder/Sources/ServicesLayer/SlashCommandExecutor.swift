@@ -72,7 +72,7 @@ package struct SlashCommandExecutor {
             // user's argument substituted (plan Раздел 5 Блок 3; SET-07).
             let template = CommandFileManager.templateBody(
                 named: command.name,
-                argument: parsed.argument,
+                argument: parsed.literalArgument,
                 homeDirectory: homeDirectory
             )
             let instruction = template ?? "/\(command.name) \(parsed.argument)"
@@ -111,15 +111,15 @@ package struct SlashCommandExecutor {
         case .compact:
             return .compactConversation
         case .explain:
-            return .injectInstruction("Read the specified file or attached code. Explain it line by line with concrete references, without making changes. Target: \(parsed.argument)")
+            return .injectInstruction("Read the specified file or attached code. Explain it line by line with concrete references, without making changes. Target: \(parsed.literalArgument)")
         case .fix:
-            return .injectInstruction("Reproduce the bug, inspect the relevant code and recent errors, implement a minimal fix allowed by the current mode, run a regression check and report the result. Bug: \(parsed.argument)")
+            return .injectInstruction("Reproduce the bug, inspect the relevant code and recent errors, implement a minimal fix allowed by the current mode, run a regression check and report the result. Bug: \(parsed.literalArgument)")
         case .refactor:
-            return .injectInstruction("Inspect callers and tests, refactor preserving behavior and public contracts, then verify the changes. Target: \(parsed.argument)")
+            return .injectInstruction("Inspect callers and tests, refactor preserving behavior and public contracts, then verify the changes. Target: \(parsed.literalArgument)")
         case .document:
-            return .injectInstruction("Read the implementation and update its documentation or comments with accurate usage and limitations. Target: \(parsed.argument)")
+            return .injectInstruction("Read the implementation and update its documentation or comments with accurate usage and limitations. Target: \(parsed.literalArgument)")
         case .debug:
-            return .injectInstruction("Reproduce the issue, trace its cause, test a hypothesis, then report evidence and the next corrective step. Issue: \(parsed.argument)")
+            return .injectInstruction("Reproduce the issue, trace its cause, test a hypothesis, then report evidence and the next corrective step. Issue: \(parsed.literalArgument)")
         }
     }
 }

@@ -242,6 +242,22 @@ struct CommandFileManagerTests {
         #expect(empty == "Input: . Again: . Unrelated: {{other}}.")
     }
 
+    @Test func bodyPreservesMarkdownSeparatorsAfterFrontmatter() {
+        let content = "---\nname: fixture\n---\n\nBefore\n---\nAfter\n  ---  \nLast"
+        #expect(CommandFileManager.body(in: content) == "Before\n---\nAfter\n  ---  \nLast")
+    }
+
+    @Test func templateBodyPreservesLiteralArgumentBytesAtBothEdges() throws {
+        let home = try makeTempHome()
+        defer { do { try FileManager.default.removeItem(at: home) } catch { Issue.record(error) } }
+        try CommandFileManager.create(name: "literal-topic", description: "",
+            template: "{{input}}\n---\n{{argument}}", homeDirectory: home)
+        let argument = "  first {{argument}}\n\tsecond  "
+        let actual = try #require(CommandFileManager.templateBody(
+            named: "literal-topic", argument: argument, homeDirectory: home))
+        #expect(actual.utf8.elementsEqual((argument + "\n---\n" + argument).utf8))
+    }
+
     @Test func templateBodyReturnsNilForMissingCommand() {
         let home = FileManager.default.temporaryDirectory
         let injected = CommandFileManager.templateBody(named: "not-there", argument: "", homeDirectory: home)

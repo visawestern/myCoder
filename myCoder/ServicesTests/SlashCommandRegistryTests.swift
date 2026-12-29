@@ -59,6 +59,25 @@ struct SlashCommandRegistryTests {
         #expect(p?.argument == "")
     }
 
+    @Test func explicitInstructionCommandsAcceptMultilineLiteralArgumentsWithoutChangingLocalGrammar() throws {
+        let literal = "  first line\n\tsecond  "
+        for command in ["explain", "fix", "refactor", "document", "debug"] {
+            let parsed = try #require(SlashCommandRegistry.parse("/\(command)\n" + literal))
+            #expect(parsed.name == command)
+            #expect(parsed.argument == "first line\n\tsecond")
+            #expect(parsed.literalArgument.utf8.elementsEqual(literal.utf8))
+        }
+        let custom = try #require(SlashCommandRegistry.parse("/describe-topic " + literal))
+        #expect(custom.argument == "first line\n\tsecond")
+        #expect(custom.literalArgument.utf8.elementsEqual(literal.utf8))
+
+        let goal = try #require(SlashCommandRegistry.parse("/goal   existing task  "))
+        #expect(goal.argument == "existing task")
+        let notLocal = try #require(SlashCommandRegistry.parse("/commit\nextra arguments"))
+        #expect(SlashCommandRegistry.resolve(notLocal, in: SlashCommandRegistry.builtInCommands) == nil)
+        #expect(!BuiltInSlashCommand.isLocalInput("/commit\nextra arguments"))
+    }
+
     @Test func parseIgnoresNonCommandText() {
         #expect(SlashCommandRegistry.parse("hello world") == nil)
         #expect(SlashCommandRegistry.parse("") == nil)

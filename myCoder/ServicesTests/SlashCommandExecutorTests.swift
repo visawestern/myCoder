@@ -48,6 +48,34 @@ struct SlashCommandExecutorTests {
         }
     }
 
+    @Test func instructionAndCustomTemplateKeepLiteralArgumentBytesWithoutRunningAnything() throws {
+        let literal = "  first {{argument}}\n\tsecond  "
+        let executor = SlashCommandExecutor(hasGitRepo: false)
+        for command in ["explain", "fix", "refactor", "document", "debug"] {
+            guard case let .injectInstruction(prompt) = executor.execute("/\(command)\n" + literal) else {
+                Issue.record("Expected model instruction for \(command)")
+                continue
+            }
+            #expect(prompt.utf8.suffix(literal.utf8.count).elementsEqual(literal.utf8))
+        }
+        #expect(executor.execute("/goal   existing task  ") == .goal(.create(title: "existing task")))
+
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-literal-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { do { try FileManager.default.removeItem(at: home) } catch { Issue.record(error) } }
+        try CommandFileManager.create(name: "literal-topic", description: "", template: "{{input}}",
+                                      homeDirectory: home)
+        let custom = SlashCommand(id: "custom.fixture", name: "literal-topic", description: "",
+            kind: .custom(path: CommandFileManager.fileURL(name: "literal-topic", homeDirectory: home).path),
+            icon: "terminal")
+        let customExecutor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home)
+        guard case let .injectInstruction(prompt) = customExecutor.execute("/literal-topic " + literal) else {
+            Issue.record("Expected literal template expansion"); return
+        }
+        #expect(prompt.utf8.elementsEqual(literal.utf8))
+    }
+
     @Test func unknownCommandListsAvailable() {
         let exec = SlashCommandExecutor(hasGitRepo: true)
         let action = exec.execute("/nonexistent")

@@ -91,6 +91,16 @@ package enum BuiltInSlashCommand: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Only explicit model-instruction commands also accept a newline or tab
+    /// immediately after the name. Local side-effect commands keep their
+    /// existing invocation grammar and admission checks.
+    fileprivate var acceptsLiteralInstructionArgument: Bool {
+        switch self {
+        case .explain, .fix, .refactor, .document, .debug: return true
+        default: return false
+        }
+    }
+
     /// Whether the command needs a git repository in the current workspace.
     package var requiresGit: Bool {
         switch self {
@@ -136,10 +146,13 @@ package enum SlashCommandRegistry {
     package struct ParsedCommand: Equatable {
         package let name: String
         package let argument: String
+        /// Exact bytes following the first separator; used only in model prompts.
+        package let literalArgument: String
 
-        package init(name: String, argument: String) {
+        package init(name: String, argument: String, literalArgument: String? = nil) {
             self.name = name
             self.argument = argument
+            self.literalArgument = literalArgument ?? argument
         }
     }
 
@@ -151,15 +164,29 @@ package enum SlashCommandRegistry {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("/") else { return nil }
         let afterSlash = String(trimmed.dropFirst())
-        guard let firstSpace = afterSlash.firstIndex(of: " ") else {
+        let separator: String.Index?
+        if let whitespace = afterSlash.firstIndex(where: { $0.isWhitespace }),
+           let builtIn = BuiltInSlashCommand(rawValue: String(afterSlash[..<whitespace])),
+           builtIn.acceptsLiteralInstructionArgument {
+            separator = whitespace
+        } else {
+            separator = afterSlash.firstIndex(of: " ")
+        }
+        guard let separator else {
             guard !afterSlash.isEmpty else { return nil }
             return ParsedCommand(name: afterSlash, argument: "")
         }
-        let name = String(afterSlash[..<firstSpace])
-        let argument = String(afterSlash[afterSlash.index(after: firstSpace)...])
+        let name = String(afterSlash[..<separator])
+        let argument = String(afterSlash[afterSlash.index(after: separator)...])
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return nil }
-        return ParsedCommand(name: name, argument: argument)
+        // Keep the normalized argument for existing local command semantics.
+        // For explicit model instructions use the original text after just
+        // the first delimiter, including code indentation and terminal newline.
+        let originalAfterName = text.drop(while: { $0.isWhitespace }).dropFirst(name.count + 1)
+        let literalArgument = originalAfterName.first?.isWhitespace == true
+            ? String(originalAfterName.dropFirst()) : argument
+        return ParsedCommand(name: name, argument: argument, literalArgument: literalArgument)
     }
 
     /// Resolve a parsed command against the registry.
