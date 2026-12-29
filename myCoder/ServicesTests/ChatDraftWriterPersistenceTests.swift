@@ -158,6 +158,25 @@ struct ChatDraftWriterPersistenceTests {
         #expect(try db.getSessionDraft(sessionId: "tested").text == nil)
     }
 
+    @Test("Queued saves survive the end of the caller's log scope")
+    func rapidSavesAcrossScopes() throws {
+        let fixture = try Fixture()
+        let logs = Mutex<[String]>([])
+        fixture.whileWritesPaused {
+            for number in 0..<100 {
+                fixture.writer.save(sessionID: "tested", text: "draft-\(number)", images: [], files: [])
+            }
+            AppLog.$failureSink.withValue({ line in logs.withLock { $0.append(line) } }) {
+                fixture.writer.save(sessionID: "missing", text: "sensitive", images: [], files: [])
+            }
+            fixture.writer.save(sessionID: "control", text: "separate", images: [], files: [])
+        }
+        fixture.waitForWrites()
+        #expect(try fixture.database.getSessionDraft(sessionId: "tested").text == "draft-99")
+        #expect(try fixture.database.getSessionDraft(sessionId: "control").text == "separate")
+        #expect(logs.withLock { $0.count == 1 && !$0[0].contains("sensitive") })
+    }
+
     private final class Fixture {
         let directory: URL
         let database: DatabaseManager

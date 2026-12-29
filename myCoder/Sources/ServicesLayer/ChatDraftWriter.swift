@@ -170,13 +170,13 @@ package final class ChatDraftWriter: Sendable {
         state[sessionID] = current
         let revision = current.revision
         let failureSink = AppLog.failureSink
+        // GCD work items can outlive the caller's Swift task. Pass the callback
+        // explicitly instead of installing task-local state on a dispatch worker.
         queue.async {
-            AppLog.$failureSink.withValue(failureSink) {
-                let result = self.persist(sessionID: sessionID, snapshot: snapshot,
-                                          revision: revision, keepForRetry: completion == nil,
-                                          onStatusChange: onStatusChange)
-                completion?(result)
-            }
+            let result = self.persist(sessionID: sessionID, snapshot: snapshot,
+                                      revision: revision, keepForRetry: completion == nil,
+                                      onStatusChange: onStatusChange, failureSink: failureSink)
+            completion?(result)
         }
     }
 
@@ -185,7 +185,8 @@ package final class ChatDraftWriter: Sendable {
     /// - What: old writes cannot clear a newer pending snapshot or its warning.
     /// - Dependencies: `DatabaseManager.setSessionDraft`, `AppLog`.
     private func persist(sessionID: String, snapshot: Snapshot, revision: UInt64,
-                         keepForRetry: Bool, onStatusChange: StatusChange?) -> Result<Snapshot, Error> {
+                         keepForRetry: Bool, onStatusChange: StatusChange?,
+                         failureSink: (@Sendable (String) -> Void)?) -> Result<Snapshot, Error> {
         let failure: PersistenceFailure?
         do {
             let updated = try database().setSessionDraft(
@@ -209,7 +210,13 @@ package final class ChatDraftWriter: Sendable {
             current.pending = current.failedComposerEdit.map { Pending(snapshot: $0, inFlight: false) }
             return wasFailed != current.failed
         }
-        if let failure, statusChanged || !keepForRetry { AppLog.reportFailure("Write composer draft", error: failure) }
+        if let failure, statusChanged || !keepForRetry {
+            if let failureSink {
+                failureSink(AppLog.failureLine(context: "Write composer draft", error: failure))
+            } else {
+                AppLog.reportFailure("Write composer draft", error: failure)
+            }
+        }
         if statusChanged, let onStatusChange {
             Task { @MainActor in onStatusChange() }
         }
