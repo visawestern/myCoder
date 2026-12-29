@@ -7,14 +7,35 @@ package struct ModelPickerDropdown: View {
     @EnvironmentObject package var appState: AppState
     /// Модели внутренних запросов приложения (`@Observable`).
     private var internalStore: InternalModelStore { appState.environment.internalModels }
-    @State private var presentation = ModelDropdownPresentationState()
+    @State var presentation = ModelDropdownPresentationState()
+
+    private struct RevealInput: Equatable {
+        let providerID: String
+        let selected: String
+        let models: [String]
+
+        // Distinct provider/model bytes are distinct inventory visits.
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.providerID.utf8.elementsEqual(rhs.providerID.utf8)
+                && lhs.selected.utf8.elementsEqual(rhs.selected.utf8)
+                && lhs.models.count == rhs.models.count
+                && zip(lhs.models, rhs.models).allSatisfy { $0.0.utf8.elementsEqual($0.1.utf8) }
+        }
+    }
+
+    private var search: String { presentation.query(for: appState.selectedProviderID) }
+    private var matching: [String] { ModelDropdownPresentationState.matching(models, query: search) }
+    private var currentModel: String { appState.effectiveSelectedModel() }
+    private var revealInput: RevealInput {
+        RevealInput(providerID: appState.selectedProviderID, selected: currentModel, models: models)
+    }
 
     private var models: [String] {
         appState.modelsForSelectedProvider
     }
 
     private var groups: [(prefix: String?, models: [String])] {
-        ModelGroupingLogic.groupedModels(models)
+        ModelGroupingLogic.groupedModels(matching)
     }
 
     /// Flat list of headers and rows for the dropdown. A single flat list keeps
@@ -49,6 +70,7 @@ package struct ModelPickerDropdown: View {
     package var body: some View {
         Button {
             presentation.isPresented.toggle()
+            revealSelection(revealInput)
         } label: {
             HStack(spacing: 4) {
                 if selectedIsInternal {
@@ -76,6 +98,86 @@ package struct ModelPickerDropdown: View {
         }
     }
 
+    /// - Input: Current provider, selection and inventory.
+    /// - Output: Updated disclosure groups for the current search draft.
+    /// - What: Recompute on opening or whenever the provider input changes.
+    /// - Dependencies: ModelDropdownPresentationState.
+    private func revealSelection(_ input: RevealInput) {
+        presentation.refreshDisclosure(models: input.models, providerID: input.providerID, selected: input.selected)
+    }
+
+    private var searchBar: some View {
+        let providerID = appState.selectedProviderID
+        let query = Binding(
+            get: { presentation.query(for: providerID) },
+            set: { value in
+                guard presentation.isPresented,
+                      appState.selectedProviderID.utf8.elementsEqual(providerID.utf8) else { return }
+                presentation.setQuery(value, providerID: providerID, selected: currentModel, models: models)
+            }
+        )
+        return HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").foregroundColor(Color.mimo.textMuted)
+            TextField(L.t(.locFilterModels), text: query)
+                .textFieldStyle(.plain)
+                .accessibilityIdentifier("composerModelSearch")
+            if !search.isEmpty {
+                Button { query.wrappedValue = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .help(L.t(.locClear))
+                    .accessibilityLabel(L.t(.locClear))
+            }
+        }
+        .interfaceFont(size: 12)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.mimo.subtleFill, in: RoundedRectangle(cornerRadius: 8))
+        .padding(8)
+    }
+
+    private var modelList: some View {
+        let disclosure = presentation
+        let revision = disclosure.scrollRevision
+        let input = revealInput
+        let rows = dropdownItems
+        let rowMeta = buildRowMetadata(for: matching)
+        return ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if matching.isEmpty {
+                        Text(L.t(.locNoModelsMatchFilter)).padding(12)
+                    }
+                    ForEach(rows) { item in
+                        switch item {
+                        case .groupHeader(let key, let prefix, let count):
+                            groupHeader(key: key, prefix: prefix, count: count)
+                        case .familyHeader(let key, let family, let count):
+                            familyHeader(key: key, family: family, count: count)
+                        case .model(let modelID):
+                            modelRow(modelID, rowMeta[modelID] ?? ModelPickerRowMetadata(),
+                                     input: input,
+                                     receipt: disclosure.rowReceipt(providerID: input.providerID, modelID: modelID))
+                        }
+                    }
+                }
+                .padding(8)
+            }
+            .frame(maxHeight: 320)
+            .task(id: revision) {
+                await Task.yield()
+                guard !Task.isCancelled, presentation.isPresented,
+                      presentation.scrollRevision == revision,
+                      presentation.actionRevision == disclosure.actionRevision,
+                      revealInput == input else { return }
+                switch ModelDropdownPresentationState.scrollTarget(in: self.dropdownItems, selected: input.selected) {
+                case .selected(let id): reader.scrollTo(id, anchor: .center)
+                case .first(let id): reader.scrollTo(id, anchor: .top)
+                case nil: break
+                }
+            }
+        }
+    }
+
     private var dropdownContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             if appState.selectedProviderID.isEmpty {
@@ -89,23 +191,9 @@ package struct ModelPickerDropdown: View {
                     .foregroundColor(Color.mimo.textMuted)
                     .padding(12)
             } else {
-                let rowMeta = buildRowMetadata(for: models)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(dropdownItems) { item in
-                            switch item {
-                            case .groupHeader(let key, let prefix, let count):
-                                groupHeader(key: key, prefix: prefix, count: count)
-                            case .familyHeader(let key, let family, let count):
-                                familyHeader(key: key, family: family, count: count)
-                            case .model(let modelID):
-                                modelRow(modelID, rowMeta[modelID] ?? ModelPickerRowMetadata())
-                            }
-                        }
-                    }
-                    .padding(8)
-                }
-                .frame(maxHeight: 320)
+                searchBar
+                Divider()
+                modelList
                 Divider()
                 Button {
                     presentation.isPresented = false
@@ -129,92 +217,20 @@ package struct ModelPickerDropdown: View {
         }
         .frame(width: 430)
         .background(Color.mimo.background)
-    }
-
-    /// - Input: ключ группы, префикс, число моделей.
-    /// - Output: кнопка-заголовок группы.
-    /// - What: раскрывает/сворачивает группу с анимацией.
-    /// - Dependencies: `presentation`.
-    private func groupHeader(key: String, prefix: String?, count: Int) -> some View {
-        let isExpanded = presentation.expandedGroups.contains(key)
-        return Button {
-            withAnimation(.easeInOut(duration: 0.16)) {
-                presentation.toggleGroup(key)
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .interfaceFont(size: 9, weight: .bold)
-                    .foregroundColor(Color.mimo.brand)
-                    .frame(width: 10)
-                Image(systemName: "cube.fill")
-                    .interfaceFont(size: 9)
-                    .foregroundColor(Color.mimo.textMuted)
-                Text(prefix ?? L.t(AppLocalizationKey.locAllModels))
-                    .interfaceFont(size: 10, weight: .semibold, design: .monospaced)
-                    .foregroundColor(Color.mimo.textSecondary)
-                Text(L.t(AppLocalizationKey.locModelsCount, count))
-                    .interfaceFont(size: 9)
-                    .foregroundColor(Color.mimo.textMuted)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.mimo.backgroundAlt)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HandCursorButtonStyle())
-    }
-
-    /// Второй уровень: семейство моделей внутри категории провайдера.
-    /// По умолчанию закрыто — открытие родителя не раскрывает семейства.
-    /// - Input: `key` — String, `family` — String, `count` — Int
-    /// - Output: some View
-    /// - What: Второй уровень: семейство моделей внутри категории провайдера. По умолчанию закрыто — открытие родителя не раскрывает семейства.
-    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
-    private func familyHeader(key: String, family: String, count: Int) -> some View {
-        let isExpanded = presentation.expandedFamilies.contains(key)
-        return Button {
-            withAnimation(.easeInOut(duration: 0.16)) {
-                presentation.toggleFamily(key)
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .interfaceFont(size: 8, weight: .bold)
-                    .foregroundColor(Color.mimo.textMuted)
-                    .frame(width: 9)
-                Text(family)
-                    .interfaceFont(size: 10, weight: .medium, design: .monospaced)
-                    .foregroundColor(Color.mimo.textSecondary)
-                Text("\(count)")
-                    .interfaceFont(size: 8, weight: .medium, design: .monospaced)
-                    .foregroundColor(Color.mimo.textMuted)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(Color.mimo.surface)
-                    .clipShape(Capsule())
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, 6)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HandCursorButtonStyle())
+        .onChange(of: revealInput) { _, input in revealSelection(input) }
     }
 
     /// - Input: id модели и метаданные строки.
     /// - Output: строка модели.
     /// - What: выбирает модель по нажатию и показывает бейджи и параметры.
     /// - Dependencies: `InternalModelRef`, `appState`, `ModelPickerRowMetadata`.
-    private func modelRow(_ modelID: String, _ meta: ModelPickerRowMetadata) -> some View {
-        let ref = InternalModelRef(providerID: appState.selectedProviderID, modelID: modelID)
+    private func modelRow(_ modelID: String, _ meta: ModelPickerRowMetadata, input: RevealInput,
+                          receipt: ModelDropdownPresentationState.RowReceipt?) -> some View {
+        let ref = InternalModelRef(providerID: input.providerID, modelID: modelID)
         return HStack(alignment: .top, spacing: 2) {
             Button {
+                guard revealInput == input, let receipt, presentation.permitsRowAction(receipt,
+                    providerID: appState.selectedProviderID, rows: dropdownItems) else { return }
                 appState.selectModel(modelID)
                 presentation.isPresented = false
             } label: {
@@ -263,6 +279,10 @@ package struct ModelPickerDropdown: View {
             .buttonStyle(HandCursorButtonStyle())
 
             Button {
+                guard revealInput == input, let receipt, presentation.permitsRowAction(receipt,
+                    providerID: appState.selectedProviderID, rows: dropdownItems),
+                    let current = buildRowMetadata(for: [modelID])[modelID],
+                    current.canBeInternal, current.isInternal == meta.isInternal else { return }
                 if meta.isInternal {
                     internalStore.remove(ref)
                 } else {

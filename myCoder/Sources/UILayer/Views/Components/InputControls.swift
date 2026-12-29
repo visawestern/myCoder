@@ -56,7 +56,7 @@ package struct AccessLevelMenu: View {
                 Image(systemName: appState.accessLevel.icon)
                     .interfaceFont(size: 11)
                 if !compact {
-                    Text(appState.accessLevel.displayName)
+                    Text(ComposerSelectorLabelLogic.truncate(appState.accessLevel.displayName))
                         .interfaceFont(size: 11)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -174,7 +174,7 @@ package struct ProviderSelectorMenu: View {
                     Image(systemName: "server.rack")
                         .interfaceFont(size: 11)
                 } else {
-                    Text(selectedName)
+                    Text(ComposerSelectorLabelLogic.truncate(selectedName))
                         .interfaceFont(size: 11)
                         .lineLimit(1)
                         .truncationMode(.tail)
