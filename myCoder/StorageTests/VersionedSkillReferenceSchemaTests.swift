@@ -39,9 +39,10 @@ struct VersionedSkillReferenceSchemaTests {
             _ = try manager.loadOrInitializeInterfaceLayout()
             layout = try manager.updateInterfaceLayout(.sidebar, width: 315)
             // Simulate a genuine v11 file: retain every old object and row,
-            // remove only the new, empty v12 objects and version stamp.
+            // remove only empty objects and version stamps newer than v11.
             try VersionedSkillReferenceSchema.dropForExplicitReset(on: sql)
-            try sql.run("DELETE FROM schema_version WHERE version=12")
+            try sql.execute("DROP TABLE IF EXISTS main.personal_skill_note")
+            try sql.run("DELETE FROM schema_version WHERE version>11")
             try sql.run("INSERT INTO schema_version(version,migrated_at) VALUES(11,1704067200)")
         }
         manager.disconnectForReset()
@@ -49,7 +50,7 @@ struct VersionedSkillReferenceSchemaTests {
         let currentGeneration = try #require(manager.startupReadReceipt)
         #expect(previousGeneration != currentGeneration)
         let sql = try #require(manager.db)
-        #expect(try integer(sql, "SELECT MAX(version) FROM schema_version") == 12)
+        #expect(try integer(sql, "SELECT MAX(version) FROM schema_version") == Int64(DatabaseManager.schemaVersion))
         #expect(try integer(sql, "SELECT COUNT(*) FROM versioned_skill_edition") == 2)
         #expect(try integer(sql, "SELECT COUNT(*) FROM versioned_skill_body") == 2)
         #expect(try integer(sql, "SELECT edition_id FROM versioned_skill_head") == originalHead)

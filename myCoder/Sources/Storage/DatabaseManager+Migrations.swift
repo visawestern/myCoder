@@ -145,6 +145,8 @@ extension DatabaseManager {
         try VersionedSkillCatalogSchema.ensure(on: db)
         // v12: separate editorial reference facts, initially empty.
         try VersionedSkillReferenceSchema.ensure(on: db)
+        // v13: personal notes never replace a reviewed edition.
+        try PersonalSkillNoteSchema.ensure(on: db)
     }
 
     /// - Input: migration label and the same connection that will change the schema.
@@ -237,6 +239,9 @@ extension DatabaseManager {
             // Separately reviewed notes, no changes to v11 guide editions or selection.
             try backupDatabaseBeforeMigrationIfPossible(label: "v12", on: db)
             try VersionedSkillReferenceSchema.ensure(on: db)
+        case 13:
+            try backupDatabaseBeforeMigrationIfPossible(label: "v13", on: db)
+            try PersonalSkillNoteSchema.ensure(on: db)
         default:
             break
         }
@@ -262,6 +267,7 @@ extension DatabaseManager {
     package func reset() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
+        try db.execute("DROP TABLE IF EXISTS main.personal_skill_note")
         try VersionedSkillReferenceSchema.dropForExplicitReset(on: db)
         try VersionedSkillCatalogSchema.dropForExplicitReset(on: db)
         // Drop all tables (включая таблицы поздних миграций — иначе reset
