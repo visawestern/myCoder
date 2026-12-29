@@ -89,6 +89,46 @@ final class RequestRetryPolicyTests: XCTestCase {
         XCTAssertEqual(total, 1, accuracy: 0.001, "сон прерван после первого шага 0.5 с")
     }
 
+    func testButtonTicketInterruptsExactlyOneWait() async throws {
+        let signal = RetryNowSignal()
+        var firstTicket: UUID?
+        let firstInterrupted = try await RequestRetryPolicy.sleep(30, retryNow: signal, sleep: { _ in
+            guard let ticket = signal.requestableWaitID else { return XCTFail("Missing active wait") }
+            firstTicket = ticket
+            signal.request(inWait: ticket)
+            signal.request(inWait: ticket)
+        }, elapsedClock: { 0 })
+        XCTAssertTrue(firstInterrupted)
+        XCTAssertNil(signal.requestableWaitID)
+        let stale = try XCTUnwrap(firstTicket)
+        signal.request(inWait: stale)
+        var polls = 0
+        let secondInterrupted = try await RequestRetryPolicy.sleep(1, retryNow: signal, sleep: { _ in
+            polls += 1
+            signal.request(inWait: stale)
+        }, elapsedClock: { 0 })
+        XCTAssertFalse(secondInterrupted)
+        XCTAssertEqual(polls, 2)
+    }
+
+    func testConsumedAndCancelledButtonRequestsNeverRearm() throws {
+        let signal = RetryNowSignal()
+        signal.setWaiting(true)
+        let first = try XCTUnwrap(signal.requestableWaitID)
+        signal.request(inWait: first)
+        XCTAssertTrue(signal.consume())
+        signal.request(inWait: first)
+        XCTAssertFalse(signal.consume())
+        signal.setWaiting(false)
+        signal.setWaiting(true)
+        let second = try XCTUnwrap(signal.requestableWaitID)
+        XCTAssertNotEqual(first, second)
+        signal.request(inWait: second)
+        signal.setWaiting(false)
+        XCTAssertFalse(signal.consume())
+        XCTAssertFalse(signal.isWaiting)
+    }
+
     func testWithRetriesSucceedsAfterARetry() async throws {
         var calls = 0
         let result = try await RequestRetryPolicy.withRetries(attempts: 3, sleep: { _ in }) {

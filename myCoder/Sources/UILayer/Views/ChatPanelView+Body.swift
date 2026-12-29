@@ -274,38 +274,48 @@ extension ChatPanelView {
     }
 
     /// - Input: current visible generation state (the caller owns the condition).
-    /// - Output: the original live chat generation indicator, unchanged.
-    /// - What: isolate the existing row builder without adding a view wrapper.
+    /// - Output: the live indicator in a bounded chat column.
+    /// - What: keep the status and retry button inside the chat width.
     /// - Dependencies: scene panel visibility and existing phase/status controls.
     private func chatFeedGenerationIndicator() -> some View {
-        HStack(spacing: 8) {
-            // Звёздочка по запросу владельца открывает консоль
-            // генерации этого чата (лог каждого действия со временем).
-            Button {
-                // Без анимации: раскладка не должна «плыть» при открытии
-                // консоли (живой отчёт 17.12).
-                WorkspacePanelVisibilityPresentation.resolved(
-                    workspacePanelVisibility, fallback: appState.layout).activateConsole(.generationIndicator)
-            } label: {
-                Image(systemName: "sparkle")
-                    .interfaceFont(size: 12)
-                    .foregroundColor(Color.mimo.brand)
+        GenerationRowLayout {
+            HStack(spacing: 8) {
+                // Звёздочка по запросу владельца открывает консоль
+                // генерации этого чата (лог каждого действия со временем).
+                Button {
+                    // Без анимации: раскладка не должна «плыть» при открытии
+                    // консоли (живой отчёт 17.12).
+                    WorkspacePanelVisibilityPresentation.resolved(
+                        workspacePanelVisibility, fallback: appState.layout).activateConsole(.generationIndicator)
+                } label: {
+                    Image(systemName: "sparkle")
+                        .interfaceFont(size: 12)
+                        .foregroundColor(Color.mimo.brand)
+                }
+                .buttonStyle(.plain)
+                .help(L.t("Generation log"))
+                .accessibilityIdentifier("generationLogButton")
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.7)
+                // Подпись из единого состояния хода (книга, п. 4.3).
+                GenerationPhaseText(sessionID: messageStore.currentSessionID)
+                // Ошибка запроса / повтор / ожидание одобрения — временно рядом.
+                GenerationStatusText(sessionID: messageStore.currentSessionID,
+                                     visitID: messageStore.partsHydrationVisitID,
+                                     retryCenter: appState.environment.turnPhases,
+                                     store: appState.environment.console.store) {
+                    let visible = messageStore.currentSessionID
+                    let selected = appState.selectedSession?.id
+                    let matches = visible.map { selected?.utf8.elementsEqual($0.utf8) == true } ?? false
+                    return (matches ? visible : nil, messageStore.partsHydrationVisitID)
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .help(L.t("Generation log"))
-            .accessibilityIdentifier("generationLogButton")
-            ProgressView()
-                .controlSize(.small)
-                .scaleEffect(0.7)
-            // Подпись из единого состояния хода (книга, п. 4.3).
-            GenerationPhaseText(sessionID: messageStore.currentSessionID)
-            // Ошибка запроса / повтор / ожидание одобрения — временно рядом.
-            GenerationStatusText(sessionID: messageStore.currentSessionID, retrySignal: retryNowSignal,
-                                 store: appState.environment.console.store)
-            Spacer(minLength: 0)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .transition(.opacity)
         .accessibilityIdentifier("chatGenerationIndicator")
     }

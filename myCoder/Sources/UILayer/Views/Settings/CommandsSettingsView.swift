@@ -106,13 +106,19 @@ package struct CommandsSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Text(L.t(AppLocalizationKey.locBuiltInCommands))
-                .interfaceFont(size: 10, weight: .medium)
-                .foregroundColor(Color.mimo.textMuted)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.mimo.subtleFill)
-                .clipShape(Capsule())
+            if case .builtIn(let action) = cmd.kind, let request = ComposerCommandRequest.settingsAction(for: action) {
+                let title = request.insertsDraft ? L.t(AppLocalizationKey.locInsertCommand)
+                    : CommandActionCopy.run.text(appState.appLanguage == .russian)
+                Button(title) { appState.requestComposerCommand(request) }
+            } else {
+                Text(L.t(AppLocalizationKey.locBuiltInCommands))
+                    .interfaceFont(size: 10, weight: .medium)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.mimo.subtleFill)
+                    .clipShape(Capsule())
+            }
         }
         .padding(12)
         .background(Color.mimo.surface)
@@ -149,6 +155,12 @@ package struct CommandsSettingsView: View {
                 }
             }
             Spacer()
+            let insertion = ComposerCommandRequest.settingsAction(forCustom: command)
+            Button(L.t(AppLocalizationKey.locInsertCommand)) {
+                guard let insertion else { return }
+                appState.requestComposerCommand(insertion)
+            }
+            .disabled(insertion == nil)
             Button(command.isEnabled ? L.t(AppLocalizationKey.locDisable) : L.t(AppLocalizationKey.locEnable)) {
                 CommandFileManager.setEnabled(command.name, enabled: !command.isEnabled)
                 reload()

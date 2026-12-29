@@ -79,7 +79,8 @@ package enum SendReadinessLogic {
         serverProviderIDs: [String] = [],
         webConnected: Bool? = nil
     ) -> Bool {
-        MessageSendValidation.canSend(text: text, images: images, files: files)
+        if BuiltInSlashCommand.isLocalInput(text) { return true }
+        return MessageSendValidation.canSend(text: text, images: images, files: files)
             && sendValidationError(modelID: modelID, providerID: providerID) == nil
             && connectionValidationError(
                 serverConnected: serverConnected,
@@ -116,6 +117,7 @@ package enum SendReadinessReason {
         webConnected: Bool? = nil,
         effectiveModelID: String? = nil
     ) -> String? {
+        if BuiltInSlashCommand.isLocalInput(text) { return nil }
         // Empty input blocks send with an actionable message (Round 8 P1: the
         // disabled button must explain WHY). Visibility is gated by the UI
         // (InputViews.displayedReason), not by hiding the reason here.

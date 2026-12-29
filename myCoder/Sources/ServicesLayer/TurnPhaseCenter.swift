@@ -18,6 +18,13 @@ package final class TurnPhaseCenter {
         fileprivate let nonce: UUID
     }
 
+    /// A retry affordance belongs to one attempt and one visit of its chat.
+    package struct RetryPresentation: Sendable {
+        fileprivate let turn: Turn
+        fileprivate let visitID: UUID
+        package let signal: RetryNowSignal
+    }
+
     @Observable
     fileprivate final class PhaseObservation {
         var revision: UInt = 0
@@ -27,6 +34,7 @@ package final class TurnPhaseCenter {
         let turn: Turn
         var machine: TurnPhaseMachine
         let observation: PhaseObservation
+        let retrySignal: RetryNowSignal
         var onTerminal: (@MainActor (TurnPhase) -> Void)?
     }
 
@@ -60,6 +68,7 @@ package final class TurnPhaseCenter {
         let observation = previous?.observation ?? PhaseObservation()
         let carriesReceipt = previousTurn != nil && previous?.turn == previousTurn
         store(Entry(turn: turn, machine: machine, observation: observation,
+                    retrySignal: RetryNowSignal(),
                     onTerminal: carriesReceipt ? previous?.onTerminal : nil), for: scope)
         if !carriesReceipt { previous?.onTerminal?(.cancelled) }
         return turn
@@ -94,6 +103,39 @@ package final class TurnPhaseCenter {
     package func isActive(_ turn: Turn) -> Bool {
         guard let entry = entries[turn.sessionID ?? ""], entry.turn == turn else { return false }
         return entry.machine.phase.isActive
+    }
+
+    /// - Input: The originating transport's exact turn.
+    /// - Output: Its private retry signal while it owns the attempt.
+    /// - What: Separate all sessions and each new attempt, including same-row retries.
+    /// - Dependencies: isActive, RetryNowSignal.
+    package func retrySignal(for turn: Turn) -> RetryNowSignal? {
+        guard isActive(turn) else { return nil }
+        return entries[turn.sessionID ?? ""]?.retrySignal
+    }
+
+    /// - Input: Visible chat and its current feed visit.
+    /// - Output: The exact active attempt's presentation, if any.
+    /// - What: Observe only this chat's phase revision, never a foreign wait.
+    /// - Dependencies: phase, RetryPresentation.
+    package func retryPresentation(for sessionID: String?, visitID: UUID) -> RetryPresentation? {
+        guard let sessionID, !sessionID.isEmpty, phase(for: sessionID)?.isActive == true,
+              let entry = entries[sessionID],
+              entry.turn.sessionID?.utf8.elementsEqual(sessionID.utf8) == true else { return nil }
+        return RetryPresentation(turn: entry.turn, visitID: visitID, signal: entry.retrySignal)
+    }
+
+    /// - Input: Rendered retry receipt, interval ticket and currently visible feed ownership.
+    /// - Output: Whether this exact wait accepted the one-shot click.
+    /// - What: Deny foreign chats, stale A/B/A visits, terminal and replaced attempts.
+    /// - Dependencies: retrySignal, request(inWait:).
+    @discardableResult
+    package func requestRetry(_ presentation: RetryPresentation, waitID: UUID,
+                              visibleSessionID: String?, visibleVisitID: UUID) -> Bool {
+        guard let visibleSessionID, presentation.visitID == visibleVisitID,
+              presentation.turn.sessionID?.utf8.elementsEqual(visibleSessionID.utf8) == true,
+              retrySignal(for: presentation.turn) === presentation.signal else { return false }
+        return presentation.signal.request(inWait: waitID)
     }
 
     /// - Input: next phase and attempt.

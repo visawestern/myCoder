@@ -12,7 +12,7 @@ import Foundation
 ///   п.15 /commit → open the commit composer
 ///   п.16 /pr → create a PR (or publish wizard when no remote exists)
 ///   п.23 /context → show workspace/branch/model/provider context in chat
-///   п.14 /test → inject instruction with the DETECTED test runner
+///   п.14 /test → run a local project action after approval
 @MainActor
 @Suite("E08 — slash commands dispatch real side effects")
 struct E08SlashCommandDispatchTests {
@@ -128,38 +128,11 @@ struct E08SlashCommandDispatchTests {
         #expect(TestRunnerDetector.detect(in: "/p") { _ in false } == nil)
     }
 
-    @Test("/test names the detected runner")
-    func testNamesDetectedRunner() {
-        let instruction = SlashCommandExecutor(hasGitRepo: true).execute("/test").rawInstruction
-        let enriched = SlashCommandDispatcher.enrichTestInstruction(instruction, runner: "swift test")
-        #expect(enriched.contains("swift test"))
-        #expect(!enriched.contains("Run the project's tests using `nil`"))
-    }
-
-    @Test("/test without a detected runner keeps the generic instruction")
-    func testWithoutRunnerKeepsGeneric() {
-        let instruction = SlashCommandExecutor(hasGitRepo: true).execute("/test").rawInstruction
-        #expect(SlashCommandDispatcher.enrichTestInstruction(instruction, runner: nil) == instruction)
-    }
-
-    @Test("/test instruction flows through dispatch with runner")
-    func testInstructionThroughDispatch() {
-        let effects = SlashCommandDispatcher.effects(
-            for: .injectInstruction("Run the project's tests and show the result. /test"),
-            context: context(testRunner: "pytest")
-        )
-        let text = effects.compactMap { effect -> String? in
-            if case .injectInstruction(let t) = effect { return t }
-            return nil
-        }.first
-        #expect(text?.contains("pytest") == true)
-    }
-}
-
-extension SlashCommandAction {
-    /// Test helper: the raw instruction string for `.injectInstruction` cases.
-    var rawInstruction: String {
-        if case .injectInstruction(let instruction) = self { return instruction }
-        return ""
+    @Test("Project actions retain arguments instead of sending generated text")
+    func localActions() {
+        let executor = SlashCommandExecutor(hasGitRepo: true)
+        for command in [BuiltInSlashCommand.test, .todo, .verify] {
+            #expect(executor.execute("/\(command.name) Query") == .projectCommand(command, "Query"))
+        }
     }
 }

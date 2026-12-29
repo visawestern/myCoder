@@ -78,6 +78,19 @@ package enum BuiltInSlashCommand: String, CaseIterable, Identifiable {
         }
     }
 
+    /// - Input: Current composer text.
+    /// - Output: Whether sending can bypass model readiness.
+    /// - What: Admit local actions even without an API account.
+    /// - Dependencies: SlashCommandRegistry.
+    package static func isLocalInput(_ text: String) -> Bool {
+        guard text.first == "/", let name = SlashCommandRegistry.parse(text)?.name,
+              let command = Self(rawValue: name) else { return false }
+        switch command {
+        case .plan, .review, .test, .commit, .pr, .todo, .context, .verify, .remember: return true
+        default: return false
+        }
+    }
+
     /// Whether the command needs a git repository in the current workspace.
     package var requiresGit: Bool {
         switch self {

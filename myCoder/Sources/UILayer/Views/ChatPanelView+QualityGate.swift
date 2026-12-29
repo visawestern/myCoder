@@ -6,8 +6,17 @@ extension ChatPanelView {
     /// - Output: политика повторов для проверки качества и оценки цели.
     /// - What: связывает кнопку немедленного повтора и обратный отсчёт с исходным чатом.
     /// - Dependencies: RetryNowSignal, publishProviderRetry.
-    package func reviewRetries(sessionID: String?) -> InternalReviewRetries {
-        InternalReviewRetries(retryNow: retryNowSignal) { notice in
+    package func reviewRetries(sessionID: String?, turn: TurnPhaseCenter.Turn? = nil) -> InternalReviewRetries {
+        let phases = appState.environment.turnPhases
+        let activeSignal: RetryNowSignal?
+        if let sessionID, let turn, turn.sessionID?.utf8.elementsEqual(sessionID.utf8) == true {
+            activeSignal = phases.retrySignal(for: turn)
+        } else {
+            activeSignal = nil
+        }
+        // Reviews outside an active turn keep their private polling signal;
+        // no other chat's visible button may interrupt them.
+        return InternalReviewRetries(retryNow: activeSignal ?? RetryNowSignal()) { notice in
             self.publishProviderRetry(notice, sessionID: sessionID)
         }
     }

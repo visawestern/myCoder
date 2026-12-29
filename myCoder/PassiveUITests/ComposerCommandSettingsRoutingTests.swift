@@ -1,0 +1,113 @@
+import Foundation
+import Testing
+import MyCoderServices
+import MyCoderStorage
+@testable import MyCoderUI
+
+@Suite("Settings command routing without model or project execution")
+struct ComposerCommandSettingsRoutingTests {
+    @Test("Only complete local actions can run from Settings")
+    func settingsActions() {
+        for command in BuiltInSlashCommand.allCases {
+            switch command {
+            case .plan, .review, .test, .commit, .pr, .todo, .context, .verify:
+                #expect(ComposerCommandRequest.settingsAction(for: command) == .run(command))
+                #expect(ComposerCommandRequest.canRunFromSettings(command))
+            case .remember, .summarize, .compact, .explain, .fix, .refactor, .document, .debug:
+                #expect(ComposerCommandRequest.settingsAction(for: command) == .draft("/" + command.name + " "))
+                #expect(!ComposerCommandRequest.canRunFromSettings(command))
+            case .goal:
+                #expect(ComposerCommandRequest.settingsAction(for: command) == nil)
+                #expect(!ComposerCommandRequest.canRunFromSettings(command))
+            }
+        }
+    }
+
+    @Test("Custom Settings insertion drafts the command without reading or expanding its template")
+    func customSettingsAction() {
+        let enabled = CommandEntry(id: "fixture", name: "describe-topic", path: "/synthetic/commands/describe-topic.md")
+        var disabled = enabled
+        disabled.isEnabled = false
+        let collision = CommandEntry(id: "alias", name: "plan", path: "/synthetic/commands/plan.md")
+        #expect(ComposerCommandRequest.settingsAction(forCustom: enabled) == .draft("/describe-topic "))
+        #expect(ComposerCommandRequest.settingsAction(forCustom: disabled) == nil)
+        #expect(ComposerCommandRequest.settingsAction(forCustom: collision) == nil)
+    }
+
+    @MainActor
+    @Test("Delayed presentation binds actual admission, exact visit and prepared database connection")
+    func presentationOwner() throws {
+        let sceneID = UUID()
+        let attachment = UUID()
+        let feed = UUID()
+        let visit = WorkspaceSceneBackendVisit(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1)
+        let path = "/synthetic/\u{00e9}"
+        let alias = path.decomposedStringWithCanonicalMapping
+        let scope = WorkspaceSceneSelectionScope(projectID: "p", projectPath: path, chatID: "a", chatDirectory: path)
+        let backend = WorkspaceSceneSelectionSnapshot(scope: scope, projectTitle: nil, chatTitle: nil)
+        let database = DatabaseManager.createInMemory()
+        try #require(database.dbPath == ":memory:")
+        let bridge = DatabaseBridge(db: database, projectHomeDirectory: URL(fileURLWithPath: "/synthetic"))
+        let foreignBridge = DatabaseBridge(db: database, projectHomeDirectory: URL(fileURLWithPath: "/synthetic"))
+        let panel = WorkspacePanelVisibilityPresentation(ownerID: sceneID)
+        panel.attachWindow(attachment, visible: true)
+        let scene = WorkspaceSceneSelectionPresentation(ownerID: sceneID, bridge: bridge, initial: backend)
+        let capture = ComposerCommandPresentationOwner.capture
+
+        let origin = try #require(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge))
+        #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge) == origin)
+        #expect(capture(UUID(), scene, panel, backend, visit, feed, bridge, bridge) == nil)
+        #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, foreignBridge) == nil)
+        #expect(capture(sceneID, scene, panel, backend, visit, UUID(), bridge, bridge) != origin)
+        let returnedVisit = WorkspaceSceneBackendVisit(projectOwnershipEpoch: visit.projectOwnershipEpoch,
+                                                       chatOwnershipEpoch: 3)
+        #expect(capture(sceneID, scene, panel, backend, returnedVisit, feed, bridge, bridge) != origin)
+
+        let aliasScope = WorkspaceSceneSelectionScope(projectID: "p", projectPath: alias, chatID: "a", chatDirectory: alias)
+        let aliasBackend = WorkspaceSceneSelectionSnapshot(scope: aliasScope, projectTitle: nil, chatTitle: nil)
+        #expect(path == alias && !path.utf8.elementsEqual(alias.utf8))
+        #expect(capture(sceneID, scene, panel, aliasBackend, visit, feed, bridge, bridge) == nil)
+        #expect(scene.selectLocal(aliasBackend, sceneID: sceneID, bridge: bridge, isPrimary: false))
+        #expect(scene.selectLocal(backend, sceneID: sceneID, bridge: bridge, isPrimary: false))
+        #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge) != origin)
+
+        panel.detachWindow(attachment)
+        #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge) == nil)
+        panel.attachWindow(UUID(), visible: true)
+        let beforeReset = try #require(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge))
+        #expect(beforeReset.attachmentID != origin.attachmentID)
+
+        // This reset preserves the connection/generation in the app's existing maintenance path.
+        try database.reset()
+        let afterSameHandleReset = try #require(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge))
+        #expect(afterSameHandleReset.storage.generation == beforeReset.storage.generation)
+        #expect(afterSameHandleReset.storage.schemaVersion != beforeReset.storage.schemaVersion)
+        #expect(afterSameHandleReset != beforeReset)
+
+        database.disconnectForReset()
+        #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge) == nil)
+        database.reopenAfterReset()
+        #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge) == nil)
+        let newScene = WorkspaceSceneSelectionPresentation(ownerID: sceneID, bridge: bridge, initial: backend)
+        let afterReset = try #require(capture(sceneID, newScene, panel, backend, visit, feed, bridge, bridge))
+        #expect(afterReset.bridgeIdentity == beforeReset.bridgeIdentity)
+        #expect(afterReset.storage.generation != beforeReset.storage.generation)
+    }
+
+    @Test("A Settings action stays with its original scene and exact backend visit")
+    func exactOwner() {
+        let sceneA = UUID()
+        let sceneB = UUID()
+        let initial = WorkspaceSceneBackendVisit(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1)
+        let returned = WorkspaceSceneBackendVisit(projectOwnershipEpoch: initial.projectOwnershipEpoch,
+                                                  chatOwnershipEpoch: 3)
+        let anotherProject = WorkspaceSceneBackendVisit(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1)
+        let envelope = ComposerCommandEnvelope(originSceneID: sceneA, backendVisit: initial,
+                                               action: .draft("/summarize "))
+        #expect(envelope.request(for: sceneA, currentVisit: initial) == .draft("/summarize "))
+        #expect(envelope.request(for: sceneB, currentVisit: initial) == nil)
+        #expect(envelope.request(for: nil, currentVisit: initial) == nil)
+        #expect(envelope.request(for: sceneA, currentVisit: returned) == nil)
+        #expect(envelope.request(for: sceneA, currentVisit: anotherProject) == nil)
+    }
+}

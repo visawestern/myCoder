@@ -90,14 +90,16 @@ extension ChatPanelView {
     /// needs to know whether the history was touched (to offer a rollback) or
     /// not (a stopped compaction changes nothing).
     @MainActor
-    /// - Input: `reason` — String, `sessionID` — String?
+    /// - Input: reason, target session and optional explicit manual owner check.
     /// - Output: ConversationCompactionOutcome
     /// - What: Replace the model-bound history with a factual summary message. The full chat stays visible; `historyForModel` cuts at the newest summary.
     /// - Dependencies: `ConversationCompactionOutcome`, `ConversationCompactionLogic.historyForModel`, `ConversationCompactionLogic.plan`, `Compaction`, `ACP`, `ContextBudgetLogic.usedTokens`
     package func performCompaction(
         reason: String,
-        sessionID: String? = nil
+        sessionID: String? = nil,
+        manualOwnerIsCurrent: (@MainActor () -> Bool)? = nil
     ) async -> ConversationCompactionOutcome {
+        guard manualOwnerIsCurrent?() != false else { return .cancelled }
         guard !isCompacting else {
             return .failed("A compaction is already running.")
         }
@@ -138,7 +140,6 @@ extension ChatPanelView {
             // being produced: nothing may be appended then.
             try Task.checkCancellation()
             let summaryMessage = ConversationCompactionLogic.summaryMessage(summary: summary)
-            messageStore.append(summaryMessage, to: targetSessionID)
             let afterTokens = ContextUsageLogic.estimateTokens(summary)
             let coverage = selection.omittedCount == 0
                 ? "\(selection.includedCount) messages summarized"
@@ -149,6 +150,9 @@ extension ChatPanelView {
                 content: "Context compacted (\(reason)): \(coverage), ~\(ContextUsageLogic.formatTokens(beforeTokens)) → ~\(ContextUsageLogic.formatTokens(afterTokens)) tokens. The full chat stays visible; the model now continues from the summary.",
                 isFinished: true
             )
+            // The two writes share a single owner gate and this non-suspending main-actor turn.
+            guard manualOwnerIsCurrent?() != false else { return .cancelled }
+            messageStore.append(summaryMessage, to: targetSessionID)
             messageStore.append(note, to: targetSessionID)
             return .compacted(
                 summaryMessageID: summaryMessage.id,
@@ -166,14 +170,17 @@ extension ChatPanelView {
 
     /// Manual compaction (`/compact`): the outcome is reported in the chat.
     @MainActor
-    /// - Input: `reason` — String, `sessionID` — String?
+    /// - Input: reason, target session and optional explicit manual owner check.
     /// - Output: нет
     /// - What: Manual compaction (`/compact`): the outcome is reported in the chat.
     /// - Dependencies: `Message`, `Context`, `ConversationSummarizerError.nothingToCompact`, `Nothing`
-    package func compactConversation(reason: String, sessionID: String? = nil) async {
-        guard !isCompacting else { return }
+    package func compactConversation(reason: String, sessionID: String? = nil,
+                                     manualOwnerIsCurrent: (@MainActor () -> Bool)? = nil) async {
+        guard !isCompacting, manualOwnerIsCurrent?() != false else { return }
         let targetSessionID = sessionID ?? messageStore.currentSessionID
-        let outcome = await performCompaction(reason: reason, sessionID: targetSessionID)
+        let outcome = await performCompaction(reason: reason, sessionID: targetSessionID,
+                                             manualOwnerIsCurrent: manualOwnerIsCurrent)
+        guard manualOwnerIsCurrent?() != false else { return }
         switch outcome {
         case .compacted:
             // The "context compacted" note is already in the feed.

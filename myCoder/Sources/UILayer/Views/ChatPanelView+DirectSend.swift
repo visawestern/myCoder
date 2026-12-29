@@ -66,7 +66,8 @@ extension ChatPanelView {
             sendSessionID: sendSessionID, turnSessionID: turnSessionID,
             agentMode: agentMode, priorTurnsForContext: priorTurnsForContext,
             text: text, focusFiles: prepared.focusFiles,
-            capturedMode: prepared.collectionMode, recordingOwner: prepared.collectionRecordingOwner
+            capturedMode: prepared.collectionMode, recordingOwner: prepared.collectionRecordingOwner,
+            retryTurn: retryPlan == nil ? nil : retryTurn
         )
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {

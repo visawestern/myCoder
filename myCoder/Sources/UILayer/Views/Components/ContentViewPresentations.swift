@@ -36,7 +36,8 @@ package struct ContentViewPresentations: ViewModifier {
     /// - Dependencies: activeFlag, activeItem and activeContent.
     private func activeSheets<PresentationContent: View>(_ content: PresentationContent,
                                                           captured: WorkspaceActivePresentationReceipt?) -> some View {
-        content
+        let gitRequestID = appState.pendingGitPresentation?.id
+        return content
             .sheet(isPresented: activeFlag($appState.showSearch, captured: captured)) {
                 activeContent(captured) {
                     SearchPaletteView()
@@ -72,9 +73,10 @@ package struct ContentViewPresentations: ViewModifier {
             // E08 (Раздел 5 п.13/15/16): slash commands open the real git dialogs
             // through a single app-state-driven sheet (works even when the right
             // panel is hidden).
-            .sheet(item: activeItem($appState.pendingGitAction, captured: captured)) { action in
+            .sheet(item: gitItem(captured: captured, requestID: gitRequestID)) { request in
                 activeContent(captured) {
-                    GitActionSheet(action: action, isCurrent: { isCurrent(captured) })
+                    GitActionSheet(action: request.action, requestID: request.id,
+                                   isCurrent: { isCurrent(captured) && appState.currentGitDialogOwner == request.owner })
                         .environmentObject(appState)
                         .environment(appState.environment)
                         .environment(appState.uiServices)
@@ -142,16 +144,21 @@ package struct ContentViewPresentations: ViewModifier {
                 })
     }
 
-    /// - Input: an existing optional presentation binding and exact receipt.
-    /// - Output: no active item while mismatched; stale dismiss is ignored.
-    /// - What: does not change an action's original captured destination.
-    /// - Dependencies: isCurrent and original binding.
-    private func activeItem<Item>(_ original: Binding<Item?>,
-                                  captured: WorkspaceActivePresentationReceipt?) -> Binding<Item?> {
-        Binding(get: { isCurrent(captured) ? original.wrappedValue : nil },
-                set: { value in
-                    if isCurrent(captured) { original.wrappedValue = value }
-                })
+    /// - Input: the live scene receipt and this exact Git sheet request.
+    /// - Output: the matching item or no item; only it may be dismissed.
+    /// - What: an old native dismissal cannot clear a same-owner replacement.
+    /// - Dependencies: isCurrent and the original Git request ID.
+    private func gitItem(captured: WorkspaceActivePresentationReceipt?,
+                         requestID: UUID?) -> Binding<PendingGitPresentation?> {
+        Binding(get: {
+            guard isCurrent(captured), let requestID, let request = appState.pendingGitPresentation,
+                  request.id == requestID else { return nil }
+            return request
+        }, set: { value in
+            guard value == nil, isCurrent(captured), let requestID,
+                  appState.pendingGitPresentation?.id == requestID else { return }
+            appState.pendingGitPresentation = nil
+        })
     }
 
     /// - Input: captured receipt and existing sheet content.

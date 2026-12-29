@@ -64,14 +64,12 @@ struct SlashCommandExecutorTests {
         #expect(SlashCommandExecutor(hasGitRepo: true).execute("hello there") == .passthrough("hello there"))
     }
 
-    @Test func injectInstructionCommandsProduceInstruction() {
-        let exec = SlashCommandExecutor(hasGitRepo: true)
-        if case .injectInstruction(let s) = exec.execute("/test") {
-            #expect(s.contains("tests"))
-        } else { Issue.record("expected injectInstruction") }
-        if case .injectInstruction(let s) = exec.execute("/verify") {
-            #expect(s.contains("Verify"))
-        } else { Issue.record("expected injectInstruction") }
+    @Test func localCommandsDoNotBecomeModelInstructions() {
+        let exec = SlashCommandExecutor(hasGitRepo: false)
+        #expect(exec.execute("/test") == .projectCommand(.test, ""))
+        #expect(exec.execute("/verify") == .projectCommand(.verify, ""))
+        #expect(exec.execute("/todo") == .projectCommand(.todo, ""))
+        #expect(exec.execute("/summarize") == .summarizeConversation)
     }
 
     @Test func compactCommandMapsToCompactionAction() {

@@ -101,39 +101,18 @@ package enum SlashCommandDispatcher {
                 .appendAssistantMessage(contextSummary(context)),
                 .clearInput,
             ]
-        case .setSessionGoal, .showSessionGoal, .gitRequiredError, .unknownCommand,
+        case .projectCommand, .summarizeConversation, .setSessionGoal, .showSessionGoal, .gitRequiredError, .unknownCommand,
              .compactConversation, .remember, .goal:
             // Handled directly by ChatPanelView (existing behavior) — nothing
             // to send to the model.
             return [.clearInput]
-        case .injectInstruction(let instruction): // /test /explain /fix /refactor /document /todo /summarize /debug /verify
-            return [.injectInstruction(enrichTestInstruction(instruction, runner: context.testRunner))]
+        case .injectInstruction(let instruction):
+            return [.injectInstruction(instruction)]
         case .passthrough:
             return []
         }
     }
 
-    /// Раздел 5 п.14/36: `/test` must name the DETECTED test runner instead of
-    /// a generic instruction (and leave the text unchanged when none exists —
-    /// the model then reports what it finds).
-    /// - Input: `instruction` — String, `runner` — String?
-    /// - Output: String
-    /// - What: Раздел 5 п.14/36: `/test` must name the DETECTED test runner instead of a generic instruction (and leave the text unchanged when none exists — the model then reports what it finds).
-    /// - Dependencies: `Run`
-    package static func enrichTestInstruction(_ instruction: String, runner: String?) -> String {
-        guard instruction.hasPrefix("Run the project's tests") else { return instruction }
-        let argument = instruction
-            .replacingOccurrences(of: "Run the project's tests and show the result.", with: "")
-            .trimmingCharacters(in: .whitespaces)
-        guard let runner, !runner.isEmpty else { return instruction }
-        var text = "Run the project's tests using `\(runner)` and show the result."
-        if !argument.isEmpty {
-            text += " \(argument)"
-        }
-        return text
-    }
-
-    /// Markdown summary of the current workspace context for `/context`.
     /// - Input: `c` — SlashDispatchContext
     /// - Output: String
     /// - What: Markdown summary of the current workspace context for `/context`.

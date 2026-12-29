@@ -141,7 +141,7 @@ extension ChatPanelView {
                 appState.environment.providerHealth.record(report)
             },
             usageRecorder: usageRecorder,
-            retryNow: retryNowSignal,
+            retryNow: phases.retrySignal(for: turn),
             consoleSessionID: sendSessionID,
             console: appState.environment.console,
             silenceMinutes: appState.settings.streamSilenceMinutes,

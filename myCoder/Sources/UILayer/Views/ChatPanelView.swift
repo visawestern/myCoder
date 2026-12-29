@@ -49,6 +49,7 @@ package struct ChatPanelView: View {
     @Environment(WorkspaceRenderedRowsPresentation.self) package var workspaceRenderedRows: WorkspaceRenderedRowsPresentation?
     @Environment(WorkspacePassiveVisualHistoryPresentation.self) package var workspacePassiveVisualHistory: WorkspacePassiveVisualHistoryPresentation?
     @Environment(WorkspacePanelVisibilityPresentation.self) package var workspacePanelVisibility: WorkspacePanelVisibilityPresentation?
+    @Environment(WorkspaceSceneSelectionPresentation.self) var composerCommandSceneSelection: WorkspaceSceneSelectionPresentation?
     @State package var passiveVisualHistoryRequest: PassiveVisualHistoryRequest?
     @StateObject package var messageStore: MessageStore
     @StateObject package var messageQueue = MessageQueue()
@@ -115,8 +116,6 @@ package struct ChatPanelView: View {
     /// Сигнал «переподключить сейчас» для стрима и текст карточки тишины (п. 1.3).
     @State package var streamReconnectSignal = StreamReconnectSignal()
     @State package var silenceReconnectMessage: String?
-    /// Сигнал «Повторить сейчас»: прерывает паузу перед следующей попыткой (п. 1.2).
-    @State package var retryNowSignal = RetryNowSignal()
     @State package var scrollEventMonitor: Any?
     @State package var currentUserMessageID: String?
     @State package var scrolledSessionID: String?

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import MyCoderStorage
 
 extension ChatPanelView {
     /// Imports the files chosen in the file picker.
@@ -301,55 +302,43 @@ extension ChatPanelView {
     /// candidate set, a timeout or a rejected answer all become a visible
     /// fallback that the deterministic plan then replaces.
 
-    /// `/remember <text>`: store the fact in the project database and confirm
-    /// it in chat. A write failure is reported, never swallowed.
+    /// - Input: one explicit user note and the exact originating presentation.
+    /// - Output: confirmation only to that same surviving owner.
+    /// - What: revalidate the persisted project/chat inside the existing project-memory write transaction.
+    /// - Dependencies: ExplicitProjectMemoryScope, ProjectMemoryExtraction and the prepared database bridge.
     @MainActor
-    /// - Input: `text` — String
-    /// - Output: нет
-    /// - What: `/remember <text>`: store the fact in the project database and confirm it in chat. A write failure is reported, never swallowed.
-    /// - Dependencies: `Message`, `AppLocalizationKey.locMemoryFailed`, `ProjectMemoryExtraction.chunk`, `AppLocalizationKey.locMemoryUsage`, `ProjectDatabaseManager.manager`, `AppLocalizationKey.locMemorySaved`
-    package func rememberProjectFact(_ text: String) async {
-        let projectPath = appState.selectedWorkspace?.path ?? ""
-        guard !projectPath.isEmpty else {
-            messageStore.append(Message(
-                role: .assistant,
-                content: L.t(AppLocalizationKey.locMemoryFailed),
-                isFinished: true
-            ))
+    func rememberProjectFact(_ text: String, owner: ComposerCommandPresentationOwner) async {
+        guard presentsCommandResult(for: owner) else { return }
+        guard let project = owner.scope.projectPath, let chat = owner.scope.chatID,
+              let scope = ExplicitProjectMemoryScope(sessionID: chat, sessionDirectory: owner.scope.chatDirectory,
+                                                     projectID: owner.scope.projectID, projectRoot: project) else {
+            appState.shellActionNotice = L.t(.locMemoryFailed)
             return
         }
-        guard let chunk = ProjectMemoryExtraction.chunk(text: text, projectPath: projectPath) else {
-            messageStore.append(Message(
-                role: .assistant,
-                content: L.t(AppLocalizationKey.locMemoryUsage),
-                isFinished: true
-            ))
+        guard let chunk = ProjectMemoryExtraction.chunk(text: text, projectPath: project) else {
+            appState.shellActionNotice = L.t(.locMemoryUsage)
             return
         }
-
-        let saved: Result<Void, Error> = await Task.detached(priority: .utility) {
-            do {
-                let store = try ProjectDatabaseManager.manager(forProjectPath: projectPath).makeMemoryStore()
-                try store.upsert(chunk)
-                return .success(())
-            } catch {
-                return .failure(error)
+        let database = appState.databaseBridge.db
+        let expected = owner.storage
+        guard presentsCommandResult(for: owner) else { return }
+        do {
+            let stamp = try await Task.detached(priority: .utility) {
+                try database.saveExplicitProjectMemory(chunk, scope: scope, expectedStorage: expected)
+            }.value
+            guard let stamp, stamp.generation == expected.generation else {
+                if presentsCommandResult(for: owner) { appState.shellActionNotice = L.t(.locMemoryFailed) }
+                return
             }
-        }.value
-
-        switch saved {
-        case .success:
+            guard presentsCommandResult(for: owner.replacingStorage(with: stamp)) else { return }
             messageStore.append(Message(
                 role: .assistant,
                 content: "\(L.t(AppLocalizationKey.locMemorySaved)): \(chunk.text)",
                 isFinished: true
-            ))
-        case .failure:
-            messageStore.append(Message(
-                role: .assistant,
-                content: L.t(AppLocalizationKey.locMemoryFailed),
-                isFinished: true
-            ))
+            ), to: chat)
+        } catch {
+            guard presentsCommandResult(for: owner) else { return }
+            appState.shellActionNotice = L.t(.locMemoryFailed)
         }
     }
 

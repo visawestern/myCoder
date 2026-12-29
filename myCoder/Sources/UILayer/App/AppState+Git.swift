@@ -52,6 +52,7 @@ extension AppState {
     /// - What: резолвит каталог на main actor и читает git-состояние.
     /// - Dependencies: `GitRepository`, `MainActor.run`.
     private func performRefreshGitFromLocal(directory: String?) async -> GitRefreshResult {
+        let offeredVisit = workspaceSceneBackendVisit
         let resolvedDirectory = await MainActor.run { () -> String? in
             if let directory {
                 return directory
@@ -119,7 +120,12 @@ extension AppState {
                 self.sessionGitTotals = SessionContextLoader.gitTotals(vcsFiles: vcs, sessionSummary: nil)
                 self.gitStatusMessage = nil
                 self.updateWorkspaceBranch(branch)
+                self.recordGitRepositoryBinding(root: root, workspacePath: workspacePath, backendVisit: offeredVisit)
             } else if let message = snapshot.payload?.errorMessage {
+                if offeredVisit == self.workspaceSceneBackendVisit,
+                   WorkspaceSceneSelectionScope.sameBytes(workspacePath, self.selectedWorkspace?.path) {
+                    self.git.repositoryBinding = nil
+                }
                 self.gitStatusMessage = message
             }
         }

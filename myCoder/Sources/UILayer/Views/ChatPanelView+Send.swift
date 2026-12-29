@@ -124,7 +124,11 @@ extension ChatPanelView {
         // don't map to plain text are handled locally and short-circuit the send;
         // instruction-injecting commands rewrite the outgoing text.
         if messageText.hasPrefix("/") {
-            let executor = SlashCommandExecutor(hasGitRepo: !(appState.selectedWorkspace?.path ?? "").isEmpty)
+            let parsed = SlashCommandRegistry.parse(messageText)
+            let builtIn = parsed.flatMap { BuiltInSlashCommand(rawValue: $0.name) }
+            let executor = SlashCommandExecutor(
+                hasGitRepo: !(appState.selectedWorkspace?.path ?? "").isEmpty,
+                commands: builtIn == nil ? SlashCommandRegistry.allCommands() : SlashCommandRegistry.builtInCommands)
             let action = executor.execute(messageText)
             switch action {
             case .setSessionGoal(let goal):
@@ -138,12 +142,20 @@ extension ChatPanelView {
                 messageStore.append(Message(role: .assistant, content: "🎯 Current goal: \(g)", isFinished: true))
                 return
             case .compactConversation:
+                guard let owner = commandPresentationOwner(), let chat = owner.scope.chatID else { return }
                 messageText = ""
-                Task { await self.compactConversation(reason: "manual /compact") }
+                Task {
+                    await self.compactConversation(reason: "manual /compact", sessionID: chat,
+                        manualOwnerIsCurrent: { self.commandPresentationOwner() == owner })
+                }
                 return
             case .remember(let fact):
+                guard let owner = commandPresentationOwner() else {
+                    appState.shellActionNotice = L.t(.locMemoryFailed)
+                    return
+                }
                 messageText = ""
-                Task { await self.rememberProjectFact(fact) }
+                Task { await self.rememberProjectFact(fact, owner: owner) }
                 return
             case .goal(let goalCommand):
                 messageText = ""
@@ -157,34 +169,28 @@ extension ChatPanelView {
                 messageText = ""
                 messageStore.append(Message(role: .assistant, content: "Unknown command /\(name). Available: \(available.map { "/\($0)" }.joined(separator: ", "))", isFinished: true))
                 return
-            case .enterPlanMode, .openCommitComposer, .createPullRequest, .requestReview, .showContext:
-                // E08 (Раздел 5 п.12-16): these used to fall through and send
-                // the raw command text to the model. Each now performs its real
-                // action: /plan switches agent mode, /commit opens the commit
-                // composer, /pr creates a PR (or publish wizard without remote),
-                // /review opens the review dialog, /context shows context.
-                let path = appState.selectedWorkspace?.path ?? ""
-                let hasGitRepo = !path.isEmpty
-                var hasRemote = false
-                if hasGitRepo {
-                    hasRemote = !((try? GitRepository.remotes(in: path)) ?? []).isEmpty
-                }
-                let dispatchContext = SlashDispatchContext(
-                    hasGitRepo: hasGitRepo,
-                    hasRemote: hasRemote,
-                    branch: appState.gitBranch,
-                    modelID: appState.selectedModel,
-                    providerID: appState.selectedProviderID,
-                    agentMode: SessionSendLogic.sendMode(for: appState.agentMode),
-                    workspacePath: path.isEmpty ? nil : path,
-                    testRunner: hasGitRepo ? TestRunnerDetector.detect(in: path) : nil,
-                    changedFileCount: appState.vcsChanges.count
-                )
-                for effect in SlashCommandDispatcher.effects(for: action, context: dispatchContext) {
-                    applySlashEffect(effect)
-                }
+            case .projectCommand(let command, let arguments):
+                messageText = ""
+                runProjectCommand(command, arguments: arguments)
+                return
+            case .summarizeConversation:
+                messageText = ""
+                summarizeVisibleConversation()
+                return
+            case .enterPlanMode:
+                appState.agentMode = .plan
+                messageText = parsed?.argument ?? ""
+                return
+            case .openCommitComposer, .createPullRequest, .requestReview, .showContext:
+                messageText = ""
+                dispatchWorkspaceCommand(action)
                 return
             case .injectInstruction(let instruction):
+                if let builtIn, parsed?.argument.isEmpty == true,
+                   attachmentStore.attachedFiles.isEmpty, attachmentStore.attachedImages.isEmpty {
+                    appState.shellActionNotice = builtIn.description
+                    return
+                }
                 messageText = instruction
             case .passthrough:
                 break
@@ -422,27 +428,4 @@ extension ChatPanelView {
         restoreStashedDraftAfterSend = false
     }
 
-    /// Applies a slash-command effect to real app state (E08, Раздел 5 п.12-16).
-    /// - Input: `effect` — SlashEffect
-    /// - Output: нет
-    /// - What: Applies a slash-command effect to real app state (E08, Раздел 5 п.12-16).
-    /// - Dependencies: `SlashEffect`, `Message`
-    package func applySlashEffect(_ effect: SlashEffect) {
-        switch effect {
-        case .setAgentMode(let mode):
-            switch mode {
-            case "plan": appState.agentMode = .plan
-            case "compose": appState.agentMode = .compose
-            default: appState.agentMode = .build
-            }
-        case .appendAssistantMessage(let text):
-            messageStore.append(Message(role: .assistant, content: text, isFinished: true))
-        case .openGitAction(let uiAction):
-            appState.pendingGitAction = uiAction
-        case .injectInstruction(let instruction):
-            messageText = instruction
-        case .clearInput:
-            messageText = ""
-        }
-    }
 }

@@ -46,6 +46,7 @@ extension ChatPanelView {
             // Ход идёт через общий движок (книга, п. 2.2): здесь только
             // протокол ACP — запрос и перевод ответа в `ExternalAgentReply`.
             let retrySessionID = turn.sessionID
+            let retrySignal = appState.environment.turnPhases.retrySignal(for: turn)
             let providerID = appState.selectedProviderID.isEmpty ? "acp" : appState.selectedProviderID
             let result: (reply: ExternalAgentReply, state: DirectTurnEngineState)
             do {
@@ -56,7 +57,7 @@ extension ChatPanelView {
                         client: acpClient, messages: acpMessages, model: appState.selectedModel,
                         agent: acpAgent, variant: acpVariant,
                         parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
-                        providerID: providerID, retryNow: retryNowSignal,
+                        providerID: providerID, retryNow: retrySignal,
                         onRetry: { notice in self.publishProviderRetry(notice, sessionID: retrySessionID) })
                 }
             } catch {

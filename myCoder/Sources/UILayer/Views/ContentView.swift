@@ -343,10 +343,12 @@ package struct SidebarResizeHandle: View {
 package struct GitActionSheet: View {
     @EnvironmentObject package var appState: AppState
     package let action: GitUIAction
+    private let requestID: UUID?
     private let isCurrent: @MainActor () -> Bool
 
-    package init(action: GitUIAction, isCurrent: @escaping @MainActor () -> Bool = { true }) {
+    package init(action: GitUIAction, requestID: UUID? = nil, isCurrent: @escaping @MainActor () -> Bool = { true }) {
         self.action = action
+        self.requestID = requestID
         self.isCurrent = isCurrent
     }
 
@@ -362,37 +364,39 @@ package struct GitActionSheet: View {
 
     private var dismissBinding: Binding<Bool> {
         Binding(
-            get: { isCurrent() && appState.pendingGitAction != nil },
-            set: { if !$0, isCurrent() { appState.pendingGitAction = nil } }
+            get: { hasOwnPendingRequest },
+            set: { if !$0, hasOwnPendingRequest { appState.pendingGitAction = nil } }
         )
+    }
+
+    private var hasOwnPendingRequest: Bool {
+        guard isCurrent(), let pending = appState.pendingGitPresentation else { return false }
+        return requestID == nil ? pending.action == action : pending.id == requestID
     }
 
     package var body: some View {
         switch action {
         case .openCommitComposer:
             CommitDialogView(language: language, autoSummary: autoSummary, isPresented: dismissBinding) { message in
+                guard hasOwnPendingRequest else { return }
                 Task {
-                    guard isCurrent() else { return }
+                    guard isCurrent(), appState.hasBoundGitRepository else { return }
                     await appState.commitGitChanges(message: message)
                 }
             }
         case .openReviewDialog:
-            ReviewPushDialogView(language: language, autoSummary: autoSummary, isPresented: dismissBinding) { comment in
-                Task {
-                    guard isCurrent() else { return }
-                    let message = CommitMessageComposer.compose(userComment: comment, summary: autoSummary)
-                    let committed = await appState.commitGitChanges(message: message)
-                    if committed, isCurrent() { await appState.pushGitChanges() }
-                }
-            }
+            GitCommandReviewSheet(path: appState.selectedWorkspace?.path ?? "", isPresented: dismissBinding,
+                                  isCurrent: { isCurrent() && hasOwnPendingRequest })
         case .openPublishWizard:
             GitHubPublishWizardView(
                 language: language,
                 workspaceName: appState.selectedWorkspace?.name ?? "",
-                isPresented: dismissBinding
+                isPresented: dismissBinding,
+                isCurrent: { hasOwnPendingRequest && appState.hasBoundGitRepository }
             ) { ghPath, repoName, isPublic in
+                guard hasOwnPendingRequest else { return }
                 Task {
-                    guard isCurrent() else { return }
+                    guard isCurrent(), appState.hasBoundGitRepository else { return }
                     await appState.publishWorkspaceToGitHub(ghPath: ghPath, repoName: repoName, isPublic: isPublic)
                 }
             }
@@ -402,8 +406,9 @@ package struct GitActionSheet: View {
                 workspacePath: appState.selectedWorkspace?.path ?? "",
                 isPresented: dismissBinding
             ) { title, body in
+                guard hasOwnPendingRequest else { return }
                 Task {
-                    guard isCurrent() else { return }
+                    guard isCurrent(), appState.hasBoundGitRepository else { return }
                     await appState.createGitHubPullRequest(title: title, body: body)
                 }
             }

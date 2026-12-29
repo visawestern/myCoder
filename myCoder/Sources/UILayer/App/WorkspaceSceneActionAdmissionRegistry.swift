@@ -95,6 +95,15 @@ package final class WorkspaceSceneActionAdmissionRegistry {
                                              isPrimary: panel.isPrimaryBacked)
     }
 
+    /// - Input: native window and existing active AppState.
+    /// - Output: the already-admitted scene's exact identity, or nil.
+    /// - What: bind a local composer notification to a single scene without granting admission.
+    /// - Dependencies: exact active backend admission and the attached presentation.
+    package func activeBackendSceneID(for window: NSWindow, state: AppState) -> UUID? {
+        guard allowsActiveBackend(for: window, state: state) else { return nil }
+        return attachedEntries(for: window).first?.panel?.ownerID
+    }
+
     /// - Input: exact window and actual resolved state.
     /// - Output: true only for its admitted original primary presentation.
     /// - What: shared process modal flags must never be activated by a secondary.

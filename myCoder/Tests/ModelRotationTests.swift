@@ -234,6 +234,39 @@ struct ModelRotationTests {
         #expect(!signal.consume())
     }
 
+    @Test("Single-model countdown uses one retry ticket across its polling step")
+    func singleModelCountdownKeepsTicket() async throws {
+        let clock = Clock(start: now)
+        let signal = RetryNowSignal()
+        var rotation = runner([a], store: ModelCooldownStore(), clock: clock)
+        rotation.retryNow = signal
+        var secondTicket: UUID?
+        rotation.onSingleRetry = { notice in
+            guard notice.nextAttempt == 3 else { return }
+            if notice.isCountdown {
+                #expect(signal.requestableWaitID == secondTicket)
+                if let ticket = secondTicket {
+                    #expect(signal.request(inWait: ticket))
+                    #expect(!signal.request(inWait: ticket))
+                }
+            } else {
+                secondTicket = signal.requestableWaitID
+                #expect(secondTicket != nil)
+            }
+        }
+        var attempts = 0
+        let outcome = try await rotation.run(onEvent: { _ in }) { _ in
+            attempts += 1
+            if attempts <= 2 { throw DirectChatError.http(status: 503, body: "synthetic busy") }
+            return "ok"
+        }
+        #expect(outcome.value == "ok")
+        #expect(attempts == 3)
+        #expect(clock.now.timeIntervalSince(now) == 10)
+        #expect(signal.requestableWaitID == nil)
+        #expect(!signal.consume())
+    }
+
     @Test("A refusing model (401/404) is checked again in 5 minutes, not dropped for the turn")
     func brokenIsRechecked() async throws {
         let store = ModelCooldownStore()

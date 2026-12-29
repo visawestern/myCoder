@@ -22,6 +22,8 @@ package enum SlashCommandAction: Equatable {
     case injectInstruction(String)
     /// Show contextual info (open files, branch, model/provider).
     case showContext
+    case projectCommand(BuiltInSlashCommand, String)
+    case summarizeConversation
     /// Replace the model-bound history with a factual summary (context shrink).
     case compactConversation
     /// Store a durable project fact from `/remember <text>`.
@@ -102,26 +104,22 @@ package struct SlashCommandExecutor {
             return .showContext
         case .remember:
             return .remember(parsed.argument)
-        case .test:
-            return .injectInstruction("Run the project's tests and show the result. \(parsed.argument)".trimmingCharacters(in: .whitespaces))
-        case .explain:
-            return .injectInstruction("Explain the following code/file line by line: \(parsed.argument)".trimmingCharacters(in: .whitespaces))
-        case .fix:
-            return .injectInstruction("Find and fix the described bug: \(parsed.argument)".trimmingCharacters(in: .whitespaces))
-        case .refactor:
-            return .injectInstruction("Refactor the following without changing behavior: \(parsed.argument)".trimmingCharacters(in: .whitespaces))
-        case .document:
-            return .injectInstruction("Add documentation/comments for: \(parsed.argument)".trimmingCharacters(in: .whitespaces))
-        case .todo:
-            return .injectInstruction("List the TODO/FIXME items in the project.")
+        case .test, .verify, .todo:
+            return .projectCommand(builtIn, parsed.argument)
         case .summarize:
-            return .injectInstruction("Summarize this session/dialog.")
+            return .summarizeConversation
         case .compact:
             return .compactConversation
+        case .explain:
+            return .injectInstruction("Read the specified file or attached code. Explain it line by line with concrete references, without making changes. Target: \(parsed.argument)")
+        case .fix:
+            return .injectInstruction("Reproduce the bug, inspect the relevant code and recent errors, implement a minimal fix allowed by the current mode, run a regression check and report the result. Bug: \(parsed.argument)")
+        case .refactor:
+            return .injectInstruction("Inspect callers and tests, refactor preserving behavior and public contracts, then verify the changes. Target: \(parsed.argument)")
+        case .document:
+            return .injectInstruction("Read the implementation and update its documentation or comments with accurate usage and limitations. Target: \(parsed.argument)")
         case .debug:
-            return .injectInstruction("Run a systematic debugging workflow for: \(parsed.argument)".trimmingCharacters(in: .whitespaces))
-        case .verify:
-            return .injectInstruction("Verify the last change for real (run/test) before declaring done.")
+            return .injectInstruction("Reproduce the issue, trace its cause, test a hypothesis, then report evidence and the next corrective step. Issue: \(parsed.argument)")
         }
     }
 }

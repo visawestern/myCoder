@@ -395,6 +395,9 @@ package struct ModelRotationRunner {
         let notice = RetryNotice(nextAttempt: attempt + 1, maxAttempts: nil,
                                  delaySeconds: delay, error: error, now: start)
         var remaining = delay
+        // One visible retry interval spans all its countdown steps.
+        retryNow?.setWaiting(true)
+        defer { retryNow?.setWaiting(false) }
         status(notice)
         while remaining > 0 {
             let step = min(remaining, RequestRetryPolicy.countdownTickSeconds)
