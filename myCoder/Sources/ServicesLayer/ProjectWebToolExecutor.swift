@@ -76,6 +76,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     var repeatReadEvidence: (@Sendable (ToolCallRepeatCache.ReadEvidence) -> Void)? = nil
     /// Per-dispatch receipt emitted only by successful physical text/list I/O.
     var physicalLocalReadObservation: (@Sendable (OrdinaryPhysicalLocalReadObservation) -> Void)? = nil
+    /// Per-dispatch fact emitted only by a caught project-contained local read failure or failed text window.
+    var physicalLocalReadFailureObservation: (@Sendable (OrdinaryPhysicalLocalReadFailureObservation) -> Void)? = nil
     /// MCP-рантайм для квалифицированных вызовов `mcp__<server>__<tool>`:
     /// по умолчанию живой рантайм из `services`, в тестах подставляется фейк.
     package var mcpRuntime: (any MCPToolCalling)?

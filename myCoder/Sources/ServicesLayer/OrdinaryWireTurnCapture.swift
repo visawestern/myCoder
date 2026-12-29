@@ -130,7 +130,7 @@ package actor OrdinaryWireTurnCapture {
     ///   check; never counts a returned result as proof that I/O happened.
     /// - Dependencies: OrdinaryWireHistory.Result, publish.
     func result(callID: String, kind: OrdinaryWireHistory.ResultKind, text: String) async throws {
-        try await recordResult(callID: callID, kind: kind, text: text, physicalRead: nil)
+        try await recordResult(callID: callID, kind: kind, text: text, physicalRead: nil, physicalReadFailure: nil)
     }
 
     /// Physical evidence is carried by this exact host outcome, never looked
@@ -145,7 +145,12 @@ package actor OrdinaryWireTurnCapture {
         if let call, outcome.disposition == .observed, let observation = outcome.physicalReadObservation {
             proof = .verified(observation: observation, call: call.nativeCall, returnedText: outcome.text)
         } else { proof = nil }
-        try await recordResult(callID: callID, kind: Self.kind(outcome), text: outcome.text, physicalRead: proof)
+        let failure: OrdinaryPhysicalReadFailureReceipt?
+        if let call, outcome.disposition == .observed, let observation = outcome.physicalReadFailureObservation {
+            failure = .verified(observation: observation, call: call.nativeCall, returnedText: outcome.text)
+        } else { failure = nil }
+        try await recordResult(callID: callID, kind: Self.kind(outcome), text: outcome.text,
+                               physicalRead: proof, physicalReadFailure: failure)
     }
 
     /// - Input: admitted call ID, typed disposition, actual returned text and optional physical proof.
@@ -153,14 +158,16 @@ package actor OrdinaryWireTurnCapture {
     /// - What: reject unknown/duplicate/unresolved results before updating this turn.
     /// - Dependencies: requireActive, replacePending, publish.
     private func recordResult(callID: String, kind: OrdinaryWireHistory.ResultKind, text: String,
-                              physicalRead: OrdinaryPhysicalReadReceipt?) async throws {
+                              physicalRead: OrdinaryPhysicalReadReceipt?,
+                              physicalReadFailure: OrdinaryPhysicalReadFailureReceipt?) async throws {
         try requireActive()
         guard var batch = pending else { throw CaptureError.invalidState }
         let key = Data(callID.utf8)
         guard batch.calls.contains(where: { Data($0.id.utf8) == key }) else { throw CaptureError.unknownCall }
         guard kind != .unresolved else { throw CaptureError.invalidBatchCommit }
         guard batch.results[key] == nil else { throw CaptureError.duplicateResult }
-        batch.results[key] = .init(callID: callID, kind: kind, wireText: text, physicalRead: physicalRead)
+        batch.results[key] = .init(callID: callID, kind: kind, wireText: text, physicalRead: physicalRead,
+                                   physicalReadFailure: physicalReadFailure)
         pending = batch
         replacePending(batch, wireAppended: false, feedback: nil)
         try await publish()
@@ -352,7 +359,7 @@ package actor OrdinaryWireTurnCapture {
                 let result = batch.results[Data(call.id.utf8)]
                 return OrdinaryWireHistory.HistoricalTool(name: call.name, recordedID: call.id,
                     recordedArguments: call.arguments, recordedResult: result?.wireText, resultKind: result?.kind,
-                    physicalRead: result?.physicalRead)
+                    physicalRead: result?.physicalRead, physicalReadFailure: result?.physicalReadFailure)
             }
             return .emulated(.init(assistant: batch.assistant, observations: observations,
                                   postedFeedback: wireAppended ? feedback : nil))

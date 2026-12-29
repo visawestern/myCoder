@@ -264,12 +264,17 @@ package final class LocalTurnToolRuntime {
         // (including untrusted text) cannot impersonate this observation.
         let observed = Mutex<ToolCallRepeatCache.ReadEvidence?>(nil)
         var scopedExecutor = executor
-        let physical = Mutex<[OrdinaryPhysicalLocalReadObservation]>([])
+        let physical = Mutex<(success: [OrdinaryPhysicalLocalReadObservation],
+                              failure: [OrdinaryPhysicalLocalReadFailureObservation])>(([], []))
         let physicalAccess = capturePhysicalReadEvidence ? accessLevel() : nil
         scopedExecutor.physicalLocalReadObservation = nil
+        scopedExecutor.physicalLocalReadFailureObservation = nil
         if capturePhysicalReadEvidence {
             scopedExecutor.physicalLocalReadObservation = { observation in
-                physical.withLock { $0.append(observation) }
+                physical.withLock { $0.success.append(observation) }
+            }
+            scopedExecutor.physicalLocalReadFailureObservation = { observation in
+                physical.withLock { $0.failure.append(observation) }
             }
         }
         if ticket != nil {
@@ -310,9 +315,18 @@ package final class LocalTurnToolRuntime {
         // list_dir. Typed evidence controls only the no-dispatch repeat block.
         // A retired or access-changed owner cannot upgrade a returned
         // result into persisted physical evidence. The wire outcome remains.
-        let localRead = active && physicalAccess == accessLevel()
-            ? physical.withLock { $0.count == 1 ? $0.first : nil } : nil
-        return TurnToolExecution(text: result, physicalReadObservation: localRead)
+        let localRead: (success: OrdinaryPhysicalLocalReadObservation?,
+                        failure: OrdinaryPhysicalLocalReadFailureObservation?)
+        if active && physicalAccess == accessLevel() {
+            localRead = physical.withLock { facts in
+                // One actual dispatch has at most one typed physical fact.
+                // Reject multiplicity or conflicting outcome observations.
+                guard facts.success.count + facts.failure.count == 1 else { return (nil, nil) }
+                return (facts.success.first, facts.failure.first)
+            }
+        } else { localRead = (nil, nil) }
+        return TurnToolExecution(text: result, physicalReadObservation: localRead.success,
+                                 physicalReadFailureObservation: localRead.failure)
     }
 
     /// Доступ к папке вне проекта решает пользователь: одобрение пускает

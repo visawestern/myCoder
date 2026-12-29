@@ -49,11 +49,11 @@ extension ProjectWebToolExecutor {
     /// Keep that distinction at the typed formatting boundary, not in result prose.
     enum TextReadOutcome {
         case success(String)
-        case offsetBeyondEnd(String)
+        case offsetBeyondEnd(String, offset: Int, actualLineCount: Int)
 
         var text: String {
             switch self {
-            case .success(let result), .offsetBeyondEnd(let result): return result
+            case .success(let result), .offsetBeyondEnd(let result, _, _): return result
             }
         }
     }
@@ -68,7 +68,8 @@ extension ProjectWebToolExecutor {
         let total = lines.count
         let start = max(1, offset)
         guard start <= total else {
-            return .offsetBeyondEnd("error: offset \(start) is beyond the end of \(path) (\(total) lines)")
+            return .offsetBeyondEnd("error: offset \(start) is beyond the end of \(path) (\(total) lines)",
+                                    offset: start, actualLineCount: total)
         }
         let end: Int
         if let limit = limit, limit > 0 {

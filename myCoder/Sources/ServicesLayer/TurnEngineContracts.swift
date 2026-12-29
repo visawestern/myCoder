@@ -123,6 +123,8 @@ package struct TurnToolExecution: Equatable, Sendable {
     package let disposition: Disposition
     /// Host-only observation from this actual dispatch; nil for a replay/refusal.
     package let physicalReadObservation: OrdinaryPhysicalLocalReadObservation?
+    /// Independent actual local I/O failure; never a replay or approval refusal.
+    package let physicalReadFailureObservation: OrdinaryPhysicalLocalReadFailureObservation?
     /// True only for the host returning an already recorded result without
     /// physical dispatch. Does not itself justify ending a turn.
     package let cachedReplay: Bool
@@ -132,12 +134,16 @@ package struct TurnToolExecution: Equatable, Sendable {
     /// - What: keeps model/tool text from deciding whether the engine stops.
     /// - Dependencies: none.
     package init(text: String, repeatBlocked: Bool = false, cachedReplay: Bool = false,
-                 physicalReadObservation: OrdinaryPhysicalLocalReadObservation? = nil) {
+                 physicalReadObservation: OrdinaryPhysicalLocalReadObservation? = nil,
+                 physicalReadFailureObservation: OrdinaryPhysicalLocalReadFailureObservation? = nil) {
         self.text = text
         self.repeatBlocked = repeatBlocked
         self.cachedReplay = cachedReplay
         disposition = repeatBlocked ? .repeatBlocked : (cachedReplay ? .cachedReplay : .observed)
-        self.physicalReadObservation = disposition == .observed ? physicalReadObservation : nil
+        // Conflicting physical outcome observations are not authoritative.
+        let admitted = disposition == .observed
+        self.physicalReadObservation = admitted && physicalReadFailureObservation == nil ? physicalReadObservation : nil
+        self.physicalReadFailureObservation = admitted && physicalReadObservation == nil ? physicalReadFailureObservation : nil
     }
 
     /// - Input: explicit host-typed disposition at a known admission/result boundary.
@@ -148,6 +154,7 @@ package struct TurnToolExecution: Equatable, Sendable {
         self.text = text
         self.disposition = disposition
         physicalReadObservation = nil
+        physicalReadFailureObservation = nil
         repeatBlocked = disposition == .repeatBlocked
         cachedReplay = disposition == .cachedReplay
     }

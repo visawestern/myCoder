@@ -69,21 +69,16 @@ extension ProjectWebToolExecutor {
             let windowed = call.arguments["offset"] != nil || call.arguments["limit"] != nil
             let offset = call.arguments["offset"].flatMap { Int($0.filter(\.isNumber)) } ?? 1
             let limit = call.arguments["limit"].flatMap { Int($0.filter(\.isNumber)) }
-            if ext == "svg" {
-                // SVG is text — read it as text.
-                guard let content = try? String(contentsOf: url, encoding: .utf8) else {
-                    return "error: cannot read \(path)"
-                }
+            // Both SVG and other text use the same actual UTF-8 read.
+            do {
+                let content = try String(contentsOf: url, encoding: .utf8)
                 let result = windowed ? Self.windowedReadOutcome(content, path: path, offset: offset, limit: limit)
                     : .success(Self.webBoundedRead(content, path: path))
                 return recordPhysicalTextRead(result, call: call, actualURL: url)
+            } catch {
+                return recordPhysicalLocalReadFailure("error: cannot read \(path)", tool: tool, call: call,
+                                                      actualURL: url, error: error)
             }
-            guard let content = try? String(contentsOf: url, encoding: .utf8) else {
-                return "error: cannot read \(path)"
-            }
-            let result = windowed ? Self.windowedReadOutcome(content, path: path, offset: offset, limit: limit)
-                : .success(Self.webBoundedRead(content, path: path))
-            return recordPhysicalTextRead(result, call: call, actualURL: url)
         case .writeFile:
             guard let path = call.arguments["path"], let content = call.arguments["content"] else {
                 return "error: missing path/content"
@@ -183,11 +178,12 @@ extension ProjectWebToolExecutor {
                     repeatReadEvidence?(.missingQuotedListPath)
                 }
                 let explanation = "error: cannot list \(path)"
+                // Keep the exact existing quote feedback in the observed result.
                 // The typed host observation does not authorize an alternate path.
-                if ToolCallRepeatCache.hasQuotedAbsolutePathShape(path) {
-                    return explanation + "\nThe supplied path value contains literal surrounding quotes. If they were only syntax, remove them from the value; keep them if part of the intended filename. No alternate path was attempted."
-                }
-                return explanation
+                let result = ToolCallRepeatCache.hasQuotedAbsolutePathShape(path)
+                    ? explanation + "\nThe supplied path value contains literal surrounding quotes. If they were only syntax, remove them from the value; keep them if part of the intended filename. No alternate path was attempted."
+                    : explanation
+                return recordPhysicalLocalReadFailure(result, tool: tool, call: call, actualURL: url, error: error)
             }
         case .grep:
             guard let pattern = call.arguments["pattern"] else { return "error: missing pattern" }
