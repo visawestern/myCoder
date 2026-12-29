@@ -19,9 +19,9 @@ package enum TurnContextPlanningService {
                                         homeDirectory: FileManager.default.homeDirectoryForCurrentUser
                                     ),
                                     retries: InternalReviewRetries = InternalReviewRetries(),
-                                    defaultComplete: @Sendable ([DirectChatMessage], TimeInterval?) async throws -> String
-                                        = InternalContextPlanner.assignedModelCompletion,
-                                    complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
+                                    defaultComplete: (@Sendable ([DirectChatMessage], TimeInterval?) async throws -> String)? = nil,
+                                    complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil,
+                                    admitDispatch: @Sendable @escaping () async -> Bool = { true }) async -> LocalQueryPlanResult {
         let context = buildContext(
             message: message, board: board, memories: memories, records: records,
             priorTurns: priorTurns, ledger: ledger, focusFiles: focusFiles,
@@ -29,8 +29,21 @@ package enum TurnContextPlanningService {
         // M1: per-role routing may inject the routed .planning transport; nil
         // keeps the default internal-model completion. Passthrough only — the
         // fallback semantics (catch → .fallback(reason:)) stay in the planner.
+        let guardedRoute: (@Sendable ([DirectChatMessage]) async throws -> String)? = complete.map { routed in
+            { @Sendable messages in
+                guard await admitDispatch(), !Task.isCancelled else { throw CancellationError() }
+                return try await routed(messages)
+            }
+        }
         return await InternalContextPlanner.plan(message: message, context: context, retries: retries,
-                                                 defaultComplete: defaultComplete, complete: complete)
+            defaultComplete: { messages, timeout in
+                guard await admitDispatch(), !Task.isCancelled else { throw CancellationError() }
+                if let defaultComplete { return try await defaultComplete(messages, timeout) }
+                // Assigned runner has its own nested physical failover. The
+                // same exact owner grant is required at each actual route.
+                return try await InternalModelRunner.complete(messages: messages, timeout: timeout,
+                                                               admitDispatch: admitDispatch)
+            }, complete: guardedRoute)
     }
 
     /// - Input: материалы хода, каталог навыков и источник графа кода.
@@ -46,7 +59,11 @@ package enum TurnContextPlanningService {
         }
     ) -> LocalPlannerContext {
         let catalog = TurnEvidence.skillCatalog(directory: skillsRoot)
-        let recent = TurnContextCompiler.historySection(priorTurns).body
+        let dialogue = priorTurns.filter {
+            $0.evidence == .dialogue && ($0.role != "assistant" || $0.isFinished)
+        }
+        let recent = ProjectContinuationEvidence.contextSection(priorTurns, language: .english,
+            maximumBytes: 1500)?.body ?? TurnContextCompiler.historySection(dialogue).body
         let facts = ProjectMemoryRanker.rank(memories, query: message, limit: 5)
             .map { "[\($0.kind)] \($0.text)" }.joined(separator: "\n")
         let taskContext = taskEvidence(history: recent, ledger: ledger?.summaryText ?? "", facts: facts,

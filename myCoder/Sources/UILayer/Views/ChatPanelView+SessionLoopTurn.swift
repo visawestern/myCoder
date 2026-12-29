@@ -40,6 +40,10 @@ extension ChatPanelView {
             planWorkspaceRedirect: agentMode == .plan,
             services: appState.environment.toolServices
         )
+        let searchOwner = appState.sessions.first(where: { $0.id.utf8.elementsEqual(sessionID.utf8) })
+        executor.projectSearchScope = ProjectContinuationEvidence.projectSearchScope(
+            session: searchOwner, registeredProjects: appState.projectRegistryEntries,
+            workingDirectory: projectRoot, isProjectless: isProjectless)
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(suggestedName: suggested, sessionID: sessionID)
         }

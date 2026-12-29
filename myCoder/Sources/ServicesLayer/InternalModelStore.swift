@@ -260,7 +260,8 @@ package enum InternalModelRunner {
                                  completer: Completer? = nil,
                                  routeResolver: RouteResolver? = nil,
                                  onAttempt: (@Sendable (InternalModelRef, Int) -> Void)? = nil,
-                                 onStream: StreamObserver? = nil)
+                                 onStream: StreamObserver? = nil,
+                                 admitDispatch: (@Sendable () async -> Bool)? = nil)
         async throws -> Completion {
         let refs = store.models
         guard !refs.isEmpty else { throw NoModelError() }
@@ -273,6 +274,12 @@ package enum InternalModelRunner {
             for ref in refs {
                 if Task.isCancelled { throw CancellationError() }
                 guard let route = resolve(ref) else { continue }
+                // The selected internal model may fail and advance through
+                // several physical routes inside one logical planner request.
+                // Revalidate the actual persisted owner before every one.
+                if let admitDispatch {
+                    guard await admitDispatch(), !Task.isCancelled else { throw CancellationError() }
+                }
                 onAttempt?(ref, round)
                 do {
                     let request = SpecCompletionRequest(route: route, messages: messages)
@@ -321,14 +328,16 @@ package enum InternalModelRunner {
                          rounds: Int = defaultRounds,
                          roundDelay: TimeInterval = 2,
                          completer: Completer? = nil,
-                         routeResolver: RouteResolver? = nil) async throws -> String {
+                         routeResolver: RouteResolver? = nil,
+                         admitDispatch: (@Sendable () async -> Bool)? = nil) async throws -> String {
         try await completeDetailed(messages: messages,
                                    store: store,
                                    timeout: timeout,
                                    rounds: rounds,
                                    roundDelay: roundDelay,
                                    completer: completer,
-                                   routeResolver: routeResolver).text
+                                   routeResolver: routeResolver,
+                                   admitDispatch: admitDispatch).text
     }
 
     /// Потолок ПОДРЯД идущих непригодных ответов внутренней модели (директива

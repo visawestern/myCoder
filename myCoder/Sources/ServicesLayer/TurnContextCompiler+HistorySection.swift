@@ -20,7 +20,7 @@ extension TurnContextCompiler {
                                maxTurns: Int = 40,
                                maxCharsPerTurn: Int = 800,
                                language: AppLanguage = .russian) -> ContextSection {
-        var cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
+        var cleaned = turns.filter { $0.evidence == .dialogue && ($0.role == "user" || $0.role == "assistant") }
         // C1 (ревью 2026-12-13): сводка сжатия — единственная копия ранней
         // части разговора. Она идёт в секцию целиком, а не через выжимку
         // тезисов и не под обрезку `maxTurns`.

@@ -150,8 +150,13 @@ package enum TurnContextCompiler {
         // The chat itself is context: prior turns are part of what the model
         // needs for a coherent next step (user directive 2026-10-30 — later
         // prompts in a chat use the studied data AND the chat history).
-        if !chatHistory.isEmpty {
-            sections.append(historySection(chatHistory, language: language))
+        if let handoff = ProjectContinuationEvidence.contextSection(chatHistory, language: language, maximumBytes: 4096) {
+            // This separate typed material survives point isolation, which
+            // deliberately excludes the raw chat transcript.
+            sections.append(handoff)
+        } else {
+            let dialogue = chatHistory.filter { $0.evidence == .dialogue }
+            if !dialogue.isEmpty { sections.append(historySection(dialogue, language: language)) }
         }
         var citations: [ContextCitation] = []
         var unknowns: [String] = []

@@ -22,6 +22,7 @@ package enum LocalToolCallPreparation {
         _ calls: [WebToolCall],
         modelContext: String,
         projectRoot: String,
+        projectSearchScope: ProjectContinuationEvidence.ProjectSearchScope? = nil,
         accessLevel: AccessLevel,
         agentMode: AgentMode, afterExternalRead: Bool = false,
         mcp: (any MCPToolCalling)?
@@ -52,7 +53,8 @@ package enum LocalToolCallPreparation {
                 denialReason = reason
             }
             let permission = WebToolAccessGate.permission(
-                for: call, accessLevel: accessLevel, projectRoot: projectRoot, afterExternalRead: afterExternalRead
+                for: call, accessLevel: accessLevel, projectRoot: projectRoot,
+                projectSearchScope: projectSearchScope, afterExternalRead: afterExternalRead
             )
             if case .blocked(let reason) = permission, denialReason == nil {
                 // Hard host policy (git through the shell): return the reason

@@ -36,7 +36,8 @@ extension ChatPanelView {
         focusFiles: [String] = [],
         capturedMode: ContextMode? = nil,
         recordingOwner: ContextCollectionRecordingOwner? = nil,
-        retryTurn: TurnPhaseCenter.Turn? = nil
+        retryTurn: TurnPhaseCenter.Turn? = nil,
+        projectContinuationHandoff: ProjectContinuationHandoff? = nil
     ) async -> DirectSendContextCollection {
         let pointContextProjectRoot = projectRoot
         let hasProjectForContext = hasProject
@@ -239,7 +240,10 @@ extension ChatPanelView {
                     board: board ?? ContextBoard(projectPath: pointContextProjectRoot, entries: [], builtAt: Date()),
                     projectRoot: pointContextProjectRoot),
                 retries: reviewRetries(sessionID: sendSessionID, turn: retryTurn),
-                complete: planningComplete
+                complete: planningComplete,
+                admitDispatch: { @MainActor in
+                    await isProjectContinuationHandoffCurrent(projectContinuationHandoff)
+                }
             )
             let planningOutcome = ContextAssemblyLogLogic.planningResult(localPlan)
             await MainActor.run {

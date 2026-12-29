@@ -118,6 +118,7 @@ package final class LocalTurnToolRuntime {
         let level = accessLevel()
         let prepared = LocalToolCallPreparation.prepare(
             [call], modelContext: state.finalText, projectRoot: projectRoot,
+            projectSearchScope: executor.effectiveProjectSearchScope,
             accessLevel: level, agentMode: agentMode, afterExternalRead: afterExternalRead,
             mcp: executor.mcpRuntime)
         guard let item = prepared.first else {

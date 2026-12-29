@@ -129,4 +129,32 @@ struct InternalModelRunnerEdgeTests {
         #expect(attempts.value == 2)
         #expect(tried.value == [1, 2])
     }
+    @Test(arguments: [false, true])
+    func staleOwnerStopsActualNestedAssignedProviderAfterFirstFailure(firstWasEmpty: Bool) async {
+        enum TestError: Error { case unavailable }
+        let refs = [InternalModelRef(providerID: "fixture-A", modelID: "m1"),
+                    InternalModelRef(providerID: "fixture-B", modelID: "m2")]
+        let ownerCurrent = SendableBox(true)
+        let attempts = SendableBox<[String]>([])
+        do {
+            _ = try await InternalModelRunner.complete(
+                messages: [.init(role: "user", content: "synthetic historical draft")],
+                store: store(refs), rounds: 2, roundDelay: 0,
+                completer: { request in
+                    if case .openAICompatible(_, _, let model, _) = request.route {
+                        attempts.mutate { $0.append(model) }
+                    }
+                    ownerCurrent.set(false)
+                    if firstWasEmpty { return " " }
+                    throw TestError.unavailable
+                }, routeResolver: { self.route($0) },
+                admitDispatch: { ownerCurrent.value })
+            Issue.record("A stale owner cannot dispatch a fallback provider.")
+        } catch is CancellationError {
+            #expect(attempts.value == ["m1"])
+        } catch {
+            Issue.record("Expected owner cancellation, got \(error).")
+        }
+    }
+
 }

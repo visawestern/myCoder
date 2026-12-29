@@ -6,11 +6,21 @@ import Foundation
 /// tuples and passes them here.
 package enum ChatHistoryBuilder {
     package struct Turn: Equatable, Sendable {
+        /// Host provenance for the explicitly bounded nonordinary handoff.
+        /// Marked material cannot enter a raw historical conversation.
+        package enum Evidence: Equatable, Sendable {
+            case dialogue
+            case interruptedProjectRequest
+            case interruptedProjectDraft
+        }
+
+        package let evidence: Evidence
         package let role: String       // "user" | "assistant" | "system"
         package let content: String
         package let isFinished: Bool
 
-        package init(role: String, content: String, isFinished: Bool) {
+        package init(role: String, content: String, isFinished: Bool, evidence: Evidence = .dialogue) {
+            self.evidence = evidence
             self.role = role
             self.content = content
             self.isFinished = isFinished
@@ -26,7 +36,7 @@ package enum ChatHistoryBuilder {
     /// - Dependencies: `Turn`, `DirectChatMessage`, `TurnNoticeBuilder.isLegacyNotice`, `ConversationCompactionLogic.summaryMarker`
     package static func history(from turns: [Turn], maxTurns: Int = 20) -> [DirectChatMessage] {
         let cleaned = turns.compactMap { turn -> DirectChatMessage? in
-            guard turn.role == "user" || turn.role == "assistant" else { return nil }
+            guard turn.evidence == .dialogue, turn.role == "user" || turn.role == "assistant" else { return nil }
             // Legacy warning notices were saved as assistant messages; they
             // are UI status, not dialogue, and must not consume the turn cap.
             guard !TurnNoticeBuilder.isLegacyNotice(role: turn.role, content: turn.content) else { return nil }

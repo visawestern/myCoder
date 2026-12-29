@@ -23,7 +23,9 @@ extension ChatPanelView {
         instruction: TurnDelivery.Instruction,
         agentMode: AgentMode,
         isProjectlessTurn: Bool,
-        userTimeline: TurnTimeline? = nil
+        userTimeline: TurnTimeline? = nil,
+        projectContinuationHandoff: ProjectContinuationHandoff? = nil,
+        projectContinuationNotice: Message? = nil
     ) async {
         let baseURL = primary.baseURL
         let apiKey = primary.apiKey
@@ -101,6 +103,12 @@ extension ChatPanelView {
             console: appState.environment.console,
             services: appState.environment.toolServices
         )
+        let searchOwner = appState.sessions.first(where: {
+            $0.id.utf8.elementsEqual((sendSessionID ?? "").utf8)
+        })
+        executor.projectSearchScope = ProjectContinuationEvidence.projectSearchScope(
+            session: searchOwner, registeredProjects: appState.projectRegistryEntries,
+            workingDirectory: projectRoot, isProjectless: isProjectlessTurn)
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(
                 suggestedName: suggested,
@@ -131,7 +139,10 @@ extension ChatPanelView {
                 appState.directRotationTargets(primary: primary)
             },
             authorizeTarget: { target in
-                guard appState.environment.turnPhases.isActive(turn) else { throw CancellationError() }
+                guard appState.environment.turnPhases.isActive(turn),
+                      isProjectContinuationDispatchCurrent(projectContinuationHandoff, turn: turn,
+                                                            knownNotice: projectContinuationNotice)
+                else { throw CancellationError() }
                 let custom = appState.customProviders
                 let local = LocalProviderLogic.load(defaults: appState.defaults)
                 try DirectRequestDispatch.validate(primary, custom: custom, local: local)
@@ -257,6 +268,10 @@ extension ChatPanelView {
                     let buffer = self.currentAssistantTurn == turn ? self.streamingText : ""
                     _ = self.commitOpenAIDirectReply(for: turn, terminal: .cancelled) { msg in
                         usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
+                        if let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks) {
+                            msg.reasoning = reasoning
+                            msg.reasoningEndedAt = Date()
+                        }
                         let parts = self.mergedDisplayParts(existing: msg.parts, into: engineState.timelineParts)
                         MessageResponseMergeLogic.finalizeStoppedResponse(
                             &msg, streamingText: buffer, finalText: engineState.finalText,
@@ -265,9 +280,12 @@ extension ChatPanelView {
                 } else {
                     _ = self.commitOpenAIDirectReply(for: turn, terminal: closesTurn ? terminal : nil) { msg in
                         usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
-                        msg.content = "Local model error: \(error.localizedDescription)"
-                        msg.isFinished = true
-                        msg.setStreaming(false)
+                        ProjectContinuationEvidence.recordTransportFailure(
+                            &msg, finalText: engineState.finalText, timeline: engineState.timelineParts,
+                            reasoning: DirectChatClient.mergedReasoning(engineState.reasoningChunks),
+                            reasoningStartedAt: engineState.reasoningStartedAt,
+                            hostFailure: "Local model error: \(error.localizedDescription)",
+                            reasoningOnlyPlaceholder: L.t(AppLocalizationKey.locGenerationStopped))
                     }
                 }
                 if closesTurn { self.clearOpenAIDirectPresentation(for: turn) }

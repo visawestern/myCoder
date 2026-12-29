@@ -38,6 +38,14 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// True when the open chat has no project folder. File-changing tools are
     /// then refused until the user creates a project (see `ProjectlessWriteLogic`).
     package var isProjectless: Bool
+    /// Scoped find shortcut requires the host's exact registered chat owner.
+    /// Default nil for generic callers; rebinding invalidates any captured scope.
+    package var projectSearchScope: ProjectContinuationEvidence.ProjectSearchScope?
+    var effectiveProjectSearchScope: ProjectContinuationEvidence.ProjectSearchScope? {
+        guard !isProjectless, let scope = projectSearchScope,
+              scope.matches(sessionID: sessionId, workingDirectory: projectRoot) else { return nil }
+        return scope
+    }
     /// Host hook that asks the user to create a project folder. Input is the
     /// suggested folder name; output is the created project root, or nil when
     /// the user declined. Called only for file-changing tools in a projectless
@@ -89,7 +97,9 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// - Dependencies: `WebToolAccessGate`.
     private func needsApproval(for call: WebToolCall) -> Bool {
         if let accessDecision { return accessDecision(call, accessLevel, projectRoot) }
-        return WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot, afterExternalRead: untrustedSources.hasExternalRead) == .requireApproval
+        return WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot,
+            projectSearchScope: effectiveProjectSearchScope,
+            afterExternalRead: untrustedSources.hasExternalRead) == .requireApproval
     }
 
     /// - Input: корень проекта, файловая система, журнал отката, чат,
@@ -220,9 +230,13 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
             guard let current = await liveAccessLevel(), !Task.isCancelled else {
                 return .admissionRefused(ToolCallSkipReason.cancelled.text)
             }
-            if current != accessLevel {
+            // The selected directory can become stale while awaiting the live gate.
+            // Revalidate any captured search scope even when the access level is unchanged.
+            if current != accessLevel || (projectSearchScope != nil
+                && WebToolProtocolEmulator.canonicalized(call).name == WebEmulatedTool.runCommand.rawValue) {
                 switch WebToolAccessGate.permission(
                     for: call, accessLevel: current, projectRoot: projectRoot,
+                    projectSearchScope: effectiveProjectSearchScope,
                     afterExternalRead: untrustedSources.hasExternalRead
                 ) {
                 case .allow: break

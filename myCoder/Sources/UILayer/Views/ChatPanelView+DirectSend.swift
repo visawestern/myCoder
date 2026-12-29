@@ -67,7 +67,8 @@ extension ChatPanelView {
             agentMode: agentMode, priorTurnsForContext: priorTurnsForContext,
             text: text, focusFiles: prepared.focusFiles,
             capturedMode: prepared.collectionMode, recordingOwner: prepared.collectionRecordingOwner,
-            retryTurn: retryPlan == nil ? nil : retryTurn
+            retryTurn: retryPlan == nil ? nil : retryTurn,
+            projectContinuationHandoff: prepared.projectContinuationHandoff
         )
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {
@@ -257,6 +258,7 @@ extension ChatPanelView {
             }
             return
         }
+        guard await admitPreparedProjectContinuation(prepared) else { return }
         let modelText: String
         let guides: [PointRequestSnapshot.Guide]
         switch route {
@@ -311,15 +313,8 @@ extension ChatPanelView {
         }
         // Everything below writes to this session, even if the user opened
         // another chat while the context was being prepared.
-        if retryPlan == nil, let warning = preparation.warning {
-            await MainActor.run {
-                // Visible degradation: the send goes ahead with the raw
-                // message, and the user is told why no context was added.
-                // A notice is UI status, not dialogue: `.system` keeps it out
-                // of the model history window (it used to push real answers out).
-                messageStore.append(TurnNoticeBuilder.warningNotice(warning), to: sendSessionID)
-            }
-        }
+        let continuationNotice = retryPlan == nil ? preparation.warning.map(TurnNoticeBuilder.warningNotice) : nil
+        if let continuationNotice { await MainActor.run { messageStore.append(continuationNotice, to: sendSessionID) } }
         let parts = MessagePartsBuilder.build(text: modelText, files: files, images: images)
         guard let turn = await MainActor.run(body: { () -> TurnPhaseCenter.Turn? in
             guard !Task.isCancelled, stillOwnsPointSelection(prepared) else { return nil }
@@ -355,6 +350,10 @@ extension ChatPanelView {
         // BEFORE the route guard: a routed send never uses the composer's
         // nominal provider branch, and each node fails honestly on its own.
         if appState.modelRoutingConfiguration.mode == .perRole {
+            if prepared.projectContinuationHandoff != nil {
+                failProjectContinuationDispatch(turn)
+                return
+            }
             await MainActor.run { self.observeUserTurnTiming(directTimeline, for: turn) }
             directTimeline.beginRoutedWork()
             // 2026-12-13: readers read the project, writers keep files and commands.
@@ -401,8 +400,9 @@ extension ChatPanelView {
                     preparation: preparation,
                     instruction: instruction,
                     agentMode: agentMode,
-                    isProjectlessTurn: prepared.capturedProjectRoot.isEmpty,
-                    userTimeline: directTimeline
+                    isProjectlessTurn: prepared.capturedProjectRoot.isEmpty, userTimeline: directTimeline,
+                    projectContinuationHandoff: prepared.projectContinuationHandoff,
+                    projectContinuationNotice: continuationNotice
                 )
                 // Stop or supersession before dispatch leaves preparation open.
                 // A normal or handled failure already consumed its receipt.

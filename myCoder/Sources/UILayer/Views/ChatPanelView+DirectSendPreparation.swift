@@ -23,6 +23,7 @@ package struct DirectSendPreparationResult {
     package var appendedUserMessageID: String?
     package var earlySendInfo: MessageSendInfo
     package var collectionMode: ContextMode = .normal
+    package var projectContinuationHandoff: ProjectContinuationHandoff? = nil
     package var collectionRecordingOwner: ContextCollectionRecordingOwner? = nil
     /// Файлы, приложенные в прошлых сообщениях чата: перечитываются с диска
     /// каждый ход (модель видит текущую версию, а не снимок в истории).
@@ -183,7 +184,7 @@ extension ChatPanelView {
                 ChatWorkStateService.recentFiles(in: msgs, limit: ContextFocusFiles.maxFiles * 4)
             )
         }
-        let priorTurnsForContext = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
+        let normalPriorTurns = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
             guard collectionMode == .normal else { return [] }
             let msgs = messageStore.messages(in: turnSessionID)
             // C1: сводка сжатия идёт модели как реплика, а не отбрасывается.
@@ -228,7 +229,7 @@ extension ChatPanelView {
             appState.finishContextAction(
                 key: ContextAssemblyLogLogic.requestKey,
                 result: ContextActionText.requestResult(
-                    priorTurns: priorTurnsForContext.count, projectRoot: capturedProjectRoot),
+                    priorTurns: normalPriorTurns.count, projectRoot: capturedProjectRoot),
                 sessionID: sendSessionID
             )
         }
@@ -282,6 +283,20 @@ extension ChatPanelView {
             collectionRecordingOwner = contextCollectionRecordingOwner(messageID: appendedUserMessageID ?? originalID,
                 sessionID: sendSessionID, projectRoot: capturedProjectRoot)
         }
+        var handoff: ProjectContinuationHandoff?
+        if collectionMode != .normal, retryPlan == nil, let sendSessionID, let appendedUserMessageID,
+           turnSessionID?.utf8.elementsEqual(sendSessionID.utf8) == true,
+           !sessionProjectRoot.isEmpty, sessionProjectRoot.utf8.elementsEqual(capturedProjectRoot.utf8) {
+            // The user bubble is already persisted. Read its exact immediate
+            // predecessor from SQLite, not whichever history window is displayed.
+            handoff = await scopedProjectContinuationPrior(mode: collectionMode, prompt: text,
+                sessionID: sendSessionID, sessionDirectory: sessionProjectRoot, currentUserID: appendedUserMessageID)
+            if let handoff {
+                appState.finishContextAction(key: ContextAssemblyLogLogic.requestKey,
+                    result: ContextActionText.requestResult(priorTurns: handoff.turns.count,
+                        projectRoot: capturedProjectRoot), sessionID: sendSessionID)
+            }
+        }
         var result = DirectSendPreparationResult(
             assistantID: assistantID,
             selectedID: selectedID,
@@ -295,13 +310,14 @@ extension ChatPanelView {
             capturedToolRoot: capturedToolRoot,
             capturedModelID: capturedModelID,
             capturedParameters: capturedParameters,
-            priorTurnsForContext: priorTurnsForContext,
+            priorTurnsForContext: handoff?.turns ?? normalPriorTurns,
             earlyPreparedSessionID: earlyPreparedSessionID,
             sendSessionID: sendSessionID,
             appendedUserMessageID: appendedUserMessageID,
             earlySendInfo: earlySendInfo
         )
         result.collectionMode = collectionMode
+        result.projectContinuationHandoff = handoff
         result.collectionRecordingOwner = collectionRecordingOwner
         result.priorAttachedFiles = priorWork.attached
         result.focusFiles = priorWork.focus
