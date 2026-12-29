@@ -23,6 +23,13 @@ package struct StreamHTTPFailure: Sendable {
 /// usage, [DONE]). Так сторож отличает «сокет жив, модель молчит» от «нет ни
 /// байта». Отсчёт идёт с момента создания бокса, то есть и до заголовков ответа.
 package final class StreamAttemptBox: Sendable {
+    // Keep the Objective-C weak storage at a stable heap address when the
+    // surrounding Swift value is moved into or destroyed by Mutex. This
+    // reference never owns the URLSessionDataTask; all access stays locked.
+    private final class NetworkTaskReference {
+        weak var value: URLSessionDataTask?
+    }
+
     private struct State {
         var accumulator: DirectChatStreamAccumulator
         var activity: Date
@@ -31,7 +38,7 @@ package final class StreamAttemptBox: Sendable {
         var reconnect = false
         var responded = false
         var receivedLine = false
-        weak var networkTask: URLSessionDataTask?
+        let networkTask = NetworkTaskReference()
         var sampledBytes: Int64 = 0
         var bytesAtLine: Int64 = 0
         var httpFailure: StreamHTTPFailure?
@@ -63,7 +70,7 @@ package final class StreamAttemptBox: Sendable {
             state.activity = moment
             state.receivedLine = true
             // Снимок на границе строки, не на каждом байте потока.
-            state.bytesAtLine = state.networkTask?.countOfBytesReceived ?? 0
+            state.bytesAtLine = state.networkTask.value?.countOfBytesReceived ?? 0
             state.sampledBytes = max(state.sampledBytes, state.bytesAtLine)
             let update = state.accumulator.ingest(line, contextBytes: contextBytes)
             if update != nil { state.progress = moment }
@@ -86,7 +93,7 @@ package final class StreamAttemptBox: Sendable {
     /// - Dependencies: StreamSilenceLogic, Mutex.
     func silenceSnapshot(at moment: Date, minutes: Int) -> StreamSilenceSnapshot {
         state.withLock { state in
-            let received = state.networkTask?.countOfBytesReceived ?? 0
+            let received = state.networkTask.value?.countOfBytesReceived ?? 0
             if received > state.sampledBytes {
                 state.sampledBytes = received
                 state.activity = max(state.activity, moment)
@@ -108,7 +115,7 @@ package final class StreamAttemptBox: Sendable {
     func markResponded(task: URLSessionDataTask? = nil) {
         let moment = now()
         state.withLock { state in
-            state.networkTask = task
+            state.networkTask.value = task
             state.responded = true
             state.activity = moment
         }
