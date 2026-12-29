@@ -1,5 +1,16 @@
 import SwiftUI
 import AppKit
+import MyCoderStorage
+
+/// One pending asynchronous read, not permission to edit or send.
+struct DraftHydrationReceipt: Equatable {
+    let id = UUID()
+    let sessionBytes: Data
+    let backendVisit: WorkspaceSceneBackendVisit
+    let feedVisit: UUID
+    let bridgeIdentity: ObjectIdentifier
+    let storage: LocalCommandStorageStamp?
+}
 
 extension ChatPanelView {
 // MARK: - Draft persistence
@@ -12,15 +23,39 @@ extension ChatPanelView {
     package func loadDraft(for sessionID: String?) {
         parkQueuedEditIfLeaving(for: sessionID)
         assignDraftComposer(to: sessionID)
-        guard let sessionID, !sessionID.isEmpty else { return }
+        guard let sessionID, !sessionID.isEmpty else {
+            pendingDraftHydration = nil
+            unresolvedDraftHydration = nil
+            return
+        }
         let writer = appState.environment.drafts
+        let owner = draftHydrationOwner(sessionID: sessionID)
+        pendingDraftHydration = owner
+        unresolvedDraftHydration = owner
+        guard writer.hasExplicitDatabaseOwner(appState.databaseBridge.db) else {
+            finishDraftHydration(owner)
+            return
+        }
         refreshDraftWriteStatus(sessionID: sessionID)
         let startingText = messageText
+        let startingImages = attachmentStore.attachedImages.map(\.id)
+        let startingFiles = attachmentStore.attachedFiles
         Task {
             let loaded = await Task.detached(priority: .utility) { writer.load(sessionID: sessionID) }.value
-            guard messageStore.currentSessionID == sessionID, draftComposerSessionID == sessionID else { return }
+            // An earlier load must not clear or publish over a successor,
+            // even when both target the same chat ID after an A→B→A visit.
+            guard pendingDraftHydration == owner else { return }
+            var restored = false
+            defer { finishDraftHydration(owner, restored: restored) }
+            guard currentDraftHydrationOwner(owner, sessionID: sessionID) else { return }
             refreshDraftWriteStatus(sessionID: sessionID)
-            guard messageText == startingText else { return }
+            let currentFiles = attachmentStore.attachedFiles
+            guard WorkspaceSceneSelectionScope.sameBytes(messageText, startingText),
+                  attachmentStore.attachedImages.map(\.id) == startingImages,
+                  startingFiles.count == currentFiles.count,
+                  zip(startingFiles, currentFiles).allSatisfy({ pair in
+                      pair.0.id == pair.1.id && WorkspaceSceneSelectionScope.sameBytes(pair.0.path, pair.1.path)
+                  }) else { return }
             guard let snapshot = writer.snapshotToRestore(sessionID: sessionID, loaded: loaded) else { return }
             let decoded = ChatDraftPayload.decode(snapshot.attachmentsJSON)
             isRestoringDraft = true
@@ -29,7 +64,85 @@ extension ChatPanelView {
             messageText = snapshot.text ?? ""
             attachmentStore.restoreDraftAttachments(images: decoded.images, files: decoded.files)
             isRestoringDraft = false
+            restored = true
         }
+    }
+
+    /// - Input: the exact requested chat and current backend/feed/bridge.
+    /// - Output: denial-only receipt for the outstanding asynchronous load.
+    /// - What: capture a unique read epoch and prepared SQLite schema identity.
+    /// - Dependencies: MessageStore, AppState and LocalCommandStorageStamp.
+    private func draftHydrationOwner(sessionID: String) -> DraftHydrationReceipt {
+        let bridge = appState.databaseBridge
+        let storage = bridge.db.startupReadReceipt.flatMap {
+            bridge.db.localCommandStorageStamp(expectedGeneration: $0)
+        }
+        return DraftHydrationReceipt(sessionBytes: Data(sessionID.utf8),
+            backendVisit: appState.workspaceSceneBackendVisit, feedVisit: messageStore.partsHydrationVisitID,
+            bridgeIdentity: ObjectIdentifier(bridge), storage: storage)
+    }
+
+    /// - Input: the captured pending receipt and original chat.
+    /// - Output: true only while its exact feed/backend/connection are unchanged.
+    /// - What: refuse stale publication after a session, bridge or schema change.
+    /// - Dependencies: WorkspaceSceneSelectionScope and read-only storage stamp.
+    private func currentDraftHydrationOwner(_ owner: DraftHydrationReceipt, sessionID: String) -> Bool {
+        let bridge = appState.databaseBridge
+        guard owner.sessionBytes == Data(sessionID.utf8),
+              WorkspaceSceneSelectionScope.sameBytes(messageStore.currentSessionID, sessionID),
+              WorkspaceSceneSelectionScope.sameBytes(draftComposerSessionID, sessionID),
+              WorkspaceSceneSelectionScope.sameBytes(appState.selectedSession?.id, sessionID),
+              owner.backendVisit == appState.workspaceSceneBackendVisit,
+              owner.feedVisit == messageStore.partsHydrationVisitID,
+              owner.bridgeIdentity == ObjectIdentifier(bridge),
+              (messageStore.dbBridge as? DatabaseBridge) === bridge,
+              let storage = owner.storage else { return false }
+        return bridge.db.localCommandStorageStamp(expectedGeneration: storage.generation) == storage
+    }
+
+    /// - Input: one asynchronous read's original receipt and whether it established a baseline.
+    /// - Output: none; clear only that exact still-pending request.
+    /// - What: a failed or stale completion remains unavailable for external commands.
+    /// - Dependencies: pendingDraftHydration and unresolvedDraftHydration.
+    func finishDraftHydration(_ owner: DraftHydrationReceipt, restored: Bool = false) {
+        guard pendingDraftHydration == owner else { return }
+        pendingDraftHydration = nil
+        if restored && unresolvedDraftHydration == owner {
+            unresolvedDraftHydration = nil
+        }
+    }
+
+    /// - Input: the actual mounted text editor and its exact scene/feed visit.
+    /// - Output: normal text binding; a genuine current text edit establishes a new local baseline.
+    /// - What: delayed callbacks, programmatic restoration and generic save notifications
+    ///   cannot unlock unresolved hydration; ordinary typing is not blocked.
+    /// - Dependencies: commandPresentationOwner and the native composer text binding.
+    var draftTextEditingBinding: Binding<String> {
+        let chat = messageStore.currentSessionID
+        let visit = appState.workspaceSceneBackendVisit
+        let feedVisit = messageStore.partsHydrationVisitID
+        let bridge = ObjectIdentifier(appState.databaseBridge)
+        let attachment = workspacePanelVisibility?.livePresentationID
+        return Binding(get: { messageText }, set: { text in
+            if unresolvedDraftHydration != nil {
+                guard WorkspaceSceneSelectionScope.sameBytes(chat, messageStore.currentSessionID),
+                      WorkspaceSceneSelectionScope.sameBytes(chat, draftComposerSessionID),
+                      appState.workspaceSceneBackendVisit == visit,
+                      messageStore.partsHydrationVisitID == feedVisit,
+                      ObjectIdentifier(appState.databaseBridge) == bridge,
+                      workspacePanelVisibility?.livePresentationID == attachment else { return }
+            }
+            let changed = !WorkspaceSceneSelectionScope.sameBytes(messageText, text)
+            messageText = text
+            guard changed, !isRestoringDraft, unresolvedDraftHydration != nil,
+                  let owner = commandPresentationOwner(),
+                  WorkspaceSceneSelectionScope.sameBytes(chat, owner.scope.chatID),
+                  WorkspaceSceneSelectionScope.sameBytes(chat, draftComposerSessionID),
+                  owner.backendVisit == visit, owner.feedVisitID == feedVisit,
+                  owner.bridgeIdentity == bridge, owner.attachmentID == attachment else { return }
+            pendingDraftHydration = nil
+            unresolvedDraftHydration = nil
+        })
     }
 
     /// - Input: the newly selected chat.
@@ -38,7 +151,7 @@ extension ChatPanelView {
     ///   in an editor that could submit it under the new chat ID.
     /// - Dependencies: the composers' draft owner, text and attachments.
     private func assignDraftComposer(to sessionID: String?) {
-        guard draftComposerSessionID != sessionID else { return }
+        guard !WorkspaceSceneSelectionScope.sameBytes(draftComposerSessionID, sessionID) else { return }
         isRestoringDraft = true
         draftComposerSessionID = sessionID
         hydratedDraft = ChatDraftWriter.Snapshot()
@@ -77,7 +190,7 @@ extension ChatPanelView {
     /// - What: a completed background write may only change the visible notice for its own chat.
     /// - Dependencies: `ChatDraftWriter.hasFailedWrite`, the current session.
     private func refreshDraftWriteStatus(sessionID: String) {
-        guard messageStore.currentSessionID == sessionID else { return }
+        guard WorkspaceSceneSelectionScope.sameBytes(messageStore.currentSessionID, sessionID) else { return }
         draftWriteFailedSessionID = appState.environment.drafts.hasFailedWrite(sessionID: sessionID) ? sessionID : nil
     }
 
@@ -126,7 +239,7 @@ extension ChatPanelView {
     package func saveDraftImmediately() {
         guard !isRestoringDraft,
               let sessionID = messageStore.currentSessionID, !sessionID.isEmpty,
-              draftComposerSessionID == sessionID else { return }
+              WorkspaceSceneSelectionScope.sameBytes(draftComposerSessionID, sessionID) else { return }
         let snapshot = ChatDraftWriter.makeSnapshot(
             text: messageText, images: attachmentStore.attachedImages, files: attachmentStore.attachedFiles)
         if hydratedDraft == snapshot { return }

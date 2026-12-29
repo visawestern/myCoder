@@ -172,6 +172,19 @@ struct NativeMountedModelCommandDraftTests {
             && envelope.afterAccepted.fileNames == envelope.before.fileNames
             && envelope.afterAccepted.imageIDs == envelope.before.imageIDs
             && envelope.afterAccepted.imagePayloads == envelope.before.imagePayloads)
+        let hydration = envelope.pendingHydration
+        #expect(hydration.deniedWhileReading && hydration.staleCompletionPreserved)
+        let completedHydration = await hydration.finish()
+        let restored = try #require(completedHydration)
+        #expect(restored.staleReadDenied && restored.failedReadDenied)
+        #expect(restored.attachmentsOnlyRetained && restored.explicitEditorUnlocked)
+        #expect(restored.restored.text == "Existing saved synthetic draft")
+        #expect(restored.restored.fileNames == hydration.expectedFileNames
+            && restored.restored.imagePayloads == hydration.expectedImagePayloads)
+        #expect(restored.afterInsertion.text == "/explain \n" + restored.restored.text)
+        #expect(restored.afterInsertion.fileIDs == restored.restored.fileIDs
+            && restored.afterInsertion.imageIDs == restored.restored.imageIDs
+            && restored.afterInsertion.imagePayloads == restored.restored.imagePayloads)
         #expect(try db.getMessagesBySession(sessionId: id).isEmpty)
         #expect(!state.serverConnected && !state.isLoading && !state.isCompilingContext
             && state.pendingGitAction == nil && state.gitRepositoryPath == nil

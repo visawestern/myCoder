@@ -34,7 +34,7 @@ extension ChatPanelView {
             messageCount: messageStore.messages.count
         )
         EmptyChatStateView(
-            messageText: $messageText,
+            messageText: draftTextEditingBinding,
             attachmentStore: attachmentStore,
             showFilePicker: $showFilePicker,
             messageQueue: messageQueue,

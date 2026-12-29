@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import SwiftUI
 import MyCoderCore
 import MyCoderServices
 import MyCoderStorage
@@ -14,6 +15,24 @@ package enum MountedComposerEnvelopeFixture {
         package let before: MountedLocalComposerFixture.Draft
         package let afterRejected: MountedLocalComposerFixture.Draft
         package let afterAccepted: MountedLocalComposerFixture.Draft
+        package let pendingHydration: PendingHydration
+    }
+
+    package struct PendingHydration {
+        package let deniedWhileReading: Bool
+        package let staleCompletionPreserved: Bool
+        package let expectedFileNames: [String]
+        package let expectedImagePayloads: [String]
+        package let finish: @MainActor () async -> HydrationResult?
+    }
+
+    package struct HydrationResult {
+        package let restored: MountedLocalComposerFixture.Draft
+        package let afterInsertion: MountedLocalComposerFixture.Draft
+        package let staleReadDenied: Bool
+        package let failedReadDenied: Bool
+        package let attachmentsOnlyRetained: Bool
+        package let explicitEditorUnlocked: Bool
     }
 
     /// - Input: the caller's matching installed synthetic composer and exact in-memory owner.
@@ -62,9 +81,102 @@ package enum MountedComposerEnvelopeFixture {
         // The fixture calls the real direct draft recipient only with a
         // current verified value, not a positive key-window notification.
         panel.receiveCommand(request)
+        let afterAccepted = MountedLocalComposerFixture.Draft(panel: panel)
+        guard let hydration = beginHydration(panel, note: currentNote, bridge: bridge, sessionID: sessionID) else { return nil }
         return Receipt(denied: denied, completedTaskAllowed: completedTaskAllowed,
                        before: before, afterRejected: afterRejected,
-                       afterAccepted: MountedLocalComposerFixture.Draft(panel: panel))
+                       afterAccepted: afterAccepted, pendingHydration: hydration)
+    }
+
+    /// - Input: already admitted synthetic composer, fixed draft request and in-memory bridge.
+    /// - Output: immediate denial, successor-read ownership and later restoration receipt.
+    /// - What: start two actual SQLite draft reads on the same actor; the first
+    ///   cannot unlock the newer read. Only after hydration can the fixed draft be inserted.
+    /// - Dependencies: loadDraft, finishDraftHydration, ChatDraftPayload and exact prior fixture admission.
+    private static func beginHydration(_ panel: ChatPanelView, note: Notification, bridge: DatabaseBridge,
+                                       sessionID: String) -> PendingHydration? {
+        let prior = MountedLocalComposerFixture.Draft(panel: panel)
+        let payload = ChatDraftPayload.encode(images: panel.attachmentStore.attachedImages,
+                                             files: panel.attachmentStore.attachedFiles)
+        let persisted = "Existing saved synthetic draft"
+        do {
+            guard let payload, try bridge.db.setSessionDraft(sessionId: sessionID,
+                text: persisted, attachmentsJSON: payload) else { return nil }
+        } catch { return nil }
+        // A reselected synthetic chat displays an empty placeholder until
+        // the real writer read completes. Both calls remain on the main actor.
+        panel.draftComposerSessionID = nil
+        panel.loadDraft(for: sessionID)
+        guard let first = panel.pendingDraftHydration else { return nil }
+        let placeholder = MountedLocalComposerFixture.Draft(panel: panel)
+        let envelopeDenied = panel.verifiedComposerCommandRequest(from: note) == nil
+        panel.receiveCommand(.draft("/explain "))
+        let denied = envelopeDenied && placeholder.text.isEmpty && placeholder.fileIDs.isEmpty
+            && placeholder.imageIDs.isEmpty && MountedLocalComposerFixture.Draft(panel: panel) == placeholder
+        panel.loadDraft(for: sessionID)
+        guard let successor = panel.pendingDraftHydration, successor != first else { return nil }
+        panel.finishDraftHydration(first)
+        let stalePreserved = panel.pendingDraftHydration == successor
+            && panel.verifiedComposerCommandRequest(from: note) == nil
+        // A failed completion must also keep the command receiver closed.
+        // The scheduled old read is now logically retired; no artificial DB mutation.
+        panel.finishDraftHydration(successor)
+        let failedDenied = panel.pendingDraftHydration == nil
+            && panel.unresolvedDraftHydration == successor
+            && panel.verifiedComposerCommandRequest(from: note) == nil
+        panel.loadDraft(for: sessionID)
+        guard let staleRead = panel.pendingDraftHydration,
+              let original = panel.appState.selectedSession else { return nil }
+        let previousBinding = panel.draftTextEditingBinding
+        panel.appState.selectedSession = ChatSession(id: "synthetic-hydration-other-\(UUID().uuidString)",
+                                                      title: "Other synthetic hydration", directory: "")
+        panel.appState.selectedSession = original
+        return PendingHydration(deniedWhileReading: denied, staleCompletionPreserved: stalePreserved,
+            expectedFileNames: prior.fileNames, expectedImagePayloads: prior.imagePayloads, finish: {
+                guard await waitForRead(panel), panel.unresolvedDraftHydration == staleRead,
+                      let owner = panel.commandPresentationOwner() else { return nil }
+                let freshNote = notification(envelope(owner), environment: panel.appState.environment)
+                previousBinding.wrappedValue = "Retired editor cannot replace the current placeholder"
+                let staleDenied = panel.verifiedComposerCommandRequest(from: freshNote) == nil
+                    && panel.messageText.isEmpty && panel.unresolvedDraftHydration == staleRead
+                panel.loadDraft(for: sessionID)
+                guard await waitForRead(panel), panel.unresolvedDraftHydration == nil,
+                      panel.messageText == persisted,
+                      let request = panel.verifiedComposerCommandRequest(from: freshNote), request.insertsDraft else { return nil }
+                let restored = MountedLocalComposerFixture.Draft(panel: panel)
+                panel.receiveCommand(request)
+                let afterInsertion = MountedLocalComposerFixture.Draft(panel: panel)
+
+                panel.loadDraft(for: sessionID)
+                guard let attachmentRead = panel.pendingDraftHydration else { return nil }
+                panel.attachmentStore.replaceFiles([FileInfo(name: "new-synthetic-attachment.swift", type: .swift)])
+                let edited = MountedLocalComposerFixture.Draft(panel: panel)
+                guard await waitForRead(panel) else { return nil }
+                let attachmentsOnlyRetained = MountedLocalComposerFixture.Draft(panel: panel) == edited
+                    && panel.unresolvedDraftHydration == attachmentRead
+                    && panel.verifiedComposerCommandRequest(from: freshNote) == nil
+                let binding = panel.draftTextEditingBinding
+                binding.wrappedValue = "Explicit synthetic editor input"
+                let unlocked = panel.unresolvedDraftHydration == nil
+                    && panel.verifiedComposerCommandRequest(from: freshNote) != nil
+                    && panel.messageText == "Explicit synthetic editor input"
+                    && panel.attachmentStore.attachedFiles.map(\.id) == edited.fileIDs
+                return HydrationResult(restored: restored, afterInsertion: afterInsertion,
+                    staleReadDenied: staleDenied, failedReadDenied: failedDenied,
+                    attachmentsOnlyRetained: attachmentsOnlyRetained, explicitEditorUnlocked: unlocked)
+            })
+    }
+
+    /// - Input: exact previously admitted synthetic panel.
+    /// - Output: true once its actual asynchronous writer read has settled.
+    /// - What: bounded wait on the installed state, no clock or provider substitution.
+    /// - Dependencies: pendingDraftHydration and Task.sleep.
+    private static func waitForRead(_ panel: ChatPanelView) async -> Bool {
+        for _ in 0..<120 {
+            if panel.pendingDraftHydration == nil { return true }
+            do { try await Task.sleep(for: .milliseconds(25)) } catch { return false }
+        }
+        return panel.pendingDraftHydration == nil
     }
 
     /// - Input: an exact synthetic recipient with optional deliberately foreign values.

@@ -11,7 +11,8 @@ extension ChatPanelView {
         let chat = messageStore.currentSessionID
         let environment = appState.environment
         guard !appState.isLoading, !appState.isCompilingContext, !messageStore.isLoadingMessages,
-              !isRestoringDraft, queuedEditSessionID == nil, !composerHoldsQueuedMessage,
+              !isRestoringDraft, pendingDraftHydration == nil, unresolvedDraftHydration == nil,
+              queuedEditSessionID == nil, !composerHoldsQueuedMessage,
               environment.turnPhases.phase(for: chat)?.isActive != true,
               !environment.workspaceActivity.hasReservation(chat, for: environment.turnPhases),
               chat.map({ !environment.headlessTurns.isRunning($0) }) ?? true,

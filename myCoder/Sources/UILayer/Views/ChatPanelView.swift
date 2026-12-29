@@ -132,6 +132,9 @@ package struct ChatPanelView: View {
     /// обратно (иначе черновик прошлого чата уехал бы в новый).
     @State package var isRestoringDraft = false
     @State package var draftComposerSessionID: String?
+    // A pending asynchronous read is not the synchronous restoration flag.
+    @State var pendingDraftHydration: DraftHydrationReceipt?
+    @State var unresolvedDraftHydration: DraftHydrationReceipt?
     @State package var hydratedDraft: ChatDraftWriter.Snapshot?
     @State package var draftWriteFailedSessionID: String?
     /// Токен подписки `composerInputRequested` (см. ChatPanelView+Draft).

@@ -65,7 +65,7 @@ extension ChatPanelView {
             manualGuideChooserEntry
 
             BottomInputBar(
-                messageText: $messageText,
+                messageText: draftTextEditingBinding,
                 onSend: sendMessage,
                 onStop: stopGeneration,
                 isLoading: visibleSessionIsStreaming,
