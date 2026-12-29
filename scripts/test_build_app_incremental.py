@@ -84,11 +84,15 @@ class ReleaseBuildTests(unittest.TestCase):
 
         self.open_tripwire = self.root / "open-tripwire"
         self.credential_tripwire = self.root / "credential-tripwire"
+        self.cleanup_trace = self.root / "cleanup-trace"
+        self.cleanup_sentinel = self.root / "cleanup-outside-sentinel"
+        self.cleanup_sentinel.write_text("keep outside stage")
         self.env = dict(PATH=f"{tools}:/usr/bin:/bin", CODESIGN_IDENTITY="Test identity",
                         HOME=str(self.root), TMPDIR=str(self.root),
                         MYCODER_BUILD_JOBS="3", MYCODER_SCOPED_TEST_TARGET="MyCoderCoreTests",
                         PYTHON=sys.executable, OPEN_TRIPWIRE=str(self.open_tripwire),
-                        CREDENTIAL_TRIPWIRE=str(self.credential_tripwire))
+                        CREDENTIAL_TRIPWIRE=str(self.credential_tripwire),
+                        CLEANUP_TRACE=str(self.cleanup_trace), CLEANUP_SENTINEL=str(self.cleanup_sentinel))
         self.stub(tools / "uname", 'test "$1" = -s && echo Darwin')
         self.stub(tools / "stat", 'test "$1" = -f && wc -c < "$3"')
         self.stub(plist_buddy, """
@@ -151,6 +155,41 @@ else:
         self.stub(tools / "xcodebuild", "exit 77")
         self.stub(tools / "security", ': > "$CREDENTIAL_TRIPWIRE"; exit 77')
         self.stub(tools / "open", ': > "$OPEN_TRIPWIRE"; exit 94')
+        # Simulate only rm's final private mktemp directory cleanup, after
+        # removing its own children. The stage inode stays unchanged.
+        self.stub(tools / "rm", """
+            if [ -n "${CLEANUP_RACE:-}" ] && [ "${1:-}" = -rf ] && [ "${2:-}" = -- ]; then
+                # mktemp preserves the leading ./ for ordinary myCoder.app;
+                # verify-only uses .build/.mycoder-package.* instead.
+                stage_path="${3:-}"
+                case "${stage_path#./}" in
+                    .mycoder-package.*|.build/.mycoder-package.*)
+                        if [ ! -e "$CLEANUP_TRACE" ]; then
+                            printf '%s\\n' "$3" > "$CLEANUP_TRACE"
+                            shopt -s nullglob dotglob
+                            for entry in "$3"/*; do /bin/rm -rf -- "$entry"; done
+                            case "$CLEANUP_RACE" in
+                                finder) printf 'Finder residue' > "$3/.DS_Store" ;;
+                                symlink) ln -s "$CLEANUP_SENTINEL" "$3/.DS_Store" ;;
+                                foreign)
+                                    ln -s "$CLEANUP_SENTINEL" "$3/.DS_Store"
+                                    printf 'unknown residue' > "$3/keep.txt"
+                                    ;;
+                                replaced)
+                                    mv "$3" "$3.fixture-original"
+                                    mkdir "$3"
+                                    printf 'replacement not owned' > "$3/.DS_Store"
+                                    ;;
+                                *) exit 74 ;;
+                            esac
+                            echo 'fixture: Directory not empty' >&2
+                            exit 73
+                        fi
+                        ;;
+                esac
+            fi
+            exec /bin/rm "$@"
+        """)
         self.stub(scripts / "run-tests-only.sh", 'echo "record test $*"')
 
     @staticmethod
@@ -165,6 +204,7 @@ else:
             # busy compiler host; this does not delay a completed subprocess.
             env=dict(self.env, **env), capture_output=True, text=True, check=False, timeout=120,
         )
+        self.last_build_result = result
         self.assertFalse(self.open_tripwire.exists(), "Offline packaging must never launch an app")
         self.assertFalse(self.credential_tripwire.exists(), "Explicit synthetic identity must not discover credentials")
         self.assertEqual(result.returncode != 0, failed, result.stdout + result.stderr)
@@ -240,6 +280,58 @@ else:
         self.assertIn("record codesign --force", self.build(failed=True, VERIFY_RESULT="1"))
         self.assertFalse(self.app.exists())
         self.assertIn("record codesign --force", self.build())
+
+    def test_finder_cleanup_race_preserves_committed_verify_build_success(self):
+        output = self.build(MYCODER_VERIFY_BUILD="1", CLEANUP_RACE="finder")
+        self.assertTrue(self.cleanup_trace.exists(), "synthetic first rm did not race")
+        self.assertIn("stage cleanup retried successfully", output)
+        self.assertEqual(self.last_build_result.returncode, 0)
+        bundle = self.root / ".build/myCoder-verify.app/Contents"
+        self.assertEqual((bundle / "MacOS/myCoder").read_text(), "x86")
+        self.assertTrue((self.intel.parent / "myCoder-verify.app.sha256").is_file())
+        self.assertFalse(list((self.root / ".build").glob(".mycoder-package.*")))
+        self.assertEqual(self.cleanup_sentinel.read_text(), "keep outside stage")
+        self.assertFalse(self.app.exists())
+
+    def test_finder_cleanup_race_preserves_original_packaging_failure(self):
+        self.build(failed=True, SIGN_RESULT="42", CLEANUP_RACE="finder")
+        self.assertTrue(self.cleanup_trace.exists())
+        self.assertEqual(self.last_build_result.returncode, 1, "cleanup must not replace original exit with 73")
+        self.assertFalse(self.app.exists())
+        self.assertFalse((self.intel.parent / "myCoder.app.sha256").exists())
+        self.assertFalse(list(self.root.glob(".mycoder-package.*")))
+
+    def test_cleanup_retry_leaves_unexpected_residue_and_external_symlink_untouched(self):
+        self.build(CLEANUP_RACE="foreign")
+        self.assertTrue(self.cleanup_trace.exists())
+        self.assertEqual(self.last_build_result.returncode, 0)
+        self.assertIn("cleanup incomplete; preserved", self.last_build_result.stderr)
+        stages = list(self.root.glob(".mycoder-package.*"))
+        self.assertEqual(len(stages), 1)
+        self.assertEqual((stages[0] / "keep.txt").read_text(), "unknown residue")
+        self.assertTrue((stages[0] / ".DS_Store").is_symlink())
+        self.assertEqual(self.cleanup_sentinel.read_text(), "keep outside stage")
+        self.assertEqual((self.app / "MacOS/myCoder").read_text(), "x86")
+
+    def test_cleanup_retry_refuses_a_symlink_even_when_it_is_the_only_residue(self):
+        self.build(CLEANUP_RACE="symlink")
+        self.assertTrue(self.cleanup_trace.exists())
+        self.assertEqual(self.last_build_result.returncode, 0)
+        self.assertIn("cleanup incomplete; preserved", self.last_build_result.stderr)
+        stages = list(self.root.glob(".mycoder-package.*"))
+        self.assertEqual(len(stages), 1)
+        self.assertTrue((stages[0] / ".DS_Store").is_symlink())
+        self.assertEqual(self.cleanup_sentinel.read_text(), "keep outside stage")
+
+    def test_cleanup_retry_never_removes_a_replaced_stage_directory(self):
+        self.build(CLEANUP_RACE="replaced")
+        self.assertTrue(self.cleanup_trace.exists())
+        self.assertEqual(self.last_build_result.returncode, 0)
+        self.assertIn("cleanup incomplete; preserved", self.last_build_result.stderr)
+        path = self.root / self.cleanup_trace.read_text().strip()
+        self.assertEqual((path / ".DS_Store").read_text(), "replacement not owned")
+        self.assertTrue(path.with_name(path.name + ".fixture-original").is_dir())
+        self.assertEqual(self.cleanup_sentinel.read_text(), "keep outside stage")
 
     def test_failed_output_digest_cannot_publish_a_cache_hit(self):
         for _ in range(2):

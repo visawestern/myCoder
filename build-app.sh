@@ -331,14 +331,77 @@ fi
 # Assemble next to the destination, but leave the working app/version/stamp
 # alone until copying, signing and digesting the new bundle have succeeded.
 STAGE="$(mktemp -d "$(dirname "$APP_BUNDLE")/.mycoder-package.XXXXXX")"
+# Pin the exact mktemp directory, not just its path, before any cleanup.
+package_stage_identity() {
+    python3 -I -S -c 'import os, stat, sys
+s = os.lstat(sys.argv[1])
+if not stat.S_ISDIR(s.st_mode): raise SystemExit(1)
+print(f"{s.st_dev}:{s.st_ino}")' "$1"
+}
+STAGE_ID="$(package_stage_identity "$STAGE")"
 NEXT_BUNDLE="$STAGE/$(basename "$APP_BUNDLE")"
 PUBLISHED=0
+retry_stage_finder_residue() {
+    # A Finder-created .DS_Store can race rm's final directory removal.
+    # Retry only that regular file and an empty rmdir, relative to pinned
+    # directory descriptors. Never recursively remove a second tree.
+    python3 -I -S -c 'import errno, os, stat, sys, time
+stage, identity = sys.argv[1:]
+expected = tuple(map(int, identity.split(":")))
+parent, name = os.path.split(stage)
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+parentfd = os.open(parent or ".", flags)
+try:
+    for _ in range(3):
+        try: current = os.stat(name, dir_fd=parentfd, follow_symlinks=False)
+        except FileNotFoundError: raise SystemExit(0)
+        if not stat.S_ISDIR(current.st_mode) or (current.st_dev, current.st_ino) != expected:
+            raise SystemExit(1)
+        fd = os.open(name, flags, dir_fd=parentfd)
+        try:
+            item = os.fstat(fd)
+            if (item.st_dev, item.st_ino) != expected or set(os.listdir(fd)) - {".DS_Store"}:
+                raise SystemExit(1)
+            try: marker = os.stat(".DS_Store", dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError: pass
+            else:
+                if not stat.S_ISREG(marker.st_mode) or marker.st_nlink != 1:
+                    raise SystemExit(1)
+                try: os.unlink(".DS_Store", dir_fd=fd)
+                except FileNotFoundError: pass
+        finally: os.close(fd)
+        try:
+            current = os.stat(name, dir_fd=parentfd, follow_symlinks=False)
+            if not stat.S_ISDIR(current.st_mode) or (current.st_dev, current.st_ino) != expected:
+                raise SystemExit(1)
+            os.rmdir(name, dir_fd=parentfd)
+            raise SystemExit(0)
+        except FileNotFoundError: raise SystemExit(0)
+        except OSError as error:
+            if error.errno not in (errno.ENOTEMPTY, errno.EEXIST): raise
+        time.sleep(0.03)
+finally: os.close(parentfd)
+raise SystemExit(1)' "$STAGE" "$STAGE_ID"
+}
 finish_package() {
+    local original_status=$? current_id cleanup_error
+    trap - EXIT
     if [ "$PUBLISHED" -eq 0 ] && { [ -e "$STAGE/previous.app" ] || [ -L "$STAGE/previous.app" ]; }; then
         echo "━━━ Previous app preserved at $STAGE/previous.app" >&2
-    else
-        rm -rf -- "$STAGE"
+    elif [ -e "$STAGE" ] || [ -L "$STAGE" ]; then
+        if ! current_id="$(package_stage_identity "$STAGE" 2>/dev/null)" || [ "$current_id" != "$STAGE_ID" ]; then
+            echo "━━━ ⚠️ Temporary package stage identity changed; preserved at $STAGE" >&2
+        elif ! cleanup_error="$(rm -rf -- "$STAGE" 2>&1)"; then
+            if retry_stage_finder_residue; then
+                echo "━━━ Temporary package stage cleanup retried successfully."
+            else
+                printf '━━━ ⚠️ Temporary package stage cleanup incomplete; preserved at %s\n%s\n' "$STAGE" "$cleanup_error" >&2
+            fi
+        fi
     fi
+    # A cleanup race must never turn a committed release into a failed exit,
+    # nor hide the original compilation, publication or cancellation failure.
+    exit "$original_status"
 }
 trap finish_package EXIT
 trap 'exit 130' INT
