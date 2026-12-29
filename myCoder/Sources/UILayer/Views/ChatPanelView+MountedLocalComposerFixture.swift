@@ -41,6 +41,7 @@ package final class MountedLocalComposerFixture {
         case projectMemory(nonempty: Bool)
         case projectContext(MountedProjectContextSnapshotFixture)
         case modelDrafts
+        case ordinaryHarness(MountedOrdinaryHarnessFixture)
     }
 
     package struct ProjectContextReceipt {
@@ -113,6 +114,7 @@ package final class MountedLocalComposerFixture {
     private var readMemoryAction: (() -> MemoryReceipt?)?
     private var readProjectContextAction: (() -> ProjectContextReceipt?)?
     private var readModelDraftAction: (() -> ModelDraftReceipt?)?
+    private var readOrdinaryHarnessAction: (() -> MountedOrdinaryHarnessFixture.Receipt?)?
     private var consumed = false
 
     /// - Input: exact test AppState, in-memory bridge and synthetic session.
@@ -133,6 +135,7 @@ package final class MountedLocalComposerFixture {
 
     package var isReady: Bool {
         readMountedAction != nil || readMemoryAction != nil || readModelDraftAction != nil || readProjectContextAction != nil
+            || readOrdinaryHarnessAction != nil
     }
 
     /// - Input: the installed view during ordinary body evaluation.
@@ -156,6 +159,11 @@ package final class MountedLocalComposerFixture {
             readProjectContextAction = { [weak self] in
                 guard let self, self.matches(panel) else { return nil }
                 return self.exerciseProjectContext(panel)
+            }
+        case let .ordinaryHarness(source):
+            readOrdinaryHarnessAction = { [weak self] in
+                guard let self, self.matches(panel) else { return nil }
+                return source.prepare(panel: panel)
             }
         case .modelDrafts:
             readModelDraftAction = { [weak self] in
@@ -209,6 +217,17 @@ package final class MountedLocalComposerFixture {
         return action()
     }
 
+    /// - Input: the admitted mounted synthetic ordinary harness closure.
+    /// - Output: the exact non-network request preparation receipt once, or nil.
+    /// - What: consumes the fixture action without dispatching from the UI.
+    /// - Dependencies: MountedOrdinaryHarnessFixture.Receipt, readOrdinaryHarnessAction.
+    package func runOrdinaryHarnessOnce() -> MountedOrdinaryHarnessFixture.Receipt? {
+        guard !consumed, let action = readOrdinaryHarnessAction else { return nil }
+        consumed = true
+        readOrdinaryHarnessAction = nil
+        return action()
+    }
+
     /// - Input: fixture teardown.
     /// - Output: no retained mounted view.
     /// - What: releases the synthetic closure even after a failed test.
@@ -219,6 +238,7 @@ package final class MountedLocalComposerFixture {
         readMemoryAction = nil
         readModelDraftAction = nil
         readProjectContextAction = nil
+        readOrdinaryHarnessAction = nil
         if case let .projectContext(source) = scenario { source.releaseRead() }
     }
 
@@ -252,6 +272,9 @@ package final class MountedLocalComposerFixture {
         switch scenario {
         case let .projectContext(source):
             return source.matches(state: state, owner: owner, namespace: namespace)
+        case let .ordinaryHarness(source):
+            return source.matches(panel: panel, namespace: namespace)
+                && source.matches(scope: owner.scope)
         case .standaloneCommands, .modelDrafts:
             return state.selectedProviderID.isEmpty && state.selectedModel.isEmpty
                 && state.selectedWorkspace == nil && state.selectedSession?.directory == ""

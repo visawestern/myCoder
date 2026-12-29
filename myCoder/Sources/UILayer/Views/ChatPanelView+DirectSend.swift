@@ -125,7 +125,8 @@ extension ChatPanelView {
             forceAllTools: takeAllToolsRequest(),
             interactionMode: appState.settings.interactionMode,
             mcpTools: mcpDiscovery.tools,
-            mcpUnavailable: mcpUnavailable
+            mcpUnavailable: mcpUnavailable,
+            contextMode: prepared.collectionMode
         )
         let sysPrompt = instruction.text
         await announceContract(instruction.contract, sessionID: sendSessionID ?? turnSessionID)

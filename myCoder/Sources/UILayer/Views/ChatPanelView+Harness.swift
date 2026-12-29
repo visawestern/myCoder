@@ -30,7 +30,9 @@ extension ChatPanelView {
         forceAllTools: Bool = false,
         interactionMode: PromptInteractionMode = .askWhenUncertain,
         mcpTools: [MCPToolDescriptor] = [],
-        mcpUnavailable: [String] = []
+        mcpUnavailable: [String] = [],
+        contextMode: ContextMode? = nil,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> TurnDelivery.Instruction {
         TurnDelivery.build(
             route: route,
@@ -41,6 +43,7 @@ extension ChatPanelView {
             contextLimitTokens: contextLimitTokens,
             forceAllTools: forceAllTools,
             interactionMode: interactionMode,
+            homeDirectory: homeDirectory,
             message: message,
             localPlan: localPlan,
             previousRequest: HarnessDecisionLogic.previousRequest(
@@ -48,7 +51,8 @@ extension ChatPanelView {
             isGoalTurn: isGoalTurn,
             archive: .automatic(archive),
             mcpTools: mcpTools,
-            mcpUnavailable: mcpUnavailable
+            mcpUnavailable: mcpUnavailable,
+            contextMode: contextMode
         )
     }
 

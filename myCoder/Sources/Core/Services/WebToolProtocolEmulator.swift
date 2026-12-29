@@ -237,7 +237,8 @@ package enum WebToolProtocolEmulator {
                                isGitRepo: Bool = false,
                                date: Date = Date(),
                                profile: HarnessProfile? = nil,
-                               budgetBytes: Int? = nil) -> String {
+                               budgetBytes: Int? = nil,
+                               conversationFirst: Bool = false) -> String {
         // Audit 2026-09-08 (Kimi): vendors convert pastes over ~4000 bytes
         // into .txt attachments, and free web models answer each split part
         // instead of honoring the continuation header — so the preamble MUST
@@ -252,7 +253,7 @@ package enum WebToolProtocolEmulator {
             // without it, then fit the tail of the prompt into the remainder.
             let base = buildPreambleLines(userSystemPrompt: "", projectRoot: projectRoot,
                                           directory: directory, isGitRepo: isGitRepo, date: date,
-                                          listed: listed, onRequest: onRequest)
+                                          listed: listed, onRequest: onRequest, conversationFirst: conversationFirst)
                 .joined(separator: "\n").utf8.count
             let room = max(0, budget - base)
             if prompt.utf8.count > room {
@@ -266,7 +267,7 @@ package enum WebToolProtocolEmulator {
         }
         return buildPreambleLines(userSystemPrompt: prompt, projectRoot: projectRoot,
                                   directory: directory, isGitRepo: isGitRepo, date: date,
-                                  listed: listed, onRequest: onRequest)
+                                  listed: listed, onRequest: onRequest, conversationFirst: conversationFirst)
             .joined(separator: "\n")
     }
 
@@ -280,13 +281,16 @@ package enum WebToolProtocolEmulator {
                                            isGitRepo: Bool,
                                            date: Date,
                                            listed: [WebEmulatedTool],
-                                           onRequest: [WebEmulatedTool]) -> [String] {
+                                           onRequest: [WebEmulatedTool],
+                                           conversationFirst: Bool) -> [String] {
         var lines: [String] = []
         if !userSystemPrompt.isEmpty {
             lines.append(userSystemPrompt)
             lines.append("")
         }
-        if !listed.contains(.listDir) {
+        if conversationFirst {
+            lines.append("You are an assistant in a conversation with no project selected. Reply in the user's language. Answer ordinary questions from the conversation. Use tools only when needed for the user's actual request or an established task in this chat. A bare status or continue request with no established subject calls for one focused clarification, not environment or filesystem exploration. Never claim a tool ran before its result.")
+        } else if !listed.contains(.listDir) {
             lines.append("The host runs the listed tools locally. Never claim a tool ran before you see its result.")
         } else if onRequest.isEmpty {
             // Full-profile identity: compact but keeps every live-proven
@@ -305,8 +309,14 @@ package enum WebToolProtocolEmulator {
         let dir = directory.isEmpty ? (projectRoot.isEmpty ? "." : projectRoot) : directory
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
-        lines.append("cwd: \(dir) · git: \(isGitRepo ? "yes" : "no") · date: \(fmt.string(from: date))")
-        lines.append("Invoke a tool by replying with ONE form, then WAIT for the result:")
+        if conversationFirst {
+            lines.append("No project selected · date: \(fmt.string(from: date))")
+        } else {
+            lines.append("cwd: \(dir) · git: \(isGitRepo ? "yes" : "no") · date: \(fmt.string(from: date))")
+        }
+        lines.append(conversationFirst
+            ? "If a tool is needed for the task, invoke it by replying with ONE form, then WAIT for the result:"
+            : "Invoke a tool by replying with ONE form, then WAIT for the result:")
         lines.append("```tool")
         lines.append(#"{"name": "<tool_name>", "args": { ... }}"#)
         lines.append("```")
@@ -316,17 +326,23 @@ package enum WebToolProtocolEmulator {
         // tools") instead of emitting. A concrete minimal example plus an
         // explicit no-narration rule makes them emit the block (live: Claude
         // emitted list_dir verbatim after the same demand).
-        if listed.contains(.listDir) {
+        if !conversationFirst, listed.contains(.listDir) {
             lines.append("Concrete example (list cwd):")
             lines.append("```tool")
             lines.append(#"{"name": "list_dir", "args": {"path": "."}}"#)
             lines.append("```")
         }
-        lines.append("Rules: every listed tool IS available — never say it is missing, never refuse as sandboxed, never narrate tool use, never invent results. Emit a tool block when needed, then wait for its result.")
-        lines.append("Paths outside the project are not yours to judge — emit the absolute path and let the host decide (it asks the user or returns a validation error). Never refuse because a path is outside the working directory.")
+        if conversationFirst {
+            lines.append("Rules: only use listed tools if required by the task. Do not enumerate directories, run commands, or test access merely to start a conversation. For an explicitly requested read, use the intended path unchanged, then wait for the result. The host enforces all existing permissions; do not infer approval or invent results. If no tool is needed, reply without a tool block.")
+        } else {
+            lines.append("Rules: every listed tool IS available — never say it is missing, never refuse as sandboxed, never narrate tool use, never invent results. Emit a tool block when needed, then wait for its result.")
+            lines.append("Paths outside the project are not yours to judge — emit the absolute path and let the host decide (it asks the user or returns a validation error). Never refuse because a path is outside the working directory.")
+        }
         let listedNames2 = Set(listed.map(\.rawValue))
         let inspectors = ["read_file", "list_dir", "grep", "glob"].filter { listedNames2.contains($0) }
-        var policy = "Policy: inspect first (\(inspectors.joined(separator: "/")))"
+        var policy = conversationFirst
+            ? "For an established task that actually needs file evidence only: inspect specifically relevant paths (\(inspectors.joined(separator: "/")))"
+            : "Policy: inspect first (\(inspectors.joined(separator: "/")))"
         if listedNames2.contains("write_file") || listedNames2.contains("edit_file") {
             policy += "; write via " + ["write_file", "edit_file"].filter(listedNames2.contains).joined(separator: "/")
         }

@@ -108,6 +108,7 @@ extension MyCoderAPIServer {
             serverProviders: appState.serverProviders)
         let interactionMode = appState.settings.interactionMode
         let forceAll = appState.forceAllToolsForTurn
+        let contextMode = appState.effectiveContextMode
         let enabled = appState.isPointContextEnabled
         let planner = appState.isLocalQueryPlannerEnabled
         let bridge = appState.databaseBridge
@@ -139,7 +140,8 @@ extension MyCoderAPIServer {
                 message: message, localPlan: plan, priorTurns: history, archive: archive,
                 isGoalTurn: isGoalTurn, contextLimitTokens: contextLimit,
                 forceAllTools: forceAll, interactionMode: interactionMode,
-                mcpTools: discovery.tools, mcpUnavailable: discovery.unavailable
+                mcpTools: discovery.tools, mcpUnavailable: discovery.unavailable,
+                contextMode: contextMode
             ).text
         }
         let request = ContextPreviewService.Request(

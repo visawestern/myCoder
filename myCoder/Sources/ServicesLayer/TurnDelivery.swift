@@ -78,9 +78,18 @@ package enum TurnDelivery {
                       isGoalTurn: Bool = false,
                       archive: ArchiveInjection = .disabled,
                       mcpTools: [MCPToolDescriptor] = [],
-                      mcpUnavailable: [String] = []) -> Instruction {
-        let inMyCoder = isMyCoderProject
-            ?? TaskInstructionCatalog.isMyCoderRepository(projectRoot: projectRoot)
+                      mcpUnavailable: [String] = [],
+                      contextMode: ContextMode? = nil) -> Instruction {
+        // The captured context mode and workspace, not a lazy history window,
+        // decide whether this is an ordinary chat without a selected project.
+        let conversationFirst: Bool
+        if case .openAICompatible = route {
+            conversationFirst = contextMode == .normal && !isProject && !isGoalTurn
+        } else {
+            conversationFirst = false
+        }
+        let inMyCoder = !conversationFirst && (isMyCoderProject
+            ?? TaskInstructionCatalog.isMyCoderRepository(projectRoot: projectRoot))
         let baseDecision = harness ?? TaskInstructionCatalog.harness(
             message: message, localPlan: localPlan,
             previousRequest: previousRequest, isMyCoderProject: inMyCoder)
@@ -114,7 +123,8 @@ package enum TurnDelivery {
             // Keep the direct text-tool preamble compact for smaller API models.
             parts = [NamedBlock(title: "Tool preamble", text: WebToolProtocolEmulator.systemPreamble(
                 tools: tools, userSystemPrompt: rules, projectRoot: projectRoot,
-                isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil))]
+                isGitRepo: !conversationFirst && (try? GitRepository.repositoryRoot(for: projectRoot)) != nil,
+                conversationFirst: conversationFirst))]
             parts.append(NamedBlock(title: "Tool guide", text: ToolInstructionGuide.build(
                 tools: tools, agentMode: agentMode,
                 skillIDs: skillIDs, mcpServerIDs: mcpServerIDs,
@@ -135,6 +145,10 @@ package enum TurnDelivery {
             if sizeClass != .small {
                 parts.append(HarnessPromptQuality.activeHarnessBlock(
                     decision, tools: tools, native: false))
+            }
+            if conversationFirst {
+                parts.append(NamedBlock(title: "Task applicability", text:
+                    "The tool catalog and procedure blocks are capabilities and conditional task guidance, not a new task. Use code, plan, test or research workflows only for an established task that needs them. Ordinary conversation does not need TDD, a task checklist or exploratory tools. If a previous task is established in the dialogue, continue from its actual state instead of restarting it. These instructions do not change tool permissions."))
             }
             parts.append(contentsOf: HarnessPromptQuality.webBlocks(for: decision, size: sizeClass))
         default:
@@ -208,7 +222,7 @@ package enum TurnDelivery {
         }
         let base = parts.map(\.text).joined(separator: "\n\n")
         let text = PlanModePromptBuilder.resolve(
-            agentMode: agentMode, baseSystemPrompt: base, tools: tools)
+            agentMode: agentMode, baseSystemPrompt: base, tools: tools, conversationFirst: conversationFirst)
         return Instruction(text: text, decision: decision, blocks: parts,
                            contract: contract)
     }
@@ -232,7 +246,8 @@ package enum TurnDelivery {
                                   isGoalTurn: Bool = false,
                                   archive: ArchiveInjection = .disabled,
                                   mcpTools: [MCPToolDescriptor] = [],
-                                  mcpUnavailable: [String] = []) -> String {
+                                  mcpUnavailable: [String] = [],
+                                  contextMode: ContextMode? = nil) -> String {
         build(route: route, userRules: userRules, projectRoot: projectRoot,
               isProject: isProject, agentMode: agentMode, profile: profile,
               contextLimitTokens: contextLimitTokens, interactionMode: interactionMode,
@@ -240,7 +255,7 @@ package enum TurnDelivery {
               harness: harness, previousRequest: previousRequest,
               isMyCoderProject: isMyCoderProject, isGoalTurn: isGoalTurn,
               archive: archive, mcpTools: mcpTools,
-              mcpUnavailable: mcpUnavailable).text
+              mcpUnavailable: mcpUnavailable, contextMode: contextMode).text
     }
 
     /// Строка журнала сборки контекста: какой harness выбран и из каких блоков
