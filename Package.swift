@@ -311,3 +311,21 @@ if let scope = Context.environment["MYCODER_SCOPED_TEST_TARGET"] {
     if !reachable.contains("MyCoderStorage") { package.dependencies = [] }
     package.products = []
 }
+
+// Standalone synthetic project-removal system alert QA; never in ordinary builds.
+if Context.environment["MYCODER_R02_SYSTEM_ALERT_QA"] == "1",
+   Context.environment["MYCODER_SCOPED_TEST_TARGET"] == nil {
+    package.products.append(.executable(
+        name: "mycoder-r02-system-alert-qa", targets: ["MyCoderProjectDeletionSystemAlertQA"]
+    ))
+    package.targets.append(.executableTarget(
+        name: "MyCoderProjectDeletionSystemAlertQA",
+        dependencies: [
+            .byName(name: "MyCoderCore"),
+            .byName(name: "MyCoderStorage"),
+            .byName(name: "MyCoderServices"),
+            .byName(name: "MyCoderUI")
+        ],
+        path: "myCoder/QATools/ProjectDeletionSystemAlert"
+    ))
+}

@@ -191,25 +191,10 @@ package struct StorageSettingsView: View {
             } message: {
                 Text(L.t(AppLocalizationKey.locStorageImportWarning))
             }
-            .alert(
-                ProjectDeletionAlertControls.title(language: appState.appLanguage),
-                isPresented: ProjectDeletionAlertControls.isPresented(
-                    deletionPresentation, admission: $projectDeletionAdmission
-                ),
-                presenting: deletionPresentation
-            ) { presentation in
-                let controls = ProjectDeletionAlertControls(
-                    presentation: presentation, language: appState.appLanguage,
-                    admission: $projectDeletionAdmission, onConfirmed: deleteProject
-                )
-                controls.noButton()
-                controls.yesButton()
-            } message: { presentation in
-                ProjectDeletionAlertControls(
-                    presentation: presentation, language: appState.appLanguage,
-                    admission: $projectDeletionAdmission, onConfirmed: deleteProject
-                ).messageText
-            }
+            .projectDeletionAlert(
+                presentation: deletionPresentation, language: appState.appLanguage,
+                admission: $projectDeletionAdmission, onConfirmed: deleteProject
+            )
             .alert(
                 appConfigurationNotice?.title ?? "",
                 isPresented: Binding(

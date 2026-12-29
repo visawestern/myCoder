@@ -10,8 +10,25 @@ struct ProjectDeletionAlertControls {
     let presentation: ProjectDeletionAdmission.Presentation
     let language: AppLanguage
     let admission: Binding<ProjectDeletionAdmission>
-    let onConfirmed: (ProjectNamespaceTransfer.DeletionTarget) -> Void
+    let onConfirmed: @MainActor (ProjectNamespaceTransfer.DeletionTarget) -> Void
+    private let onDecision: (@MainActor (ProjectDeletionAdmission.Decision) -> Void)?
 
+    init(presentation: ProjectDeletionAdmission.Presentation, language: AppLanguage,
+         admission: Binding<ProjectDeletionAdmission>,
+         onConfirmed: @escaping @MainActor (ProjectNamespaceTransfer.DeletionTarget) -> Void,
+         onDecision: (@MainActor (ProjectDeletionAdmission.Decision) -> Void)? = nil) {
+        precondition(onDecision == nil || TestRunDetector.isRunningTests)
+        self.presentation = presentation
+        self.language = language
+        self.admission = admission
+        self.onConfirmed = onConfirmed
+        self.onDecision = onDecision
+    }
+
+    /// - Input: The explicit interface language of this alert.
+    /// - Output: Localized title describing removal from myCoder.
+    /// - What: Use the same title in the alert and both project trash tooltips.
+    /// - Dependencies: LocalizationRuntime.
     static func title(language: AppLanguage) -> String {
         LocalizationRuntime.t(AppLocalizationKey.locAlertDeleteProject.rawValue, language: language)
     }
@@ -52,32 +69,78 @@ struct ProjectDeletionAlertControls {
     /// - Dependencies: SwiftUI Binding, ProjectDeletionAdmission.
     static func isPresented(
         _ presentation: ProjectDeletionAdmission.Presentation?,
-        admission: Binding<ProjectDeletionAdmission>
+        admission: Binding<ProjectDeletionAdmission>,
+        onDecision: (@MainActor (ProjectDeletionAdmission.Decision) -> Void)? = nil
     ) -> Binding<Bool> {
-        Binding(
+        precondition(onDecision == nil || TestRunDetector.isRunningTests)
+        return Binding(
             get: { presentation.map { admission.wrappedValue.isCurrent($0) } ?? false },
             set: { presented in
                 guard !presented, let presentation else { return }
-                _ = resolve(presentation, decision: .dismiss, admission: admission)
+                _ = resolve(presentation, decision: .dismiss, admission: admission, onDecision: onDecision)
             }
         )
     }
 
+    /// - Input: The decision made using this presentation's own native button.
+    /// - Output: No value; confirmation may dispatch the captured target once.
+    /// - What: Reject stale callbacks and never authorize No or dismissal.
+    /// - Dependencies: ProjectDeletionAdmission, resolve.
     private func choose(_ decision: ProjectDeletionAdmission.Decision) {
-        if let target = Self.resolve(presentation, decision: decision, admission: admission) {
+        if let target = Self.resolve(presentation, decision: decision, admission: admission, onDecision: onDecision) {
             onConfirmed(target)
         }
     }
 
+    /// - Input: Exact captured presentation, decision, admission binding and optional test receipt.
+    /// - Output: The immutable authorized target only for its current Yes.
+    /// - What: Consume one current presentation; leave a successor untouched.
+    /// - Dependencies: ProjectDeletionAdmission.resolve.
     private static func resolve(
         _ presentation: ProjectDeletionAdmission.Presentation,
         decision: ProjectDeletionAdmission.Decision,
-        admission: Binding<ProjectDeletionAdmission>
+        admission: Binding<ProjectDeletionAdmission>,
+        onDecision: (@MainActor (ProjectDeletionAdmission.Decision) -> Void)?
     ) -> ProjectNamespaceTransfer.DeletionTarget? {
         var value = admission.wrappedValue
         guard value.isCurrent(presentation) else { return nil }
         let target = value.resolve(presentation, decision: decision)
         admission.wrappedValue = value
+        onDecision?(decision)
         return target
+    }
+}
+
+extension View {
+    /// - Input: Exact pending project presentation, UI locale and admission binding.
+    /// - Output: The real SwiftUI system alert used by the settings page.
+    /// - What: One implementation for native presentation and both concrete buttons.
+    /// - Dependencies: ProjectDeletionAlertControls, SwiftUI alert.
+    @MainActor
+    func projectDeletionAlert(
+        presentation: ProjectDeletionAdmission.Presentation?, language: AppLanguage,
+        admission: Binding<ProjectDeletionAdmission>,
+        onConfirmed: @escaping @MainActor (ProjectNamespaceTransfer.DeletionTarget) -> Void,
+        onDecision: (@MainActor (ProjectDeletionAdmission.Decision) -> Void)? = nil
+    ) -> some View {
+        alert(
+            ProjectDeletionAlertControls.title(language: language),
+            isPresented: ProjectDeletionAlertControls.isPresented(
+                presentation, admission: admission, onDecision: onDecision
+            ),
+            presenting: presentation
+        ) { presented in
+            let controls = ProjectDeletionAlertControls(
+                presentation: presented, language: language, admission: admission,
+                onConfirmed: onConfirmed, onDecision: onDecision
+            )
+            controls.noButton()
+            controls.yesButton()
+        } message: { presented in
+            ProjectDeletionAlertControls(
+                presentation: presented, language: language, admission: admission,
+                onConfirmed: onConfirmed, onDecision: onDecision
+            ).messageText
+        }
     }
 }
