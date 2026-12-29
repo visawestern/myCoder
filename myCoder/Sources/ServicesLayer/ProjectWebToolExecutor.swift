@@ -64,6 +64,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// DI-шов для тестов: заменяет решение access gate. Дефолт nil — реальный
     /// `WebToolAccessGate.permission` (прод-поведение не меняется).
     package var accessDecision: ((WebToolCall, AccessLevel, String) -> Bool)? = nil
+    /// Optional per-call host receipt only from a typed local quote-shaped listing failure.
+    var repeatReadEvidence: (@Sendable (ToolCallRepeatCache.ReadEvidence) -> Void)? = nil
     /// MCP-рантайм для квалифицированных вызовов `mcp__<server>__<tool>`:
     /// по умолчанию живой рантайм из `services`, в тестах подставляется фейк.
     package var mcpRuntime: (any MCPToolCalling)?

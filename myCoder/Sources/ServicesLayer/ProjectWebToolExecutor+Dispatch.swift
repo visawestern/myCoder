@@ -162,19 +162,30 @@ extension ProjectWebToolExecutor {
                 }
             }
             let url = url(for: path)
-            guard let entries = try? fileManager.contentsOfDirectory(atPath: url.path) else {
-                let failure = "error: cannot list \(path)"
-                // A literal quoted absolute path is not necessarily a typo.
-                // Explain the syntax without stripping bytes, inspecting or
-                // executing an alternate path, or changing any access gate.
-                if path.count > 2, let quote = path.first,
-                   (quote == "\"" || quote == "'"), path.last == quote,
-                   path.dropFirst().dropLast().first == "/" {
-                    return failure + "\nThe supplied path value contains literal surrounding quotes. If they were only syntax, remove them from the value; keep them if part of the intended filename. No alternate path was attempted."
+            do {
+                let entries = try fileManager.contentsOfDirectory(atPath: url.path)
+                return entries.sorted().joined(separator: "\n")
+            } catch {
+                // Only a host-observed missing path may record this diagnostic.
+                // A permission/I/O error, actual quoted filename, or provider text is not evidence.
+                let failure = error as NSError
+                let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+                let missing = failure.domain == NSCocoaErrorDomain
+                    && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(failure.code)
+                let posixMissing = [failure, underlying].compactMap { $0 }.contains {
+                    $0.domain == NSPOSIXErrorDomain && $0.code == Int(POSIXErrorCode.ENOENT.rawValue)
                 }
-                return failure
+                if ToolCallRepeatCache.hasQuotedAbsolutePathShape(path), missing || posixMissing,
+                   !projectRoot.isEmpty, WebToolProtocolEmulator.isPathInsideRoot(path, root: projectRoot) {
+                    repeatReadEvidence?(.missingQuotedListPath)
+                }
+                let explanation = "error: cannot list \(path)"
+                // The typed host observation does not authorize an alternate path.
+                if ToolCallRepeatCache.hasQuotedAbsolutePathShape(path) {
+                    return explanation + "\nThe supplied path value contains literal surrounding quotes. If they were only syntax, remove them from the value; keep them if part of the intended filename. No alternate path was attempted."
+                }
+                return explanation
             }
-            return entries.sorted().joined(separator: "\n")
         case .grep:
             guard let pattern = call.arguments["pattern"] else { return "error: missing pattern" }
             let path = call.arguments["path"] ?? "."

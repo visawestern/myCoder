@@ -346,8 +346,8 @@ package actor TurnEngine {
             // Approval, observers, and an executor may resume after Stop.
             // A cancelled turn must not start more work or publish late results.
             try Task.checkCancellation()
-            var parallelResults: [String: String] = [:]
-            try await withThrowingTaskGroup(of: (String, String).self) { group in
+            var parallelResults: [String: TurnToolExecution] = [:]
+            try await withThrowingTaskGroup(of: (String, TurnToolExecution).self) { group in
                 for item in decisions where item.verdict == .allow {
                     try Task.checkCancellation()
                     guard !WebToolAccessGate.isMutating(item.toolCall),
@@ -358,7 +358,7 @@ package actor TurnEngine {
                     try Task.checkCancellation()
                     group.addTask {
                         try Task.checkCancellation()
-                        return (item.callID, await self.executor.execute(item.toolCall))
+                        return (item.callID, await self.executor.executeOutcome(item.toolCall))
                     }
                 }
                 for try await (callID, result) in group {
@@ -366,32 +366,41 @@ package actor TurnEngine {
                 }
             }
             var finishedCalls: [(call: NativeToolCall, callID: String, result: String)] = []
+            var noFreshBatch = !decisions.isEmpty
+            var repeatBlockObserved = false
             for item in decisions {
                 try Task.checkCancellation()
-                let result: String
+                let outcome: TurnToolExecution
                 let mutation = item.verdict == .allow && WebToolAccessGate.isMutating(item.toolCall)
                 if let parallel = parallelResults[item.callID] {
-                    result = parallel
-                    externalSource = await recordExternalSource(
-                        item.toolCall, current: externalSource, onEvent: onEvent)
+                    outcome = parallel
+                    if !outcome.repeatBlocked {
+                        externalSource = await recordExternalSource(
+                            item.toolCall, current: externalSource, onEvent: onEvent)
+                    }
                 } else {
                     switch item.verdict {
                     case .allow:
                         await onEvent(.toolStarted(
                             tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
                         try Task.checkCancellation()
-                        result = await executor.execute(item.toolCall)
+                        outcome = await executor.executeOutcome(item.toolCall)
                         // Publish a write receipt before any cancellable logging or provenance lookup.
                         if mutation {
-                            await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
+                            await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: outcome.text))
                         }
                         try Task.checkCancellation()
-                        externalSource = await recordExternalSource(
-                            item.toolCall, current: externalSource, onEvent: onEvent)
+                        if !outcome.repeatBlocked {
+                            externalSource = await recordExternalSource(
+                                item.toolCall, current: externalSource, onEvent: onEvent)
+                        }
                     case .deny(let reason):
-                        result = reason
+                        outcome = TurnToolExecution(text: reason)
                     }
                 }
+                let result = outcome.text
+                repeatBlockObserved = repeatBlockObserved || outcome.repeatBlocked
+                noFreshBatch = noFreshBatch && (outcome.repeatBlocked || outcome.cachedReplay) && !mutation
                 finishedCalls.append((item.call, item.callID, result))
                 if item.verdict == .allow, item.call.name == WebEmulatedTool.writeFile.rawValue,
                    result.hasPrefix("ok: wrote "), let content = item.toolCall.arguments["content"] {
@@ -406,6 +415,15 @@ package actor TurnEngine {
             // Параллельные чтения и последовательные вызовы — один интервал:
             // этапы не пересекаются, двойного учёта нет.
             await onEvent(.console(timeline.finish(.tools, since: toolsBegin, step: iterations)))
+            // A host-blocked repeat may end a batch of only blocked/cached
+            // nonmutating requests. Cache-only batches, denied actions, and
+            // any fresh work retain the existing continuation behavior.
+            if repeatBlockObserved && noFreshBatch {
+                await onEvent(.notice("Stopped repeated local directory listing after two identical missing-path failures. No third identical listing was run."))
+                try Task.checkCancellation()
+                await onEvent(.finished(finishReason: "tool repetition without progress"))
+                return .noFinalAnswer
+            }
             // История для модели: нативный протокол или текстовый блок
             // результатов (провайдеры без поддержки tools).
             switch messageStyle {

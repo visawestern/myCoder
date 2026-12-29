@@ -88,6 +88,9 @@ package actor BackgroundCommandCenter {
     private var tasks: [String: BackgroundCommandTask] = [:]
     private var timeoutTasks: [String: Task<Void, Never>] = [:]
     private var runningProcesses: [String: Process] = [:]
+    // Metadata only: an existing background start can change filesystem
+    // state even if it finishes entirely between two read attempts.
+    private var readFailureEffectsRevision = UUID()
 
     /// Один центр на `AppEnvironment` (книга, п. 3.4); тесты создают свой.
     package init() {}
@@ -111,6 +114,7 @@ package actor BackgroundCommandCenter {
                workingDirectory: String,
                sessionID: String? = nil,
                timeoutSeconds: TimeInterval = BackgroundCommandCenter.defaultTimeoutSeconds) -> String {
+        readFailureEffectsRevision = UUID()
         let task = BackgroundCommandTask(
             command: command,
             workingDirectory: workingDirectory,
@@ -362,6 +366,17 @@ package actor BackgroundCommandCenter {
         let active = BackgroundCommandLogic.sortedActive(all.filter { !$0.isCompleted })
         let finished = BackgroundCommandLogic.sortedFinished(all.filter(\.isCompleted))
         return active + finished
+    }
+
+    /// - Input: none.
+    /// - Output: metadata-only epoch when no background process/effect is unsettled, otherwise nil.
+    /// - What: disables the local missing-path repeat breaker during background activity
+    ///   and distinguishes starts that finish between observations. Does not start or inspect command contents.
+    /// - Dependencies: existing task/process state.
+    package func localReadFailureRevision() -> UUID? {
+        guard runningProcesses.isEmpty,
+              !tasks.values.contains(where: { !$0.isCompleted || !$0.outputSettled }) else { return nil }
+        return readFailureEffectsRevision
     }
 
     /// - Input: нет.

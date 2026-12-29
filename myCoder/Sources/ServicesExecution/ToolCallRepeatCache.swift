@@ -16,6 +16,182 @@ package struct ToolCallRepeatCache {
 
     private var entries: [String: String] = [:]
 
+    /// A single host-observed local listing error; provider text cannot create it.
+    package enum ReadEvidence: Equatable, Sendable {
+        case missingQuotedListPath
+    }
+
+    package struct ExecutionTicket {
+        fileprivate let owner: UUID
+        fileprivate let revision: UUID
+        fileprivate let id: UUID
+        fileprivate let key: Data
+    }
+
+    package enum Admission {
+        case execute(ExecutionTicket?)
+        case repeatBlocked(String)
+        case stale
+    }
+
+    // Independent of the existing successful-call cache. This records only a
+    // consecutive sequence of physical typed ENOENTs for one literal argument.
+    private var failureOwner: UUID?
+    private var failureAccess: AccessLevel?
+    private var failureRevision = UUID()
+    private var failureKey: Data?
+    private var failureBackgroundRevision: UUID?
+    private var failureCount = 0
+    private var pendingFailures: Set<UUID> = []
+    package static let quotedPathHint = "The literal absolute-looking quoted directory path was reported missing. Preserve genuinely quoted filenames, but do not put shell quote characters inside a JSON path value. Correct the argument or ask the user if the target is unclear."
+
+    /// - Input: a newly constructed runtime's immutable owner ID.
+    /// - Output: none.
+    /// - What: retires earlier failure observations without changing successful-call caching.
+    /// - Dependencies: failure revision.
+    package mutating func bind(ownerID: UUID) {
+        guard failureOwner != ownerID else { return }
+        failureOwner = ownerID
+        failureAccess = nil
+        clearFailureStreak()
+    }
+
+    /// - Input: runtime owner that observed a new user decision.
+    /// - Output: none.
+    /// - What: revokes only the quote-failure streak, never changes permissions.
+    /// - Dependencies: failure revision.
+    package mutating func invalidate(ownerID: UUID) {
+        guard failureOwner == ownerID else { return }
+        clearFailureStreak()
+    }
+
+    /// - Input: call actually approved again by the user and owner.
+    /// - Output: none.
+    /// - What: permits the normal retry path again after a positive verdict; grants no permissions.
+    /// - Dependencies: quotedAbsoluteListKey.
+    package mutating func allowExplicitRetry(_ call: WebToolCall, ownerID: UUID) {
+        guard failureOwner == ownerID, Self.quotedAbsoluteListKey(call) != nil else { return }
+        clearFailureStreak()
+    }
+
+    /// - Input: the current runtime owner and live access epoch.
+    /// - Output: true only for this bound runtime.
+    /// - What: verifies ownership before legacy cache replay. Access changes
+    ///   retire the failure streak; successful-call caching is unchanged.
+    /// - Dependencies: failure revision.
+    package mutating func validateReplayOwner(ownerID: UUID, accessLevel: AccessLevel) -> Bool {
+        guard failureOwner == ownerID else { return false }
+        if failureAccess != accessLevel {
+            failureAccess = accessLevel
+            clearFailureStreak()
+        }
+        return true
+    }
+
+    /// - Input: already-approved call, owner, live access, verified local boundary and quiescent background revision.
+    /// - Output: optional observation ticket, repeat denial, or stale owner.
+    /// - What: denies only a third consecutive identical local quote-shaped listing
+    ///   after two physical typed failures; a different action is progress.
+    /// - Dependencies: byte-exact normalized key, failure revision.
+    package mutating func admit(_ call: WebToolCall, ownerID: UUID, accessLevel: AccessLevel,
+                                localFailureEligible: Bool, backgroundRevision: UUID?) -> Admission {
+        guard validateReplayOwner(ownerID: ownerID, accessLevel: accessLevel) else { return .stale }
+        guard localFailureEligible, let backgroundRevision,
+              let key = Self.quotedAbsoluteListKey(call) else {
+            clearFailureStreak()
+            return .execute(nil)
+        }
+        if failureKey != key || failureBackgroundRevision != backgroundRevision {
+            clearFailureStreak()
+            failureKey = key
+            failureBackgroundRevision = backgroundRevision
+        }
+        guard failureCount < 2 else {
+            return .repeatBlocked("not executed: repeated local listing failed twice. " + Self.quotedPathHint)
+        }
+        // Do not retain unbounded outstanding receipts. An unobserved call is
+        // ordinary execution and must not carry this streak into the future.
+        guard pendingFailures.count < 128 else {
+            clearFailureStreak()
+            return .execute(nil)
+        }
+        let id = UUID()
+        pendingFailures.insert(id)
+        return .execute(ExecutionTicket(owner: ownerID, revision: failureRevision, id: id, key: key))
+    }
+
+    /// - Input: optional ticket, actual host evidence (nil for cached, denied, or other outcome), live access and quiescent background revision.
+    /// - Output: none.
+    /// - What: counts physical observations once and only under the current exact owner/key/revision;
+    ///   any other completion retires the streak. Retired callbacks cannot repopulate a successor.
+    /// - Dependencies: failure revision and typed dispatch evidence.
+    package mutating func complete(_ ticket: ExecutionTicket?, evidence: ReadEvidence?,
+                                   accessLevel: AccessLevel, backgroundRevision: UUID?) {
+        guard let ticket, failureOwner == ticket.owner else { return }
+        if failureAccess != accessLevel {
+            failureAccess = accessLevel
+            clearFailureStreak()
+            return
+        }
+        guard ticket.revision == failureRevision, failureKey == ticket.key,
+              pendingFailures.remove(ticket.id) != nil else { return }
+        guard evidence == .missingQuotedListPath,
+              let backgroundRevision, backgroundRevision == failureBackgroundRevision else {
+            clearFailureStreak()
+            return
+        }
+        failureCount = min(2, failureCount + 1)
+    }
+
+    /// - Input: a literal list_dir path from normalized, existing dispatch.
+    /// - Output: true for a matching outer quote with / immediately inside.
+    /// - What: recognizes only absolute-looking JSON paths with literal
+    ///   shell quote bytes; does not remove them, rewrite paths, or approve retry.
+    /// - Dependencies: none.
+    package static func hasQuotedAbsolutePathShape(_ path: String) -> Bool {
+        let bytes = path.utf8
+        guard bytes.count >= 3, let first = bytes.first,
+              first == 34 || first == 39,
+              bytes.dropFirst().first == 47, bytes.last == first else { return false }
+        return true
+    }
+
+    /// - Input: actual call from the existing local dispatch boundary.
+    /// - Output: literal path only for qualifying non-MCP list_dir argument shape.
+    /// - What: recognizes an observation candidate; the executor must still
+    ///   independently prove its actual local boundary and host ENOENT.
+    /// - Dependencies: canonicalTool, normalizedArguments.
+    package static func quotedAbsoluteListPath(_ call: WebToolCall) -> String? {
+        guard call.nativeMCPArguments == nil, canonicalTool(call) == .listDir,
+              let path = WebToolProtocolEmulator.normalizedArguments(
+                for: .listDir, from: call.arguments)["path"],
+              hasQuotedAbsolutePathShape(path) else { return nil }
+        return path
+    }
+
+    /// - Input: actual call.
+    /// - Output: byte-exact existing normalized cache key for qualifying shape.
+    /// - What: excludes MCP, successful reads, relative filenames, shell and all other actions.
+    /// - Dependencies: quotedAbsoluteListPath, key.
+    private static func quotedAbsoluteListKey(_ call: WebToolCall) -> Data? {
+        guard quotedAbsoluteListPath(call) != nil else { return nil }
+        return Data(key(for: call).utf8)
+    }
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: releases this observation epoch and every pending typed receipt;
+    ///   leaves the existing successful-call cache untouched.
+    /// - Dependencies: failure revision.
+    private mutating func clearFailureStreak() {
+        failureRevision = UUID()
+        failureKey = nil
+        failureBackgroundRevision = nil
+        failureCount = 0
+        pendingFailures.removeAll()
+    }
+
+
     /// Тулы, чьё исполнение может изменить состояние: после них кэш пуст
     /// (их собственный результат при этом запоминается).
     package static let invalidatingTools: Set<WebEmulatedTool> = [

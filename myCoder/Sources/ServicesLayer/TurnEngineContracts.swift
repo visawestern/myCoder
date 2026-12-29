@@ -24,7 +24,8 @@ package enum TurnEvent: Equatable, Sendable {
     case toolProgress([StreamingToolCard])
     /// Порция reasoning.
     case reasoning(String)
-    /// Вызов инструмента одобрен и пошёл на исполнение.
+    /// Вызов одобрен и принят в обработку хостом: карточка появляется до
+    /// результата. Это не квитанция физического I/O (кэш/отказ могут не запускать инструмент).
     case toolStarted(tool: String, arguments: [String: String], callID: String)
     /// Результат вызова (или отказ пользователя). Имя инструмента нужно
     /// подписчику (UI) для синхронизации панелей, консоли и статуса.
@@ -113,12 +114,36 @@ extension TurnApprovalGate {
 
 /// Исполнение инструментов (книга, п. 3.1): настоящий
 /// `ProjectWebToolExecutor` или фейк в тестах.
+package struct TurnToolExecution: Equatable, Sendable {
+    package let text: String
+    package let repeatBlocked: Bool
+    /// True only for the host returning an already recorded result without
+    /// physical dispatch. Does not itself justify ending a turn.
+    package let cachedReplay: Bool
+
+    /// - Input: tool result and host-only repeat-block/cached-replay receipts.
+    /// - Output: typed outcome, defaulting to an ordinary tool result.
+    /// - What: keeps model/tool text from deciding whether the engine stops.
+    /// - Dependencies: none.
+    package init(text: String, repeatBlocked: Bool = false, cachedReplay: Bool = false) {
+        self.text = text
+        self.repeatBlocked = repeatBlocked
+        self.cachedReplay = cachedReplay
+    }
+}
+
 package protocol TurnToolExecuting {
     /// - Input: вызов инструмента.
     /// - Output: текст результата (ошибка — тоже результат).
     /// - What: единая точка исполнения для движка.
     /// - Dependencies: `WebToolCall`.
     func execute(_ call: WebToolCall) async -> String
+
+    /// - Input: call already admitted by the existing approval gate.
+    /// - Output: ordinary result or typed host repeat-block status.
+    /// - What: optional compatibility port for repeat-aware local runtime.
+    /// - Dependencies: TurnToolExecution.
+    func executeOutcome(_ call: WebToolCall) async -> TurnToolExecution
 
     /// - Input: вызов инструмента.
     /// - Output: true, если его можно исполнять одновременно с соседними.
@@ -137,6 +162,14 @@ package protocol TurnToolExecuting {
 }
 
 extension TurnToolExecuting {
+    /// - Input: call admitted by the existing gate.
+    /// - Output: ordinary result for executors without typed repeat evidence.
+    /// - What: preserves legacy executor behavior regardless of returned text.
+    /// - Dependencies: execute.
+    package func executeOutcome(_ call: WebToolCall) async -> TurnToolExecution {
+        TurnToolExecution(text: await execute(call))
+    }
+
     /// - Input: вызов.
     /// - Output: false по умолчанию.
     /// - What: консервативно исполняем последовательно, если исполнитель не

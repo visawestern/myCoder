@@ -50,6 +50,7 @@ package final class DirectTurnEngineState {
 package struct ChatTurnToolExecutor: TurnToolExecuting, Sendable {
     /// Runtime keeps per-turn state on MainActor; the engine sends only an immutable callback.
     package let executeCall: @Sendable (WebToolCall) async -> String
+    private let typedExecution: (@Sendable (WebToolCall) async -> TurnToolExecution)?
     /// Корень проекта хода: чтение за ним — внешний источник (книга, п. 8.2).
     /// Пустой — граница неизвестна, внешними считаются только веб и MCP.
     package let projectRoot: String
@@ -62,6 +63,26 @@ package struct ChatTurnToolExecutor: TurnToolExecuting, Sendable {
     package init(projectRoot: String = "", executeCall: @escaping @Sendable (WebToolCall) async -> String) {
         self.projectRoot = projectRoot
         self.executeCall = executeCall
+        self.typedExecution = nil
+    }
+
+    /// - Input: project root and host-typed local execution closure.
+    /// - Output: existing adapter with optional repeat-block evidence.
+    /// - What: bridges the same executor, retaining the old string compatibility path.
+    /// - Dependencies: TurnToolExecution.
+    package init(projectRoot: String, executeOutcome: @escaping @Sendable (WebToolCall) async -> TurnToolExecution) {
+        self.projectRoot = projectRoot
+        self.typedExecution = executeOutcome
+        self.executeCall = { call in await executeOutcome(call).text }
+    }
+
+    /// - Input: actual tool call.
+    /// - Output: host-typed result or compatibility ordinary result.
+    /// - What: does not infer a loop from tool result text.
+    /// - Dependencies: typedExecution, executeCall.
+    package func executeOutcome(_ call: WebToolCall) async -> TurnToolExecution {
+        if let typedExecution { return await typedExecution(call) }
+        return TurnToolExecution(text: await executeCall(call))
     }
 
     /// - Input: вызов инструмента.

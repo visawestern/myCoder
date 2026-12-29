@@ -34,7 +34,9 @@ package enum DirectTurnService {
             let finished = await backgroundCommands.snapshot(sessionID: sessionID)
             return await MainActor.run {
                 guard phases.isActive(turn) else { return .init() }
-                return completedBackgroundInput(finished, state: tools.state)
+                let input = completedBackgroundInput(finished, state: tools.state)
+                if !input.messages.isEmpty { tools.invalidateRepeatFailureStreak() }
+                return input
             }
         }
         let completion = try await engine.run(request, maxIterations: DirectTurnLoopLogic.maxIterations,

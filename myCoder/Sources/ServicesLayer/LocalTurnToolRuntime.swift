@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 
@@ -67,6 +68,7 @@ package final class LocalTurnToolRuntime {
     /// Центр фаз приложения: индикатор «ждёт подтверждения».
     private let phases: TurnPhaseCenter
     private let turn: TurnPhaseCenter.Turn?
+    private let repeatOwnerID = UUID()
 
     /// - Input: исполнитель проекта, состояние хода, показ решений, id
     ///   сообщения и сессии, корень проекта, режим, текущий уровень доступа
@@ -88,6 +90,7 @@ package final class LocalTurnToolRuntime {
         self.accessLevel = accessLevel
         self.phases = phases
         self.turn = turn
+        state.repeatCache.bind(ownerID: repeatOwnerID)
     }
 
     /// - Input: нет.
@@ -96,7 +99,8 @@ package final class LocalTurnToolRuntime {
     ///   корень исполнителя, как и в его `run` (книга, п. 8.2).
     /// - Dependencies: `ChatTurnToolExecutor`, `ChatTurnApprovalGate`.
     package func engineAdapters() -> (executor: ChatTurnToolExecutor, approvals: ChatTurnApprovalGate) {
-        (ChatTurnToolExecutor(projectRoot: executor.projectRoot) { call in await self.execute(call) },
+        (ChatTurnToolExecutor(projectRoot: executor.projectRoot,
+                              executeOutcome: { call in await self.executeOutcome(call) }),
          ChatTurnApprovalGate { call, afterExternalRead in
              await self.approve(call, afterExternalRead: afterExternalRead)
          })
@@ -132,6 +136,7 @@ package final class LocalTurnToolRuntime {
                     item.call, projectRoot: projectRoot, accessLevel: level, grantedRoots: grantedRoots) {
                     return .deny(reason: WebToolProtocolEmulator.validationResultText(for: error, callName: call.name))
                 }
+                state.repeatCache.allowExplicitRetry(call, ownerID: repeatOwnerID)
                 state.approvedCalls.insert(DirectTurnEngineState.fingerprint(call))
                 return .allow
             case .denied(let message):
@@ -153,6 +158,7 @@ package final class LocalTurnToolRuntime {
             guard approved else {
                 return .deny(reason: "user denied permission: \(call.name) was not executed.")
             }
+            state.repeatCache.allowExplicitRetry(call, ownerID: repeatOwnerID)
             let key = DirectTurnEngineState.fingerprint(call)
             state.approvedCalls.insert(key)
             if approval.isDestructive { state.destructiveApproved.insert(key) }
@@ -168,34 +174,127 @@ package final class LocalTurnToolRuntime {
     /// - Dependencies: `InteractiveQuestionRouter`, `ToolCallRepeatCache`,
     ///   `ProjectWebToolExecutor`.
     package func execute(_ call: WebToolCall) async -> String {
-        if let turn, !phases.isActive(turn) { return ToolCallSkipReason.cancelled.text }
+        await executeOutcome(call).text
+    }
+
+    /// - Input: no arguments; called after the host accepts newly completed background input.
+    /// - Output: none.
+    /// - What: a new host observation can change the missing-path state; retire only this owner's failure streak.
+    /// - Dependencies: repeat cache.
+    package func invalidateRepeatFailureStreak() {
+        state.repeatCache.invalidate(ownerID: repeatOwnerID)
+    }
+
+    /// - Input: already-approved actual call.
+    /// - Output: true only when the current normalized literal quote shape stays within
+    ///   the actual executor root and existing worker worktree boundary.
+    /// - What: eligibility for a deny-only observation, not a new path grant.
+    /// - Dependencies: existing path resolver and worker boundary.
+    private func localQuoteFailureEligible(_ call: WebToolCall) -> Bool {
+        guard let path = ToolCallRepeatCache.quotedAbsoluteListPath(call),
+              !executor.projectRoot.isEmpty,
+              WebToolProtocolEmulator.isPathInsideRoot(path, root: executor.projectRoot) else { return false }
+        let normalized = WebToolCall(name: WebEmulatedTool.listDir.rawValue,
+            arguments: WebToolProtocolEmulator.normalizedArguments(for: .listDir, from: call.arguments))
+        return executor.workerBoundaryDenial(tool: .listDir, call: normalized) == nil
+    }
+
+    /// - Input: actual call after the existing approval/provenance gate.
+    /// - Output: tool text plus a host-only repeat-block receipt for two typed quote-shaped directory failures.
+    /// - What: preserves successful-call replay and binds only typed quote-failure observations to the owner.
+    /// - Dependencies: ToolCallRepeatCache, ProjectWebToolExecutor, TurnToolExecution.
+    package func executeOutcome(_ call: WebToolCall) async -> TurnToolExecution {
+        guard !Task.isCancelled, turn.map(phases.isActive) != false else {
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+        }
         let presenter = presenter
         if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
             call: call, sessionID: sessionID ?? "", center: executor.services.questions,
             present: { pending in presenter.presentQuestion(pending) }) {
-            return questionResult
+            state.repeatCache.invalidate(ownerID: repeatOwnerID)
+            return TurnToolExecution(text: questionResult)
+        }
+        guard !Task.isCancelled, turn.map(phases.isActive) != false else {
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+        }
+        guard state.repeatCache.validateReplayOwner(ownerID: repeatOwnerID, accessLevel: accessLevel()) else {
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+        }
+        // Legacy successful replay does no physical work: it must not turn an
+        // alternating A/cached-B/A failure loop into apparent fresh progress.
+        if let cached = state.repeatCache.cachedResult(for: call) {
+            return TurnToolExecution(text: cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]",
+                                     cachedReplay: true)
+        }
+        let backgroundRevision: UUID?
+        if localQuoteFailureEligible(call) {
+            backgroundRevision = await executor.services.backgroundCommands.localReadFailureRevision()
+        } else {
+            backgroundRevision = nil
+        }
+        guard !Task.isCancelled, turn.map(phases.isActive) != false else {
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+        }
+        // The actor await can also precede a concurrent cache publication.
+        // Recheck the same owner/access before replay; never admit a cached
+        // result into the physical failure-streak accounting.
+        guard state.repeatCache.validateReplayOwner(ownerID: repeatOwnerID, accessLevel: accessLevel()) else {
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
         }
         if let cached = state.repeatCache.cachedResult(for: call) {
-            return cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]"
+            return TurnToolExecution(text: cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]",
+                                     cachedReplay: true)
+        }
+        // The await above may have outlived a symlink/worker boundary change.
+        let eligible = backgroundRevision != nil && localQuoteFailureEligible(call)
+        let ticket: ToolCallRepeatCache.ExecutionTicket?
+        switch state.repeatCache.admit(call, ownerID: repeatOwnerID, accessLevel: accessLevel(),
+                                      localFailureEligible: eligible, backgroundRevision: backgroundRevision) {
+        case .repeatBlocked(let reason): return TurnToolExecution(text: reason, repeatBlocked: true)
+        case .stale: return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+        case .execute(let admitted): ticket = admitted
         }
         let key = DirectTurnEngineState.fingerprint(call)
         let approved = state.approvedCalls.contains(key)
         let destructive = state.destructiveApproved.contains(key)
+        // Every actual dispatch has its own host-only observer. A tool result
+        // (including untrusted text) cannot impersonate this observation.
+        let observed = Mutex<ToolCallRepeatCache.ReadEvidence?>(nil)
+        var scopedExecutor = executor
+        if ticket != nil {
+            scopedExecutor.repeatReadEvidence = { evidence in
+                observed.withLock { $0 = evidence }
+            }
+        }
         let result: String
         if approved {
-            result = await executor.execute(call, userApproved: true, destructiveCardApproved: destructive)
+            result = await scopedExecutor.execute(call, userApproved: true, destructiveCardApproved: destructive)
         } else {
-            let outcome = await executor.executeAutomatically(call, liveAccessLevel: {
+            let outcome = await scopedExecutor.executeAutomatically(call, liveAccessLevel: {
                 guard !Task.isCancelled, self.turn.map(self.phases.isActive) != false else { return nil }
                 return self.accessLevel()
             })
             switch outcome {
-            case .admissionRefused(let refusal): return refusal
+            case .admissionRefused(let refusal):
+                state.repeatCache.complete(ticket, evidence: nil, accessLevel: accessLevel(), backgroundRevision: nil)
+                return TurnToolExecution(text: refusal)
             case .result(let output): result = output
             }
         }
-        state.repeatCache.record(call: call, result: result)
-        return result
+        let completionBackground: UUID?
+        if ticket != nil {
+            completionBackground = await executor.services.backgroundCommands.localReadFailureRevision()
+        } else {
+            completionBackground = nil
+        }
+        let active = !Task.isCancelled && turn.map(phases.isActive) != false
+        let evidence = active ? observed.withLock { $0 } : nil
+        state.repeatCache.complete(ticket, evidence: evidence, accessLevel: accessLevel(),
+                                   backgroundRevision: completionBackground)
+        if active { state.repeatCache.record(call: call, result: result) }
+        // Physical failures already carry the established quote feedback from
+        // list_dir. Typed evidence controls only the no-dispatch repeat block.
+        return TurnToolExecution(text: result)
     }
 
     /// Доступ к папке вне проекта решает пользователь: одобрение пускает
