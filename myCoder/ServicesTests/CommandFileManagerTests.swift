@@ -228,6 +228,20 @@ struct CommandFileManagerTests {
         #expect(injected == "Say hello to Alice")
     }
 
+    @Test func expandsOnlyOriginalTemplatePlaceholders() throws {
+        let home = try makeTempHome()
+        defer { do { try FileManager.default.removeItem(at: home) } catch { Issue.record(error) } }
+        try CommandFileManager.create(name: "describe-topic", description: "",
+            template: "Input: {{input}}. Again: {{argument}}. Unrelated: {{other}}.",
+            homeDirectory: home)
+
+        let argument = "literal {{argument}} and {{input}}"
+        let filled = CommandFileManager.templateBody(named: "describe-topic", argument: argument, homeDirectory: home)
+        #expect(filled == "Input: \(argument). Again: \(argument). Unrelated: {{other}}.")
+        let empty = CommandFileManager.templateBody(named: "describe-topic", argument: "", homeDirectory: home)
+        #expect(empty == "Input: . Again: . Unrelated: {{other}}.")
+    }
+
     @Test func templateBodyReturnsNilForMissingCommand() {
         let home = FileManager.default.temporaryDirectory
         let injected = CommandFileManager.templateBody(named: "not-there", argument: "", homeDirectory: home)

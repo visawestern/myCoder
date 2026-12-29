@@ -176,10 +176,16 @@ package enum CommandFileManager {
         let body = body(of: url)
         guard !body.isEmpty else { return nil }
         let arg = argument.trimmingCharacters(in: .whitespacesAndNewlines)
-        return body
-            .replacingOccurrences(of: "{{input}}", with: arg)
-            .replacingOccurrences(of: "{{argument}}", with: arg)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let placeholder = #/\{\{(?:input|argument)\}\}/#
+        var rendered = ""
+        var cursor = body.startIndex
+        for match in body.matches(of: placeholder) {
+            rendered.append(contentsOf: body[cursor..<match.range.lowerBound])
+            rendered.append(contentsOf: arg)
+            cursor = match.range.upperBound
+        }
+        rendered.append(contentsOf: body[cursor...])
+        return rendered.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: - Write
