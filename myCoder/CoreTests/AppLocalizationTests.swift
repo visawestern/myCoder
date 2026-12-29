@@ -120,6 +120,43 @@ struct AppLocalizationTests {
         }
     }
 
+    @Test("Retry-now help resolves all ten UI locales without fallback", arguments: AppLanguage.allCases)
+    func retryNowTooltipLocalized(_ language: AppLanguage) {
+        let expected = switch language {
+        case .english: "Retry now"
+        case .russian: "Повторить сейчас"
+        case .spanish: "Reintentar ahora"
+        case .french: "Réessayer maintenant"
+        case .german: "Jetzt erneut versuchen"
+        case .chineseSimplified: "立即重试"
+        case .japanese: "今すぐ再試行"
+        case .korean: "지금 다시 시도"
+        case .portuguese: "Tentar novamente agora"
+        case .arabic: "إعادة المحاولة الآن"
+        }
+        // GenerationStatusText uses L.t("Retry now"), which delegates to this exact resolver.
+        // Explicit language avoids mutating global app preferences or concurrent tests.
+        #expect(LocalizationRuntime.t("Retry now", language: language) == expected)
+    }
+
+    @Test("Empty library search status resolves all ten UI locales without fallback", arguments: AppLanguage.allCases)
+    func noLibraryResultsLocalized(_ language: AppLanguage) {
+        let expected = switch language {
+        case .english: "No library items match your search."
+        case .russian: "По вашему запросу в библиотеке ничего не найдено."
+        case .spanish: "No se encontraron elementos de la biblioteca que coincidan con tu búsqueda."
+        case .french: "Aucun élément de la bibliothèque ne correspond à votre recherche."
+        case .german: "Keine Bibliothekseinträge entsprechen Ihrer Suche."
+        case .chineseSimplified: "库中没有与搜索条件匹配的项目。"
+        case .japanese: "検索に一致するライブラリ項目がありません。"
+        case .korean: "검색과 일치하는 라이브러리 항목이 없습니다."
+        case .portuguese: "Nenhum item da biblioteca corresponde à sua pesquisa."
+        case .arabic: "لا توجد عناصر في المكتبة تطابق بحثك."
+        }
+        // The library status uses the existing L.t runtime; explicit language avoids global preferences.
+        #expect(LocalizationRuntime.t("No library items match your search.", language: language) == expected)
+    }
+
     @Test("GitHub publish wizard strings localized in both languages")
     func gitPublishWizardStrings() {
         let keys: [AppLocalizationKey] = [
