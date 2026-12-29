@@ -223,6 +223,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locParamContextLength, locParamPlanMode, locSelectProviderToBrowseModels, locStartLocalAgentOrCheck
     case locArchive, locRestore, locNoUserCommands, locNoPluginsInstalled
     case locNoSkillsInstalledYet, locNoMCPServersConfigured, locSearchLanguage, locOtherAnswer
+    case locSkillRegistryEntryMissing
     case locCaptchaVerification, locCaptchaInstruction, locChangeLoginSession
     case locDetectedCount, locDetectionFailed, locDetectModels, locDetectModelsHelp
     case locRefreshEffortHelp, locRemoveWebProvider, locRemoveWebProviderConfirm, locSavedSessionDeleted

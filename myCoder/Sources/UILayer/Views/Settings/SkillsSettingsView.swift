@@ -129,6 +129,24 @@ package struct SkillsSettingsView: View {
     }
 }
 
+/// An app-owned failure stays a localization key until display; underlying
+/// diagnostics remain literal and are not confused with translated UI copy.
+enum InstalledSkillMutationError {
+    case registryEntryMissing
+    case underlying(String)
+
+    /// - Input: selected display language.
+    /// - Output: localized app error, or the literal known underlying diagnostic.
+    /// - What: a retained error follows language changes without rerunning an action.
+    /// - Dependencies: AppLocalization.
+    func message(language: AppLanguage) -> String {
+        switch self {
+        case .registryEntryMissing: AppLocalization.string(.locSkillRegistryEntryMissing, language: language)
+        case .underlying(let message): message
+        }
+    }
+}
+
 /// Installed skill row with full admin: version/source badges, enable/disable
 /// toggle, remove (plan Раздел 3 Блок 4 п.37).
 package struct InstalledSkillRow: View {
@@ -137,7 +155,7 @@ package struct InstalledSkillRow: View {
     package let onChanged: () -> Void
 
     @State private var showRemoveConfirmation = false
-    @State private var mutationError: String?
+    @State private var mutationError: InstalledSkillMutationError?
 
     private var home: URL { FileManager.default.homeDirectoryForCurrentUser }
 
@@ -157,7 +175,7 @@ package struct InstalledSkillRow: View {
                     .foregroundColor(Color.mimo.textMuted)
                     .lineLimit(1)
                 if let mutationError {
-                    Text(mutationError)
+                    Text(verbatim: mutationError.message(language: LocalizationRuntime.currentLanguage))
                         .interfaceFont(size: 10)
                         .foregroundColor(Color.mimo.error)
                         .lineLimit(2)
@@ -173,12 +191,12 @@ package struct InstalledSkillRow: View {
                             enabled: !r.isEnabled,
                             homeDirectory: home
                         ) else {
-                            mutationError = "The skill registry entry is missing."
+                            mutationError = .registryEntryMissing
                             return
                         }
                         onChanged()
                     } catch {
-                        mutationError = error.localizedDescription
+                        mutationError = .underlying(error.localizedDescription)
                     }
                 }
                 .interfaceFont(size: 11)
@@ -230,12 +248,12 @@ package struct InstalledSkillRow: View {
                 try FileManager.default.removeItem(at: dir)
             }
             guard try SkillRegistryManager.remove(id: skill.id, homeDirectory: home) else {
-                mutationError = "The skill registry entry is missing."
+                mutationError = .registryEntryMissing
                 return
             }
             onChanged()
         } catch {
-            mutationError = error.localizedDescription
+            mutationError = .underlying(error.localizedDescription)
         }
     }
 }
