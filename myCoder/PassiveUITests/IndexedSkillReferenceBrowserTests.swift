@@ -185,6 +185,67 @@ struct IndexedSkillReferenceBrowserTests {
         #expect(fixture.sql.totalChanges == changes)
     }
 
+    @Test("Actual current-card Hide and Restore controls are reversible and reject old button closures",
+          .enabled(if: ProcessInfo.processInfo.environment["MYCODER_NATIVE_INDEXED_SKILL_CATALOG"] == "1"
+                     && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1"))
+    func mountedShelfControls() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        try #require(!NSScreen.screens.isEmpty)
+        let fixture = try seed()
+        try fixture.sql.execute("PRAGMA query_only=OFF")
+        let browser = SkillCatalogIndexBrowser(database: fixture.db)
+        let capture = PresentationCapture()
+        let view = ScrollView {
+            SkillsSettingsView(browser: browser,
+                fixture: .init(language: .english,
+                    palette: .init(textPrimary: .black, textSecondary: .gray, textMuted: .gray,
+                                   surface: .white, border: .gray),
+                    presented: { id, isBody, size in capture.observe(id, isBody: isBody, size: size) },
+                    previewControl: { _, _, _, _ in },
+                    shelfControl: { id, revision, hide, action in
+                        capture.shelfActions[.init(id: id, revision: revision, history: hide)] = action
+                    }))
+            .frame(width: 720)
+        }
+        let window = try mount(view)
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+        try await wait("first visible shelf", window: window) {
+            browser.page != nil
+                && capture.shelfActions[.init(id: fixture.newID, revision: browser.pageRevision, history: true)] != nil
+        }
+        let original = browser.pageRevision
+        let removed = try #require(capture.shelfActions[.init(id: fixture.newID, revision: original, history: true)])
+        removed.trigger()
+        try await wait("hide admitted and refreshed", window: window) {
+            browser.pageStatus == .ready && browser.page?.hits.contains(where: { $0.editionID == fixture.newID }) == false
+        }
+        #expect(browser.bodies.isEmpty && !browser.shelfWriteFailed)
+        let changes = fixture.sql.totalChanges
+        removed.trigger()
+        #expect(!browser.shelfUpdating)
+        #expect(fixture.sql.totalChanges == changes)
+        browser.selectShelf(.hidden)
+        try await wait("restore button on actual hidden card", window: window) {
+            browser.page?.hits.map(\.editionID) == [fixture.newID]
+                && capture.shelfActions[.init(id: fixture.newID, revision: browser.pageRevision, history: false)] != nil
+        }
+        try #require(capture.shelfActions[.init(id: fixture.newID, revision: browser.pageRevision, history: false)]).trigger()
+        try await wait("restore admitted and refreshed", window: window) {
+            browser.pageStatus == .ready && browser.page?.hits.isEmpty == true
+        }
+        #expect(!browser.shelfWriteFailed)
+        browser.selectShelf(.visible)
+        try await wait("restored visible card", window: window) {
+            browser.page?.hits.first?.editionID == fixture.newID
+        }
+        #expect(browser.bodies.isEmpty)
+    }
+
     private struct Fixture {
         let db: DatabaseManager
         let sql: Connection
@@ -245,6 +306,7 @@ struct IndexedSkillReferenceBrowserTests {
 
     @MainActor private final class PresentationCapture {
         var actions: [PreviewKey: PrimitiveButtonStyleConfiguration] = [:]
+        var shelfActions: [PreviewKey: PrimitiveButtonStyleConfiguration] = [:]
         var metadata: [Int64: CGSize] = [:]
         var bodies: [Int64: CGSize] = [:]
         func observe(_ id: Int64, isBody: Bool, size: CGSize) {

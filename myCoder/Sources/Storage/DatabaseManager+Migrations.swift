@@ -147,6 +147,8 @@ extension DatabaseManager {
         try VersionedSkillReferenceSchema.ensure(on: db)
         // v13: personal notes never replace a reviewed edition.
         try PersonalSkillNoteSchema.ensure(on: db)
+        // v14: separate reversible shelf visibility, no reviewed data mutation.
+        try VersionedSkillShelfSchema.ensure(on: db)
     }
 
     /// - Input: migration label and the same connection that will change the schema.
@@ -242,6 +244,9 @@ extension DatabaseManager {
         case 13:
             try backupDatabaseBeforeMigrationIfPossible(label: "v13", on: db)
             try PersonalSkillNoteSchema.ensure(on: db)
+        case 14:
+            try backupDatabaseBeforeMigrationIfPossible(label: "v14", on: db)
+            try VersionedSkillShelfSchema.ensure(on: db)
         default:
             break
         }
@@ -267,6 +272,8 @@ extension DatabaseManager {
     package func reset() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
+        try db.execute("DROP TABLE IF EXISTS main.versioned_skill_shelf_hidden")
+        try db.execute("DROP TABLE IF EXISTS main.versioned_skill_shelf_state")
         try db.execute("DROP TABLE IF EXISTS main.personal_skill_note")
         try VersionedSkillReferenceSchema.dropForExplicitReset(on: db)
         try VersionedSkillCatalogSchema.dropForExplicitReset(on: db)

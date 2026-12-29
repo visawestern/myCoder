@@ -13,15 +13,19 @@ extension DatabaseManager {
         guard let db, preparedReceipt(for: db) == expectedGeneration else { return nil }
         var result: VersionedSkillSearchPage?
         try db.transaction(.deferred) {
-            guard let revision = try VersionedSkillSearchSQL.revision(db),
-                  cursor.map({ $0.query == query && $0.generation == expectedGeneration && $0.revision == revision }) ?? true,
+            let shelf = query.shelfVisibility == .all ? nil : try VersionedSkillShelfSchema.read(on: db)
+            guard query.shelfVisibility == .all || shelf != nil,
+                  let revision = try VersionedSkillSearchSQL.revision(db),
+                  cursor.map({ $0.query == query && $0.generation == expectedGeneration
+                      && $0.revision == revision && $0.shelfSnapshot == shelf }) ?? true,
                   let rows = try Self.versionedSkillSearchRows(db, query: query, cursor: cursor)
             else { return }
             let hasMore = rows.count > query.limit
             let hits = Array(rows.prefix(query.limit))
             let next = hasMore ? Self.versionedSkillNextCursor(query: query, hits: hits, revision: revision,
-                generation: expectedGeneration, previous: cursor) : nil
-            result = .init(query: query, generation: expectedGeneration, catalogRevision: revision, hits: hits, hasMore: hasMore, nextCursor: next)
+                generation: expectedGeneration, previous: cursor, shelf: shelf) : nil
+            result = .init(query: query, generation: expectedGeneration, catalogRevision: revision,
+                           hits: hits, hasMore: hasMore, nextCursor: next, shelfSnapshot: shelf)
         }
         return preparedReceipt(for: db) == expectedGeneration ? result : nil
     }
@@ -67,6 +71,13 @@ extension DatabaseManager {
                 conditions.append("h.edition_id<?")
                 bindings.append(before)
             }
+        }
+        if query.shelfVisibility != .all {
+            let hidden = """
+                EXISTS (SELECT 1 FROM main.versioned_skill_shelf_hidden s
+                        WHERE s.guide_id=e.guide_id COLLATE BINARY)
+                """
+            conditions.append(query.shelfVisibility == .hidden ? hidden : "NOT " + hidden)
         }
         if !query.includeReferenceOnly { conditions.append("e.body_sha256 IS NOT NULL") }
         if let category = query.category {
@@ -122,15 +133,16 @@ extension DatabaseManager {
     /// - Dependencies: safe page limits and edition keyset ordering.
     private static func versionedSkillNextCursor(query: VersionedSkillSearchQuery,
         hits: [VersionedSkillSearchHit], revision: Int64, generation: DatabaseStartupReadReceipt,
-        previous: VersionedSkillSearchCursor?) -> VersionedSkillSearchCursor? {
+        previous: VersionedSkillSearchCursor?, shelf: VersionedSkillShelfSnapshot?) -> VersionedSkillSearchCursor? {
         guard let last = hits.last else { return nil }
         if query.matchExpression != nil {
             let offset = previous?.rankedOffset ?? 0
             guard offset >= 0, offset <= versionedSkillRankedOffsetLimit - Int64(hits.count) else { return nil }
             return .init(query: query, generation: generation, revision: revision, beforeEditionID: nil,
-                         rankedOffset: offset + Int64(hits.count))
+                         rankedOffset: offset + Int64(hits.count), shelfSnapshot: shelf)
         }
-        return .init(query: query, generation: generation, revision: revision, beforeEditionID: last.editionID, rankedOffset: 0)
+        return .init(query: query, generation: generation, revision: revision, beforeEditionID: last.editionID,
+                     rankedOffset: 0, shelfSnapshot: shelf)
     }
 
     /// - Input: exact guide ID and current catalog generation, optional exact history cursor.

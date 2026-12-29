@@ -95,6 +95,8 @@ struct PersonalSkillNoteTests {
         try manager.insertMessage(id: "migrated-message", sessionId: "chat", role: "user", content: "Existing v12 message")
         do {
             let sql = try #require(manager.db)
+            try sql.execute("DROP TABLE main.versioned_skill_shelf_hidden")
+            try sql.execute("DROP TABLE main.versioned_skill_shelf_state")
             try sql.execute("DROP TABLE main.personal_skill_note")
             try sql.run("DELETE FROM schema_version WHERE version>12")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(12,1704067200)")
@@ -104,7 +106,7 @@ struct PersonalSkillNoteTests {
         let current = try #require(manager.startupReadReceipt)
         #expect(current != oldGeneration)
         let sql = try #require(manager.db)
-        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 13)
+        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == Int64(DatabaseManager.schemaVersion))
         #expect(try manager.listPersonalSkillNotes(query: "", beforeID: nil,
                                                    expectedGeneration: current).summaries.isEmpty)
         #expect(try sql.scalar("SELECT edition_id FROM versioned_skill_head WHERE guide_id='keep-this-reference'")

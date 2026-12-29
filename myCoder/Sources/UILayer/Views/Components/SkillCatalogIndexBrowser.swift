@@ -18,6 +18,9 @@ final class SkillCatalogIndexBrowser {
     private(set) var previewIDs: [Int64] = []
     private(set) var previewInHistory = false
     private(set) var comparisonIDs: [Int64] = []
+    private(set) var shelfUpdating = false
+    private(set) var shelfWriteFailed = false
+    private var reloadAfterShelfWrite = false
     private var storedPage: VersionedSkillSearchPage?
     private var storedHistory: VersionedSkillEditionPage?
     private var storedExactEdition: VersionedSkillEditionMetadataReceipt?
@@ -76,7 +79,7 @@ final class SkillCatalogIndexBrowser {
     /// - What: erases prior page/preview authority on every changed selection.
     /// - Dependencies: SwiftUI input binding.
     func edit(_ keyPath: WritableKeyPath<SkillCatalogSearchDraft, String>, to value: String) {
-        guard !draft[keyPath: keyPath].utf8.elementsEqual(value.utf8) else { return }
+        guard !shelfUpdating, !draft[keyPath: keyPath].utf8.elementsEqual(value.utf8) else { return }
         draft[keyPath: keyPath] = value
         cancelPage()
     }
@@ -86,9 +89,48 @@ final class SkillCatalogIndexBrowser {
     /// - What: cancel pending reads before the next manual search.
     /// - Dependencies: catalog draft and page lifetime.
     func selectEvidence(_ evidence: VersionedSkillSearchQuery.Evidence) {
-        guard draft.evidence != evidence else { return }
+        guard !shelfUpdating, draft.evidence != evidence else { return }
         draft.evidence = evidence
         cancelPage()
+    }
+
+    /// - Input: the explicit visible/hidden library-only selector.
+    /// - Output: new metadata page for the requested shelf.
+    /// - What: never affects the operational registry or task ranking.
+    /// - Dependencies: exact browse query and cancellation of old receipts.
+    func selectShelf(_ visibility: VersionedSkillSearchQuery.ShelfVisibility) {
+        guard !shelfUpdating, visibility != .all, draft.shelfVisibility != visibility else { return }
+        draft.shelfVisibility = visibility
+        search()
+    }
+
+    /// - Input: an explicit current card's hide or restore control.
+    /// - Output: a fresh bounded metadata page after an admitted shelf preference write.
+    /// - What: invalidates old controls immediately; the storage transaction checks its exact snapshot.
+    /// - Dependencies: currently rendered revision, detached local storage and view lifetime.
+    func setShelfHidden(_ hidden: Bool, editionID: Int64, presented: UUID) {
+        guard !shelfUpdating, presented == pageRevision, let page,
+              page.query.shelfVisibility == (hidden ? .visible : .hidden),
+              let hit = page.hits.first(where: { $0.editionID == editionID }) else { return }
+        cancelPage()
+        shelfUpdating = true
+        shelfWriteFailed = false
+        reloadAfterShelfWrite = true
+        pageStatus = .loading
+        let source = database
+        Task { [weak self] in
+            let succeeded = await Task.detached(priority: .userInitiated) {
+                do {
+                    try source.setVersionedSkillHiddenInShelf(hidden, selected: hit, page: page)
+                    return true
+                } catch { return false }
+            }.value
+            guard let self else { return }
+            self.shelfUpdating = false
+            guard self.reloadAfterShelfWrite else { return }
+            self.search()
+            self.shelfWriteFailed = !succeeded
+        }
     }
 
     /// - Input: current manual filter draft and prepared local database generation.
@@ -96,6 +138,13 @@ final class SkillCatalogIndexBrowser {
     /// - What: user-initiated browsing only; no body preload or external request.
     /// - Dependencies: VersionedSkillSearchQuery.
     func search() {
+        if shelfUpdating {
+            reloadAfterShelfWrite = true
+            pageStatus = .loading
+            return
+        }
+        reloadAfterShelfWrite = false
+        shelfWriteFailed = false
         cancelPage()
         guard let query = draft.query else {
             pageStatus = .unavailable
@@ -119,7 +168,7 @@ final class SkillCatalogIndexBrowser {
             guard !previousCursors.isEmpty else { return }
             target = previousCursors.removeLast()
         }
-        loadPage(page.query, at: target, expectedCatalogRevision: page.catalogRevision)
+        loadPage(page.query, at: target, expectedCatalogRevision: page.catalogRevision, previousPage: page)
     }
 
     /// - Input: exact visible current head and its revision.
@@ -227,7 +276,11 @@ final class SkillCatalogIndexBrowser {
     /// - Output: no retained page action or disclosed text.
     /// - What: cancels local reads; late delivery cannot reanimate the old visit.
     /// - Dependencies: explicit revisions and task cancellation.
-    func close() { cancelPage() }
+    func close() {
+        reloadAfterShelfWrite = false
+        shelfWriteFailed = false
+        cancelPage()
+    }
 
     /// - Input: requested edition ID in one current list.
     /// - Output: only authoritative metadata from that stored page.
@@ -247,7 +300,8 @@ final class SkillCatalogIndexBrowser {
     /// - What: detached SQLite read, then main-actor presentation only.
     /// - Dependencies: exact filter revision and connection generation.
     private func loadPage(_ query: VersionedSkillSearchQuery, at cursor: VersionedSkillSearchCursor?,
-                          expectedCatalogRevision: Int64? = nil) {
+                          expectedCatalogRevision: Int64? = nil,
+                          previousPage: VersionedSkillSearchPage? = nil) {
         pageTask?.cancel()
         cancelHistory()
         storedPage = nil
@@ -269,7 +323,8 @@ final class SkillCatalogIndexBrowser {
             self.pageTask = nil
             guard source.startupReadReceipt == generation, let result, result.generation == generation,
                   result.query == query, self.draft.query == query,
-                  expectedCatalogRevision == nil || result.catalogRevision == expectedCatalogRevision else {
+                  expectedCatalogRevision == nil || result.catalogRevision == expectedCatalogRevision,
+                  previousPage == nil || result.hasMatchingShelfSnapshot(previousPage) else {
                 self.pageStatus = .unavailable
                 return
             }

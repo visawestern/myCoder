@@ -11,15 +11,18 @@ struct SkillCatalogIndexFixture {
     let palette: SkillCatalogReferencePalette
     let presented: @MainActor (Int64, Bool, CGSize) -> Void
     let previewControl: @MainActor (Int64, UUID, Bool, PrimitiveButtonStyleConfiguration) -> Void
+    let shelfControl: (@MainActor (Int64, UUID, Bool, PrimitiveButtonStyleConfiguration) -> Void)?
 
     init(language: AppLanguage, palette: SkillCatalogReferencePalette,
          presented: @escaping @MainActor (Int64, Bool, CGSize) -> Void,
-         previewControl: @escaping @MainActor (Int64, UUID, Bool, PrimitiveButtonStyleConfiguration) -> Void) {
+         previewControl: @escaping @MainActor (Int64, UUID, Bool, PrimitiveButtonStyleConfiguration) -> Void,
+         shelfControl: (@MainActor (Int64, UUID, Bool, PrimitiveButtonStyleConfiguration) -> Void)? = nil) {
         precondition(TestRunDetector.isRunningTests)
         self.language = language
         self.palette = palette
         self.presented = presented
         self.previewControl = previewControl
+        self.shelfControl = shelfControl
     }
 }
 
@@ -59,6 +62,7 @@ package struct VersionedSkillLibraryView: View {
     private var language: AppLanguage { fixture?.language ?? LocalizationRuntime.currentLanguage }
     var palette: SkillCatalogReferencePalette { fixture?.palette ?? .current }
     private var labels: SkillCatalogIndexLabels { .localized(language) }
+    private var shelfLabels: SkillShelfLabels { .localized(language) }
     var libraryLabels: VersionedSkillLibraryLabels { .localized(language) }
 
     package var body: some View {
@@ -68,7 +72,8 @@ package struct VersionedSkillLibraryView: View {
                 .foregroundColor(palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if database != nil { provisioningStatus }
-            browseControls
+            browseControls.disabled(browser.shelfUpdating)
+            if browser.shelfWriteFailed { unavailable(shelfLabels.unavailable) }
             if browser.pageStatus == .loading {
                 ProgressView().controlSize(.small)
             } else if let page = browser.page {
@@ -100,6 +105,12 @@ package struct VersionedSkillLibraryView: View {
     /// - Dependencies: SkillCatalogSearchDraft.
     private var browseControls: some View {
         VStack(alignment: .leading, spacing: 6) {
+            Picker(selection: Binding(get: { browser.draft.shelfVisibility }, set: { browser.selectShelf($0) })) {
+                Text(verbatim: shelfLabels.visible).tag(VersionedSkillSearchQuery.ShelfVisibility.visible)
+                Text(verbatim: shelfLabels.hidden).tag(VersionedSkillSearchQuery.ShelfVisibility.hidden)
+            } label: { Text(verbatim: libraryLabels.library) }
+            .controlSize(.small)
+            Text(verbatim: shelfLabels.scope).interfaceFont(size: 11).foregroundColor(palette.textMuted)
             field(title(.locSearchSkills), \.text)
             Picker(selection: Binding(get: { browser.draft.evidence }, set: { browser.selectEvidence($0) })) {
                 Text(verbatim: PointCopy.anyCheck.localized(language)).tag(VersionedSkillSearchQuery.Evidence.any)
@@ -181,6 +192,7 @@ package struct VersionedSkillLibraryView: View {
                 previewButton(hit, history: history, revision: revision)
                 if !history {
                     Button(labels.editions) { browser.toggleHistory(hit.editionID, presented: revision) }
+                    shelfButton(hit, revision: revision)
                 } else if browser.history != nil {
                     Button {
                         browser.toggleComparison(hit.editionID, presented: revision)
@@ -203,6 +215,24 @@ package struct VersionedSkillLibraryView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 3)), edition: hit.editionID, body: false)
         .id(IndexedSkillDisplayIdentity(edition: hit.editionID, revision: revision))
+    }
+
+    /// - Input: one current card and exact rendered page revision.
+    /// - Output: a reversible personal shelf preference control.
+    /// - What: the reviewed guide and operational selection remain unchanged.
+    /// - Dependencies: user activation and exact browser-side/storage-side receipts.
+    @ViewBuilder private func shelfButton(_ hit: VersionedSkillSearchHit, revision: UUID) -> some View {
+        let hidden = browser.draft.shelfVisibility == .visible
+        let button = Button(hidden ? shelfLabels.hide : shelfLabels.restore) {
+            browser.setShelfHidden(hidden, editionID: hit.editionID, presented: revision)
+        }
+        .disabled(browser.shelfUpdating)
+        if let capture = fixture?.shelfControl {
+            button.buttonStyle(IndexedSkillPreviewCaptureStyle(edition: hit.editionID, revision: revision,
+                history: hidden, capture: capture))
+        } else {
+            button
+        }
     }
 
     /// - Input: one actual preview control and its rendered list revision.

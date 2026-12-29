@@ -7,7 +7,10 @@ package struct VersionedSkillSearchQuery: Equatable, Sendable {
         case any, passed, failed, inconclusive, missing
     }
 
+    package enum ShelfVisibility: Hashable, Sendable { case all, visible, hidden }
+
     package let evidence: Evidence
+    package let shelfVisibility: ShelfVisibility
     package let matchLastPrefix: Bool
     package let terms: [String]
     package let category: String?
@@ -23,12 +26,13 @@ package struct VersionedSkillSearchQuery: Equatable, Sendable {
     /// - Dependencies: bounded Unicode tokenization and exact filter labels.
     package init?(text: String, category: String? = nil, tag: String? = nil, stack: String? = nil,
                   versionLabel: String? = nil, evidence: Evidence = .any, matchLastPrefix: Bool = false,
-                  includeReferenceOnly: Bool = false, limit: Int = 8) {
+                  includeReferenceOnly: Bool = false, shelfVisibility: ShelfVisibility = .all, limit: Int = 8) {
         guard let terms = Self.literalTerms(text),
               Self.validFilter(category, maxBytes: VersionedSkillCatalogLimits.identityBytes),
               Self.validFilter(tag, maxBytes: 256), Self.validFilter(stack, maxBytes: 256),
               Self.validFilter(versionLabel, maxBytes: VersionedSkillCatalogLimits.identityBytes) else { return nil }
         self.evidence = evidence
+        self.shelfVisibility = shelfVisibility
         self.matchLastPrefix = matchLastPrefix && (terms.last?.count ?? 0) >= 3
         self.terms = terms
         self.category = category
@@ -106,6 +110,7 @@ package struct VersionedSkillSearchQuery: Equatable, Sendable {
             && lhs.terms == rhs.terms && same(lhs.category, rhs.category) && same(lhs.tag, rhs.tag)
             && same(lhs.stack, rhs.stack) && same(lhs.versionLabel, rhs.versionLabel)
             && lhs.includeReferenceOnly == rhs.includeReferenceOnly && lhs.limit == rhs.limit
+            && lhs.shelfVisibility == rhs.shelfVisibility
     }
 
     /// - Input: two optional declared filter labels.
@@ -152,6 +157,7 @@ package struct VersionedSkillSearchCursor: Equatable, Sendable {
     let revision: Int64
     let beforeEditionID: Int64?
     let rankedOffset: Int64
+    let shelfSnapshot: VersionedSkillShelfSnapshot?
 }
 
 package struct VersionedSkillSearchPage: Equatable, Sendable {
@@ -161,6 +167,15 @@ package struct VersionedSkillSearchPage: Equatable, Sendable {
     package let hits: [VersionedSkillSearchHit]
     package let hasMore: Bool
     package let nextCursor: VersionedSkillSearchCursor?
+    let shelfSnapshot: VersionedSkillShelfSnapshot?
+
+    /// - Input: an earlier page from a user-requested browse visit.
+    /// - Output: true only when both belong to the same shelf snapshot.
+    /// - What: prevents jumping to a new first page through a stale previous control.
+    /// - Dependencies: immutable preference epoch and revision.
+    package func hasMatchingShelfSnapshot(_ previous: Self?) -> Bool {
+        previous.map { $0.shelfSnapshot == shelfSnapshot } ?? false
+    }
 }
 
 /// Exact guide history cursor, not a mutable name or category query.
