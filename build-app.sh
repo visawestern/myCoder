@@ -116,7 +116,16 @@ fi
 # The linter is a Swift executable in this package (myCoder/Lint), so the
 # standards live in the same language and test suite as the app itself.
 # See docs/CODING_STANDARDS.md for the rules and the ratchet policy.
-if ! swift run --disable-sandbox mycoder-lint; then
+run_release_lint() {
+    # An explicit build budget also caps a cold SwiftPM linter compilation.
+    # Keep the historical default when the caller did not specify a budget.
+    if [ -n "${MYCODER_BUILD_JOBS:-}" ]; then
+        swift run --jobs "$MYCODER_BUILD_JOBS" --disable-sandbox mycoder-lint
+    else
+        swift run --disable-sandbox mycoder-lint
+    fi
+}
+if ! run_release_lint; then
     echo "━━━ ❌ Coding-standards lint failed — fix the violations above first."
     exit 1
 fi

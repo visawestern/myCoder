@@ -5,6 +5,7 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -63,8 +64,9 @@ esac
 MOCK_CODESIGN = """#!/bin/bash
 printf '%s\\t' "$@" >> "$SIGN_TRACE"
 printf '\\n' >> "$SIGN_TRACE"
+for bundle do :; done
 case "$1" in
-    --force|--verify) test -x "myCoder.app/Contents/MacOS/myCoder" ;;
+    --force|--verify) test -x "$bundle/Contents/MacOS/myCoder" ;;
     *) exit 99 ;;
 esac
 """
@@ -96,6 +98,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 "lipo": MOCK_LIPO,
                 "stat": "#!/bin/bash\nwc -c < \"$3\"\n",
                 "codesign": MOCK_CODESIGN,
+                "python3": '#!/bin/bash\nexec "$PYTHON" -I -S "$@"\n',
                 "open": '#!/bin/bash\n: > "$OPEN_TRIPWIRE"\nexit 94\n',
                 "security": '#!/bin/bash\n: > "$CREDENTIAL_TRIPWIRE"\nexit 95\n',
             }
@@ -115,7 +118,8 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
             # Use the production digest instead of stubbing away cache decisions.
             scripts = root / "scripts"
             scripts.mkdir()
-            shutil.copy2(DRIVER.parent / "scripts" / "bundle_digest.py", scripts)
+            for helper in ("bundle_digest.py", "publish_app_bundle.py"):
+                shutil.copy2(DRIVER.parent / "scripts" / helper, scripts)
             trace = root / "swift-trace"
             sign_trace = root / "sign-trace"
             plist_set_trace = root / "plist-set-trace"
@@ -135,8 +139,10 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 previous.mkdir(parents=True)
                 (previous / "keep.txt").write_text("previous build")
             env = {
-                **os.environ,
-                "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
+                # Do not inherit BASH_ENV, Python/user settings, credentials,
+                # application flags or tool wrappers from the real caller.
+                "PATH": str(bin_dir) + os.pathsep + "/usr/bin:/bin",
+                "HOME": str(root), "TMPDIR": str(root), "PYTHON": sys.executable,
                 "SWIFT_TRACE": str(trace), "MOCK_PLATFORM": platform,
                 "MOCK_LINT_STATUS": str(lint_status), "MYCODER_BUILD_JOBS": build_jobs,
                 "MOCK_BUILD_STATUS": str(build_status), "SIGN_TRACE": str(sign_trace),
@@ -149,8 +155,10 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 "PLIST_SET_TRACE": str(plist_set_trace),
             }
             result = subprocess.run(
-                ["bash", str(script), *arguments], env=env, cwd=root,
-                capture_output=True, text=True, timeout=10,
+                ["/bin/bash", str(script), *arguments], env=env, cwd=root,
+                # Keep the offline subprocess bounded but tolerate concurrent
+                # compiler load during an otherwise successful staged fixture.
+                capture_output=True, text=True, timeout=60,
             )
             calls = [line.rstrip("\t").split("\t") for line in trace.read_text().splitlines()] if trace.exists() else []
             bundle = root / "myCoder.app" / "Contents"
@@ -189,6 +197,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 result, calls = self.run_script(build_jobs=build_jobs)
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertEqual(len(calls), 2)
+                self.assertEqual(calls[0], self.expected_lint(build_jobs))
                 build = calls[1]
                 self.assertEqual(build[build.index("--jobs") + 1], expected)
                 self.assertIn("-Onone", build)
@@ -199,6 +208,12 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 result, calls = self.run_script("--no-bump", **options)
                 self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
                 self.assertFalse(calls)
+
+    def expected_lint(self, build_jobs="7"):
+        command = ["run"]
+        if build_jobs:
+            command.extend(["--jobs", build_jobs])
+        return command + ["--disable-sandbox", "mycoder-lint"]
 
     def expected_build(self, triple="x86_64-apple-macosx", opt="-Onone", scratch=None):
         command = [
@@ -218,9 +233,19 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 self.assertIn("No version bump", result.stdout)
                 self.assertIn("BUILD FAILED for x86_64-apple-macosx", result.stdout)
                 self.assertEqual(calls, [
-                    ["run", "--disable-sandbox", "mycoder-lint"],
+                    self.expected_lint(),
                     self.expected_build(opt=opt),
                 ])
+
+    def test_explicit_eight_caps_lint_and_release(self):
+        result, calls = self.run_script("--no-bump", "--parallel", build_jobs="8")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0], self.expected_lint("8"))
+        self.assertEqual(calls[1][calls[1].index("--jobs") + 1], "8")
+        self.assertIn("-O", calls[1])
+        self.assertFalse(result.opened)
+        self.assertFalse(result.read_credentials)
 
     def test_incremental_rejects_other_release_profiles_before_lint(self):
         for args in (("--incremental", "--parallel"), ("--universal", "--incremental")):
@@ -235,7 +260,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         scratch = result.fixture_root / ".build" / "incremental-release-x86_64"
         self.assertEqual(calls, [
-            ["run", "--disable-sandbox", "mycoder-lint"],
+            self.expected_lint(),
             self.expected_build(scratch=scratch),
         ])
         self.assertEqual(result.bundle, {
@@ -254,7 +279,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         self.assertIn("BUILD FAILED for x86_64-apple-macosx", result.stdout)
         scratch = result.fixture_root / ".build" / "incremental-release-x86_64"
         self.assertEqual(calls, [
-            ["run", "--disable-sandbox", "mycoder-lint"],
+            self.expected_lint(),
             self.expected_build(scratch=scratch),
         ])
         self.assertFalse(result.bundle)
@@ -262,10 +287,14 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         self.assertFalse(result.opened)
 
     def assert_packaged_without_launching(self, result):
-        self.assertEqual(result.sign_calls, [
-            ["--force", "--deep", "--sign", "Fixture identity", "myCoder.app"],
-            ["--verify", "--deep", "--strict", "myCoder.app"],
-        ])
+        self.assertEqual(len(result.sign_calls), 2)
+        sign, verify = result.sign_calls
+        self.assertEqual(sign[:-1], ["--force", "--deep", "--sign", "Fixture identity"])
+        self.assertEqual(verify[:-1], ["--verify", "--deep", "--strict"])
+        self.assertEqual(sign[-1], verify[-1])
+        staged = Path(sign[-1])
+        self.assertEqual(staged.name, "myCoder.app")
+        self.assertTrue(staged.parent.name.startswith(".mycoder-package."))
         self.assertFalse(result.opened)
         self.assertFalse(result.read_credentials)
 
@@ -283,7 +312,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
                 if flags:
                     triples.append("arm64-apple-macosx")
                 self.assertEqual(calls, [
-                    ["run", "--disable-sandbox", "mycoder-lint"],
+                    self.expected_lint(),
                     *(self.expected_build(triple) for triple in triples),
                 ])
                 self.assert_packaged_without_launching(result)
@@ -318,7 +347,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         result, calls = self.run_script("--no-bump", lint_status=77)
         self.assertEqual(result.returncode, 1)
         self.assertIn("Coding-standards lint failed", result.stdout)
-        self.assertEqual(calls, [["run", "--disable-sandbox", "mycoder-lint"]])
+        self.assertEqual(calls, [self.expected_lint()])
 
 
 if __name__ == "__main__":

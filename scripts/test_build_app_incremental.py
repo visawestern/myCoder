@@ -62,7 +62,8 @@ class ReleaseBuildTests(unittest.TestCase):
         (self.root / "build-app.sh").write_text(
             driver.replace("/usr/libexec/PlistBuddy", shlex.quote(str(plist_buddy)))
         )
-        shutil.copy2(source / "bundle_digest.py", scripts)
+        for helper in ("bundle_digest.py", "publish_app_bundle.py"):
+            shutil.copy2(source / helper, scripts)
         resources = self.root / "myCoder/Resources"
         resources.mkdir(parents=True)
         self.info = resources / "Info.plist"
@@ -81,13 +82,17 @@ class ReleaseBuildTests(unittest.TestCase):
         self.asset.parent.mkdir(parents=True)
         self.asset.write_text("text")
 
+        self.open_tripwire = self.root / "open-tripwire"
+        self.credential_tripwire = self.root / "credential-tripwire"
         self.env = dict(PATH=f"{tools}:/usr/bin:/bin", CODESIGN_IDENTITY="Test identity",
+                        HOME=str(self.root), TMPDIR=str(self.root),
                         MYCODER_BUILD_JOBS="3", MYCODER_SCOPED_TEST_TARGET="MyCoderCoreTests",
-                        PYTHON=sys.executable)
+                        PYTHON=sys.executable, OPEN_TRIPWIRE=str(self.open_tripwire),
+                        CREDENTIAL_TRIPWIRE=str(self.credential_tripwire))
         self.stub(tools / "uname", 'test "$1" = -s && echo Darwin')
         self.stub(tools / "stat", 'test "$1" = -f && wc -c < "$3"')
         self.stub(plist_buddy, """
-            exec "$PYTHON" -c '
+            exec "$PYTHON" -I -S -c '
 import plistlib
 from pathlib import Path
 import sys
@@ -136,11 +141,16 @@ else:
             esac
         """)
         self.stub(tools / "python3", """
-            if [ "${FAIL_OUTPUT_HASH:-0}" = 1 ] && [ "$3" = myCoder.app ]; then exit 42; fi
-            exec "$PYTHON" "$@"
+            if [ "${FAIL_OUTPUT_HASH:-0}" = 1 ] && [ "${1##*/}" = bundle_digest.py ]; then
+                case "${3:-}" in
+                    */.mycoder-package.*/myCoder.app|.mycoder-package.*/myCoder.app|myCoder.app) exit 42 ;;
+                esac
+            fi
+            exec "$PYTHON" -I -S "$@"
         """)
         self.stub(tools / "xcodebuild", "exit 77")
-        self.stub(tools / "security", "exit 77")
+        self.stub(tools / "security", ': > "$CREDENTIAL_TRIPWIRE"; exit 77')
+        self.stub(tools / "open", ': > "$OPEN_TRIPWIRE"; exit 94')
         self.stub(scripts / "run-tests-only.sh", 'echo "record test $*"')
 
     @staticmethod
@@ -151,8 +161,12 @@ else:
     def build(self, *args, failed=False, **env):
         result = subprocess.run(
             ["/bin/bash", str(self.root / "build-app.sh"), *args], cwd="/",
-            env=dict(self.env, **env), capture_output=True, text=True, check=False,
+            # Keep a finite bound but allow slow synthetic packaging on a
+            # busy compiler host; this does not delay a completed subprocess.
+            env=dict(self.env, **env), capture_output=True, text=True, check=False, timeout=120,
         )
+        self.assertFalse(self.open_tripwire.exists(), "Offline packaging must never launch an app")
+        self.assertFalse(self.credential_tripwire.exists(), "Explicit synthetic identity must not discover credentials")
         self.assertEqual(result.returncode != 0, failed, result.stdout + result.stderr)
         return result.stdout
 
@@ -221,13 +235,17 @@ else:
         self.assertNotIn("record codesign --force", self.build())
 
     def test_signing_failures_are_retried(self):
-        self.build(SIGN_RESULT="1")
-        self.assertIn("record codesign --force", self.build(VERIFY_RESULT="1"))
+        self.build(failed=True, SIGN_RESULT="1")
+        self.assertFalse(self.app.exists())
+        self.assertIn("record codesign --force", self.build(failed=True, VERIFY_RESULT="1"))
+        self.assertFalse(self.app.exists())
         self.assertIn("record codesign --force", self.build())
 
     def test_failed_output_digest_cannot_publish_a_cache_hit(self):
-        self.build(failed=True, FAIL_OUTPUT_HASH="1")
-        self.build(failed=True, FAIL_OUTPUT_HASH="1")
+        for _ in range(2):
+            self.build(failed=True, FAIL_OUTPUT_HASH="1")
+            self.assertFalse(self.app.exists())
+            self.assertFalse((self.intel.parent / "myCoder.app.sha256").exists())
         self.assertIn("record codesign --force", self.build())
 
 
