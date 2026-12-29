@@ -32,14 +32,18 @@ package struct ComposerTurnHandoff: Sendable {
     package let images: [ClipboardImage]
     package let sessionID: String?
     package let includeGuide: Bool?
+    package let taskGuidance: ComposerTaskGuidanceCapture?
 
     package init(text: String, files: [FileInfo], images: [ClipboardImage],
-                 sessionID: String?, includeGuide: Bool?) {
+                 sessionID: String?, includeGuide: Bool?,
+                 taskGuidance: ComposerTaskGuidanceCapture? = nil) {
         self.text = text
         self.files = files
         self.images = images
         self.sessionID = sessionID
         self.includeGuide = includeGuide
+        self.taskGuidance = taskGuidance?.matchesPayload(text: text, sessionID: sessionID,
+            hasAttachments: !files.isEmpty || !images.isEmpty) == true ? taskGuidance : nil
     }
 
     /// - Input: the captured composer payload and the caller's existing turn delivery.

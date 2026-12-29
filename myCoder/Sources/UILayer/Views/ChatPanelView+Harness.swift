@@ -56,6 +56,34 @@ extension ChatPanelView {
         )
     }
 
+    /// - Input: retained send preparation, original text, planning and actual MCP discovery.
+    /// - Output: existing legacy system instruction and unchanged selected contract.
+    /// - What: compose once at the same send boundary; the provisional task-guidance
+    ///   receipt is not consumed yet. Preserve the one-shot full-tool flag and host rules.
+    /// - Dependencies: turnInstruction, existing captured preparation and AppState.
+    @MainActor func directSendInstruction(prepared: DirectSendPreparationResult, message: String,
+                                           localPlan: LocalQueryPlanResult?, fullWindowTokens: Int,
+                                           mcpTools: [MCPToolDescriptor], mcpUnavailable: [String]) -> TurnDelivery.Instruction {
+        ChatPanelView.turnInstruction(
+            route: prepared.capturedRoute.route,
+            userRules: prepared.capturedParameters.systemPrompt ?? "",
+            toolRoot: prepared.capturedToolRoot,
+            isProject: !prepared.capturedProjectRoot.isEmpty,
+            agentMode: prepared.agentMode,
+            message: message,
+            localPlan: localPlan,
+            priorTurns: prepared.priorTurnsForContext,
+            archive: appState.environment.promptArchive,
+            isGoalTurn: appState.sessionGoal(forSession: prepared.sendSessionID) != nil,
+            contextLimitTokens: fullWindowTokens,
+            forceAllTools: takeAllToolsRequest(),
+            interactionMode: appState.settings.interactionMode,
+            mcpTools: mcpTools,
+            mcpUnavailable: mcpUnavailable,
+            contextMode: prepared.collectionMode
+        )
+    }
+
     /// - Input: нет.
     /// - Output: запрос полного набора для одного хода.
     /// - What: сбрасывает флаг до следующей отправки.

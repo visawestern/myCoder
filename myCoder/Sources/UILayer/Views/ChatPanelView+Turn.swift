@@ -26,7 +26,8 @@ extension ChatPanelView {
         retryTimeline: TurnTimeline? = nil,
         includeGuide: Bool? = nil,
         queuedAdmission: QueuedDirectUserAdmission? = nil,
-        capturedPredecessor: OrdinaryStoredHistoryScope? = nil, predecessorWasCaptured: Bool = false
+        capturedPredecessor: OrdinaryStoredHistoryScope? = nil, predecessorWasCaptured: Bool = false,
+        composerGuidance: ComposerTaskGuidanceCapture? = nil
     ) async {
         guard !Task.isCancelled else { return }
         let gateSessionID = predecessorWasCaptured ? explicitSessionID
@@ -66,6 +67,10 @@ extension ChatPanelView {
                 return true
             }
         } else { markQueuedAdmission = nil }
+        let initialComposerGuidance = retryPlan == nil && retryTurn == nil && retryCount == 0
+            && existingUserMessageID == nil && queuedAdmission == nil && queuedSince == nil
+            && retryTimeline == nil && agentModeOverride == nil && qualityGateDepth == 0 && goalVerifyDepth == 0
+            ? composerGuidance : nil
         let candidate = ChatCompletionCandidate()
         await ChatCompletionCandidate.$current.withValue(candidate) {
             await performDirectSend(
@@ -78,7 +83,8 @@ extension ChatPanelView {
                 sessionID: gateSessionID,
                 queuedSince: queuedSince,
                 retryTimeline: retryTimeline,
-                includeGuide: includeGuide, capturedPredecessor: predecessor, queuedAdmission: markQueuedAdmission
+                includeGuide: includeGuide, capturedPredecessor: predecessor, queuedAdmission: markQueuedAdmission,
+                composerGuidance: initialComposerGuidance
             )
         }
         // Цель в оркестраторе создаётся только по явному запросу в задаче

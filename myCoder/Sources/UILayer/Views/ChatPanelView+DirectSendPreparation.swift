@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import MyCoderStorage
+import MyCoderServices
 
 /// Everything the send coordinator needs after validation, session selection
 /// and the optimistic user bubble. A nil result means the send was rejected
@@ -30,6 +31,8 @@ package struct DirectSendPreparationResult {
     package var ordinaryHistoryDirectory: String?
     package var ordinaryPredecessorScope: OrdinaryStoredHistoryScope?
     package var collectionRecordingOwner: ContextCollectionRecordingOwner? = nil
+    /// Provisional saved composer proof. Not an active prompt/route/phase grant.
+    package var composerGuidance: ComposerTaskGuidanceCapture.Prepared? = nil
     /// Файлы, приложенные в прошлых сообщениях чата: перечитываются с диска
     /// каждый ход (модель видит текущую версию, а не снимок в истории).
     package var priorAttachedFiles: [FileInfo] = []
@@ -74,7 +77,8 @@ extension ChatPanelView {
         retryPlan: SessionBusyRetryLogic.RetryPlan?,
         existingUserMessageID: String?,
         explicitSessionID: String?, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
-        queuedAdmission: QueuedDirectUserAdmission? = nil
+        queuedAdmission: QueuedDirectUserAdmission? = nil,
+        composerGuidance: ComposerTaskGuidanceCapture? = nil
     ) async -> DirectSendPreparationResult? {
         let collectionMode = appState.effectiveContextMode
         let capturedRoutingMode = appState.modelRoutingConfiguration.mode
@@ -181,7 +185,7 @@ extension ChatPanelView {
         )
         // C2: папка инструментов — чата хода, не видимого чата.
         let capturedToolRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: turnSessionID) }
-        let capturedParameters = ModelParameterResolver.parameters(for: capturedModelID)
+        let capturedParameters = ModelParameterResolver.parameters(for: capturedModelID, defaults: appState.defaults)
         // The context-assembly log opens with the user's own request; every
         // later action is recorded against it (user directive 2026-11-07).
         // It belongs to the chat that started the turn (C1), so it opens only
@@ -284,22 +288,19 @@ extension ChatPanelView {
         }
         let earlySendModelID = sendOptions.modelID ?? capturedModelID
         let earlySendInfo = MessageSendInfo(
-            parameters: ModelParameterResolver.parameters(for: earlySendModelID),
+            parameters: ModelParameterResolver.parameters(for: earlySendModelID, defaults: appState.defaults),
             modelID: earlySendModelID,
             providerID: sendOptions.providerID,
             variant: sendOptions.variant,
             tools: [],
             sentAt: Date()
         )
-        let earlyUserMessage = Message(
-            role: .user,
-            content: text,
-            files: files.isEmpty ? nil : files,
-            parts: MessagePartsBuilder.displayParts(text: text, images: images),
-            sendInfo: earlySendInfo
-        )
+        let earlyUserID = UUID().uuidString
+        let earlyUserTimestamp = Date()
+        let earlyUserParts = MessagePartsBuilder.displayParts(text: text, images: images)
         var appendedUserMessageID: String?
         var collectionRecordingOwner: ContextCollectionRecordingOwner?
+        var observedComposerGuidance: ComposerTaskGuidanceCapture.Prepared?
         var queueAdmissionRejected = false
         let appended = await MainActor.run { () -> Bool in
             guard !Task.isCancelled,
@@ -309,6 +310,15 @@ extension ChatPanelView {
             // same admission path earlier; never append it again.
             let appendAction = SendUserMessageAppendLogic.action(
                 hasRetryPlan: retryPlan != nil, existingUserMessageID: existingUserMessageID)
+            let admittedGuidance = queuedAdmission == nil && appendAction == .appendNew
+                && agentModeOverride == nil && files.isEmpty && images.isEmpty && capturedRoutingMode == .single
+                ? admitComposerTaskGuidance(composerGuidance, predecessor: predecessorScope,
+                    sessionID: sendSessionID, prompt: text, route: capturedRoute, modelID: capturedModelID,
+                    contextMode: collectionMode, agentMode: agentMode, projectRoot: capturedProjectRoot)
+                : nil
+            let earlyUserMessage = Message(id: admittedGuidance?.userID ?? earlyUserID,
+                role: .user, content: text, files: files.isEmpty ? nil : files,
+                parts: earlyUserParts, sendInfo: earlySendInfo, timestamp: earlyUserTimestamp)
             if let queuedAdmission {
                 guard appendAction == .appendNew, let predecessorScope,
                       queuedAdmission(earlyUserMessage, predecessorScope) else {
@@ -349,6 +359,8 @@ extension ChatPanelView {
             }
             collectionRecordingOwner = contextCollectionRecordingOwner(messageID: appendedUserMessageID ?? originalID,
                 sessionID: sendSessionID, projectRoot: capturedProjectRoot)
+            observedComposerGuidance = observeComposerTaskGuidance(admittedGuidance,
+                predecessor: predecessorScope, appendedID: appendedUserMessageID, prompt: text)
             return true
         }
         guard appended else {
@@ -393,6 +405,7 @@ extension ChatPanelView {
         result.ordinaryPredecessorScope = predecessorScope
         result.capturedRoutingMode = capturedRoutingMode
         result.collectionRecordingOwner = collectionRecordingOwner
+        result.composerGuidance = observedComposerGuidance
         result.priorAttachedFiles = priorWork.attached
         result.focusFiles = priorWork.focus
         if ordinaryDirect, let sendSessionID {

@@ -130,6 +130,7 @@ extension ChatPanelView {
             files: attachmentStore.attachedFiles
         ) else { return }
 
+        let isPlainComposerRequest = !messageText.hasPrefix("/")
         // Slash command interception (plan Раздел 5 Блок 3 п.30). Commands that
         // don't map to plain text are handled locally and short-circuit the send;
         // instruction-injecting commands rewrite the outgoing text.
@@ -270,6 +271,11 @@ extension ChatPanelView {
         pointGuideExclusion = nil
         let files = attachmentStore.attachedFiles
         let images = attachmentStore.attachedImages
+        // Capture advisory task identity before any draft clear or detached
+        // work. Queued, slash-generated, unsaved and attachment paths are excluded.
+        let taskGuidance = !wasLoading && isPlainComposerRequest
+            ? captureComposerTaskGuidance(predecessor: predecessor, prompt: text, files: files, images: images)
+            : nil
         messageText = ""
         clearDraft()
         attachmentStore.clear()
@@ -310,12 +316,14 @@ extension ChatPanelView {
         // блокируется при отправке). UI updates inside hop back to main via
         // `MainActor.run`/`messageStore`.
         let handoff = ComposerTurnHandoff(text: text, files: files, images: images,
-                                          sessionID: targetSessionID, includeGuide: includeGuide)
+                                          sessionID: targetSessionID, includeGuide: includeGuide,
+                                          taskGuidance: taskGuidance)
         currentTask = Task.detached(priority: .userInitiated) {
             await handoff.deliver { captured in
                 await sendDirectly(text: captured.text, files: captured.files, images: captured.images,
                                    sessionID: captured.sessionID, includeGuide: captured.includeGuide,
-                                   capturedPredecessor: predecessor, predecessorWasCaptured: true)
+                                   capturedPredecessor: predecessor, predecessorWasCaptured: true,
+                                   composerGuidance: captured.taskGuidance)
             }
             await environment.workspaceActivity.release(targetSessionID, token: reservation)
             await MainActor.run {

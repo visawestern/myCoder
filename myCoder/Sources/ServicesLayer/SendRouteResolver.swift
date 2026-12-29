@@ -19,7 +19,9 @@ package enum SendRoute: Equatable, Sendable {
 
 package enum SendRouteResolver {
     /// Determine the route for the selected provider id.
-    /// - Input: `selectedProviderID` — String, `selectedModel` — String, `serverConnected` — Bool, `isACP` — Bool, `customProviders` — [CustomProvider], `localProviders` — [LocalProviderConfig], `serverProviderIDs` — [String]
+    /// - Input: selected provider/model, live server state, provider catalogs and
+    ///   credential lookup (default secure transport accessor; nil only for identity projection).
+    ///   Existing transport callers retain the same credential behavior.
     /// - Output: SendRoute
     /// - What: Determine the route for the selected provider id.
     /// - Dependencies: `CustomProvider`, `LocalProviderConfig`, `SendRoute`, `RetiredProviderSelection.matches`
@@ -31,7 +33,8 @@ package enum SendRouteResolver {
         customProviders: [CustomProvider],
         localProviders: [LocalProviderConfig],
         webProviderIDs _: [String] = [],
-        serverProviderIDs: [String] = []
+        serverProviderIDs: [String] = [],
+        credentialLookup: ((CustomProvider) -> String?)? = { $0.getSecureAPIKey() }
     ) -> SendRoute {
         // Historical selections are tombstones, never aliases for another transport.
         guard !RetiredProviderSelection.matches(selectedProviderID, custom: customProviders, local: localProviders)
@@ -49,7 +52,7 @@ package enum SendRouteResolver {
         //    accessor so a freshly saved key routes correctly without a restart
         //    (audit ARCH-04).
         if let custom = customProviders.first(where: { $0.id == selectedProviderID && $0.isEnabled }) {
-            let normalizedKey = (custom.getSecureAPIKey() ?? "")
+            let normalizedKey = (credentialLookup?(custom) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             return .openAICompatible(baseURL: custom.baseURL,
                                      apiKey: normalizedKey.isEmpty ? nil : normalizedKey,

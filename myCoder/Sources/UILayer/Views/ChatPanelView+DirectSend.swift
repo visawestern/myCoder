@@ -18,7 +18,8 @@ extension ChatPanelView {
         queuedSince: TurnTimeline.QueueStart? = nil,
         retryTimeline: TurnTimeline? = nil,
         includeGuide: Bool? = nil, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
-        queuedAdmission: QueuedDirectUserAdmission? = nil
+        queuedAdmission: QueuedDirectUserAdmission? = nil,
+        composerGuidance: ComposerTaskGuidanceCapture? = nil
     ) async {
         let promptLanguage = appState.appLanguage
         let directTimeline = retryTimeline ?? TurnTimeline(queuedSince: queuedSince)
@@ -31,7 +32,7 @@ extension ChatPanelView {
             retryPlan: retryPlan,
             existingUserMessageID: existingUserMessageID,
             explicitSessionID: explicitSessionID, capturedPredecessor: capturedPredecessor,
-            queuedAdmission: queuedAdmission
+            queuedAdmission: queuedAdmission, composerGuidance: composerGuidance
         ) else {
             if Task.isCancelled {
                 await recordDirectTiming(directTimeline, sessionID: explicitSessionID ?? retryPlan?.sessionID, completed: false)
@@ -49,7 +50,6 @@ extension ChatPanelView {
         let capturedProjectRoot = prepared.capturedProjectRoot
         let capturedToolRoot = prepared.capturedToolRoot
         let capturedModelID = prepared.capturedModelID
-        let capturedParameters = prepared.capturedParameters
         let priorTurnsForContext = prepared.priorTurnsForContext
         let sendSessionID = prepared.sendSessionID
         let appendedUserMessageID = prepared.appendedUserMessageID
@@ -95,8 +95,6 @@ extension ChatPanelView {
         // (system + point context + request) instead of only the evidence half.
         // It is still sent as its own system message, never inside the user
         // text, so nothing is duplicated on the wire.
-        let turnProjectRoot = capturedToolRoot
-        let turnParams = capturedParameters
         await MainActor.run {
             appState.startContextAction(
                 key: ContextAssemblyLogLogic.systemKey,
@@ -108,7 +106,6 @@ extension ChatPanelView {
             )
         }
         let mcpDiscovery = await discoverMCPForRoute(route, sessionID: sendSessionID)
-        let mcpUnavailable = mcpDiscovery.unavailable
         // Plan item 9: the point-context budget uses the model's FULL context
         // window (effective limit from the catalog/overrides). The compiler
         // then fits system+evidence+request inside it.
@@ -117,24 +114,8 @@ extension ChatPanelView {
             providerID: prepared.capturedRoute.providerID.isEmpty ? nil : prepared.capturedRoute.providerID,
             serverProviders: appState.serverProviders
         )
-        let instruction = ChatPanelView.turnInstruction(
-            route: route,
-            userRules: turnParams.systemPrompt ?? "",
-            toolRoot: turnProjectRoot,
-            isProject: !capturedProjectRoot.isEmpty,
-            agentMode: agentMode,
-            message: text,
-            localPlan: localPlan,
-            priorTurns: priorTurnsForContext,
-            archive: appState.environment.promptArchive,
-            isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil,
-            contextLimitTokens: fullWindowTokens,
-            forceAllTools: takeAllToolsRequest(),
-            interactionMode: appState.settings.interactionMode,
-            mcpTools: mcpDiscovery.tools,
-            mcpUnavailable: mcpUnavailable,
-            contextMode: prepared.collectionMode
-        )
+        let instruction = directSendInstruction(prepared: prepared, message: text, localPlan: localPlan,
+            fullWindowTokens: fullWindowTokens, mcpTools: mcpDiscovery.tools, mcpUnavailable: mcpDiscovery.unavailable)
         let sysPrompt = instruction.text
         await announceContract(instruction.contract, sessionID: sendSessionID ?? turnSessionID)
         await MainActor.run {
