@@ -74,6 +74,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     package var accessDecision: ((WebToolCall, AccessLevel, String) -> Bool)? = nil
     /// Optional per-call host receipt only from a typed local quote-shaped listing failure.
     var repeatReadEvidence: (@Sendable (ToolCallRepeatCache.ReadEvidence) -> Void)? = nil
+    /// Per-dispatch receipt emitted only by successful physical text/list I/O.
+    var physicalLocalReadObservation: (@Sendable (OrdinaryPhysicalLocalReadObservation) -> Void)? = nil
     /// MCP-рантайм для квалифицированных вызовов `mcp__<server>__<tool>`:
     /// по умолчанию живой рантайм из `services`, в тестах подставляется фейк.
     package var mcpRuntime: (any MCPToolCalling)?
@@ -193,10 +195,11 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     enum AutomaticExecution {
         case result(String)
         case admissionRefused(String)
+        case cancelled(String)
 
         var text: String {
             switch self {
-            case .result(let text), .admissionRefused(let text): return text
+            case .result(let text), .admissionRefused(let text), .cancelled(let text): return text
             }
         }
     }
@@ -213,22 +216,22 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
         // Keep the original ordering of the host git, project rules,
         // projectless prompt and captured access gates.
         if let refusal = GitToolPolicy.refusal(call: call, hasDirectUserApproval: false) {
-            return .result(refusal)
+            return .admissionRefused(refusal)
         }
         if let refusal = ProjectToolRuleGate.refusal(call: call, projectRoot: projectRoot) {
-            return .result(refusal)
+            return .admissionRefused(refusal)
         }
         if let refusal = await projectlessWriteRefusal(for: call) {
-            return .result(refusal)
+            return .admissionRefused(refusal)
         }
         if needsApproval(for: call) {
-            return .result(approvalMessage(for: call))
+            return .admissionRefused(approvalMessage(for: call))
         }
         if let liveAccessLevel {
             // Check after asynchronous preflight, at the actual automatic
             // dispatch boundary. A later grant cannot relax the snapshot above.
             guard let current = await liveAccessLevel(), !Task.isCancelled else {
-                return .admissionRefused(ToolCallSkipReason.cancelled.text)
+                return .cancelled(ToolCallSkipReason.cancelled.text)
             }
             // The selected directory can become stale while awaiting the live gate.
             // Revalidate any captured search scope even when the access level is unchanged.

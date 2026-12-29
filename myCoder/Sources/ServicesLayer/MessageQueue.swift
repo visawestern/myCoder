@@ -54,6 +54,15 @@ package class MessageQueue: ObservableObject {
     @Published package private(set) var isPaused = false
 
     private var onProcess: ((QueuedMessage) -> Void)?
+    private var mayProcess: ((QueuedMessage) -> Bool)?
+    private var waitsForAdmission = false
+    package struct ProcessingClaim: Equatable {
+        package let itemID: UUID
+        let nonce = UUID()
+    }
+    private var activeProcessingClaim: ProcessingClaim?
+    private var processingAcknowledged = false
+    private var forcedProcessingClaim: ProcessingClaim?
     /// P1 (ревью 2026-12-13): сообщение ушло из очереди БЕЗ отправки
     /// (крестик на карточке, Stop). Владелец закрывает по нему ожидаемую
     /// задачу директивы, иначе она остаётся `queuedInline` и при следующей
@@ -66,12 +75,52 @@ package class MessageQueue: ObservableObject {
         pendingMessages.isEmpty
     }
     
-    /// - Input: обработчик.
-    /// - Output: нет.
-    /// - What: сохраняет колбэк обработки очереди.
+    /// - Input: Optional dequeue admission and the processing callback.
+    /// - Output: No result.
+    /// - What: Keep held queue items intact until the exact target may start.
     /// - Dependencies: `onProcess`.
-    package func setOnProcess(_ handler: @escaping (QueuedMessage) -> Void) {
+    package func setOnProcess(mayProcess: ((QueuedMessage) -> Bool)? = nil, waitsForAdmission: Bool = false,
+                              _ handler: @escaping (QueuedMessage) -> Void) {
+        self.mayProcess = mayProcess
+        self.waitsForAdmission = waitsForAdmission
         onProcess = handler
+    }
+
+    /// - Input: Item ID synchronously handed to the claimed handler.
+    /// - Output: Fresh identity for this particular processing attempt.
+    /// - What: An older callback cannot borrow a later claim of the same queue item.
+    /// - Dependencies: activeProcessingClaim.
+    package func processingClaim(for id: UUID) -> ProcessingClaim? {
+        guard activeProcessingClaim?.itemID == id else { return nil }
+        return activeProcessingClaim
+    }
+
+    /// - Input: Identity of the exact reserved queue item after send admission.
+    /// - Output: True once, only while that item still exists and owns the processing claim.
+    /// - What: Remove neither draft nor expected-task intake before actual admission.
+    /// - Dependencies: pendingMessages, processingID.
+    package func acknowledgeProcessing(_ claim: ProcessingClaim) -> Bool {
+        guard activeProcessingClaim == claim, !processingAcknowledged,
+              let index = pendingMessages.firstIndex(where: { $0.id == claim.itemID }) else { return false }
+        processingAcknowledged = true
+        pendingMessages.remove(at: index)
+        return true
+    }
+
+    /// - Input: The original asynchronous handler's reserved item ID.
+    /// - Output: True if admitted or explicitly withdrawn; false when still retained.
+    /// - What: Release only its processing claim; a failed admission retains the exact pending item.
+    /// - Dependencies: activeProcessingClaim, processingAcknowledged.
+    @discardableResult package func finishProcessing(_ claim: ProcessingClaim) -> Bool {
+        guard activeProcessingClaim == claim else { return false }
+        let advance = processingAcknowledged || !pendingMessages.contains(where: { $0.id == claim.itemID })
+        activeProcessingClaim = nil
+        processingAcknowledged = false
+        if forcedProcessingClaim == claim {
+            forcedProcessingClaim = nil
+            resume()
+        }
+        return advance
     }
 
     /// Подписка на сообщения, снятые из очереди без отправки.
@@ -111,6 +160,15 @@ package class MessageQueue: ObservableObject {
         pendingMessages.append(msg)
     }
     
+    /// - Input: Original queue claim after its exact outer reservation has been released.
+    /// - Output: True if admitted or the original item was explicitly withdrawn; false if retained.
+    /// - What: A stale revoked nonce cannot mutate a successor. Explicit withdrawal can wake a different
+    ///   item once the old reservation drains; the caller must recheck its captured owner and queue admission.
+    /// - Dependencies: finishProcessing, exact pending identity.
+    package func finishProcessingAfterReservationRelease(_ claim: ProcessingClaim) -> Bool {
+        finishProcessing(claim) || !pendingMessages.contains(where: { $0.id == claim.itemID })
+    }
+
     /// - Input: automatic text, preparation state, mode, plausible owners and the immediate-send callback.
     /// - Output: none.
     /// - What: while another turn prepares, queue only the automatic text in its own chat; otherwise send it now.
@@ -136,12 +194,17 @@ package class MessageQueue: ObservableObject {
 
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: зовёт обработчик для первого сообщения, если очередь не на паузе.
+    /// - What: Send the first admitted item; retain pending, held items in their original order.
     /// - Dependencies: `onProcess`, `pendingMessages`, `isPaused`.
     package func processNext() {
-        guard !isPaused, let handler = onProcess, let first = pendingMessages.first else { return }
-        pendingMessages.removeFirst()
-        handler(first)
+        guard !isPaused, activeProcessingClaim == nil, let handler = onProcess,
+              let index = pendingMessages.firstIndex(where: { mayProcess?($0) != false }) else { return }
+        let next = pendingMessages[index]
+        if waitsForAdmission {
+            activeProcessingClaim = .init(itemID: next.id)
+            processingAcknowledged = false
+        } else { pendingMessages.remove(at: index) }
+        handler(next)
     }
 
     /// - Input: нет.
@@ -160,6 +223,21 @@ package class MessageQueue: ObservableObject {
         isPaused = false
     }
 
+    /// - Input: Exact queue item removed before acknowledgement.
+    /// - Output: True if a live unacknowledged processing claim was retired.
+    /// - What: A user withdrawal immediately revokes the nonce; late handlers cannot append or stall the queue.
+    /// - Dependencies: activeProcessingClaim, forcedProcessingClaim.
+    private func revokeUnacknowledgedProcessing(for id: UUID) -> Bool {
+        guard let claim = activeProcessingClaim, claim.itemID == id, !processingAcknowledged else { return false }
+        activeProcessingClaim = nil
+        processingAcknowledged = false
+        if forcedProcessingClaim == claim {
+            forcedProcessingClaim = nil
+            resume()
+        }
+        return true
+    }
+
     @discardableResult
     /// - Input: id.
     /// - Output: удалённое сообщение или nil.
@@ -167,6 +245,7 @@ package class MessageQueue: ObservableObject {
     /// - Dependencies: `pendingMessages`.
     package func remove(id: UUID) -> QueuedMessage? {
         guard let index = pendingMessages.firstIndex(where: { $0.id == id }) else { return nil }
+        _ = revokeUnacknowledgedProcessing(for: id)
         return pendingMessages.remove(at: index)
     }
     
@@ -176,8 +255,7 @@ package class MessageQueue: ObservableObject {
     /// - Dependencies: `pendingMessages`, `onDiscard`.
     package func cancelPending(at index: Int) {
         guard index >= 0 && index < pendingMessages.count else { return }
-        let removed = pendingMessages.remove(at: index)
-        onDiscard?(removed)
+        cancelPending(id: pendingMessages[index].id)
     }
     
     /// Снять сообщение очереди по id (крестик на карточке).
@@ -189,8 +267,10 @@ package class MessageQueue: ObservableObject {
     ///   сообщение ушло в работу), крестик снимал соседнее сообщение.
     /// - Dependencies: `onDiscard`.
     package func cancelPending(id: UUID) {
+        let wasClaimed = activeProcessingClaim?.itemID == id && !processingAcknowledged
         guard let removed = remove(id: id) else { return }
         onDiscard?(removed)
+        if wasClaimed { processNext() }
     }
 
     /// - Input: нет.
@@ -199,6 +279,7 @@ package class MessageQueue: ObservableObject {
     /// - Dependencies: `pendingMessages`, `onDiscard`.
     package func cancelAll() {
         let removed = pendingMessages
+        if let claim = activeProcessingClaim { _ = revokeUnacknowledgedProcessing(for: claim.itemID) }
         pendingMessages.removeAll()
         removed.forEach { onDiscard?($0) }
     }
@@ -228,13 +309,30 @@ extension ExpectedTaskStore {
 }
 
 extension MessageQueue {
+    /// - Input: Explicit force-selected queue ID and the exact old-stop callback.
+    /// - Output: A new forced claim, not removal or an expected-task outcome.
+    /// - What: Preserve the exact item until preappend admission; an acknowledged old handler
+    ///   cannot interfere with the new forced claim, even if it finishes after Stop.
+    /// - Dependencies: activeProcessingClaim, pendingMessages, pause.
+    @MainActor package func reserveForcedProcessing(id: UUID, stop: () -> Void) -> ProcessingClaim? {
+        guard (activeProcessingClaim == nil || processingAcknowledged), pendingMessages.contains(where: { $0.id == id })
+        else { return nil }
+        let claim = ProcessingClaim(itemID: id)
+        activeProcessingClaim = claim
+        forcedProcessingClaim = claim
+        processingAcknowledged = false
+        pause()
+        stop()
+        return claim
+    }
+
     /// - Input: queued ID, directive store and callback to interrupt the previous turn.
     /// - Output: false if the message has already left the queue.
     /// - What: finish the directive before Stop can restore pending messages.
     /// - Dependencies: ExpectedTaskStore, remove and pause.
     @MainActor
     package func beginForcedSend(id: UUID, store: ExpectedTaskStore, stop: () -> Void) -> Bool {
-        guard pendingMessages.contains(where: { $0.id == id }) else { return false }
+        guard (activeProcessingClaim == nil || processingAcknowledged), pendingMessages.contains(where: { $0.id == id }) else { return false }
         pause()
         guard let queued = remove(id: id) else { return false }
         store.settleQueuedDirective(queued, as: .done)

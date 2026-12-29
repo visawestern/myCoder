@@ -16,7 +16,25 @@ package final class TurnPhaseCenter {
         package let sessionID: String?
         package let assistantID: String?
         fileprivate let nonce: UUID
+        /// Storage provenance for this attempt; a UUID alone grants no live authority.
+        package var ordinaryWireAttemptID: UUID { nonce }
     }
+
+    /// A terminal model outcome has reached its durable-save boundary.
+    /// Pending and committed reservations both exclude a conflicting Stop.
+    package struct OrdinaryTerminalReservation: Equatable, Sendable {
+        fileprivate let turn: Turn
+        fileprivate let state: OrdinaryWireHistory.TurnState
+        fileprivate let ticket: UUID
+    }
+
+    private struct OrdinaryTerminalClaim {
+        let reservation: OrdinaryTerminalReservation
+        var committed: Bool
+        var presentationReady: Bool
+    }
+
+    @ObservationIgnored private var ordinaryTerminalClaims: [String: OrdinaryTerminalClaim] = [:]
 
     /// A retry affordance belongs to one attempt and one visit of its chat.
     package struct RetryPresentation: Sendable {
@@ -64,6 +82,7 @@ package final class TurnPhaseCenter {
         var machine = TurnPhaseMachine()
         machine.move(to: .preparing)
         let scope = sessionID ?? ""
+        ordinaryTerminalClaims.removeValue(forKey: scope)
         let previous = entries[scope]
         let observation = previous?.observation ?? PhaseObservation()
         let carriesReceipt = previousTurn != nil && previous?.turn == previousTurn
@@ -103,6 +122,94 @@ package final class TurnPhaseCenter {
     package func isActive(_ turn: Turn) -> Bool {
         guard let entry = entries[turn.sessionID ?? ""], entry.turn == turn else { return false }
         return entry.machine.phase.isActive
+    }
+
+    /// - Input: actual terminal wire outcome of the exact currently active attempt.
+    /// - Output: a new receipt-bound reservation, or nil if Stop/replacement won.
+    /// - What: linearizes the terminal save before suspending to SQLite.
+    /// - Dependencies: isActive and exact turn nonce.
+    package func reserveOrdinaryTerminal(_ state: OrdinaryWireHistory.TurnState,
+                                         for turn: Turn) -> OrdinaryTerminalReservation? {
+        let scope = turn.sessionID ?? ""
+        guard state != .inFlight, isActive(turn), ordinaryTerminalClaims[scope] == nil else { return nil }
+        let reservation = OrdinaryTerminalReservation(turn: turn, state: state, ticket: UUID())
+        ordinaryTerminalClaims[scope] = .init(reservation: reservation, committed: false, presentationReady: false)
+        return reservation
+    }
+
+    /// - Input: Exact attempt-specific terminal ticket.
+    /// - Output: True while the same turn owns its active reservation.
+    /// - What: Reject retired and superseded tickets.
+    /// - Dependencies: ordinaryTerminalClaims.
+    package func ownsOrdinaryTerminalReservation(_ reservation: OrdinaryTerminalReservation) -> Bool {
+        isActive(reservation.turn)
+            && ordinaryTerminalClaims[reservation.turn.sessionID ?? ""]?.reservation == reservation
+    }
+
+    /// - Input: the same ticket after the storage transaction committed.
+    /// - Output: true only while the exact active attempt still owns delivery.
+    /// - What: leave Stop blocked until the matching terminal body is delivered.
+    /// - Dependencies: exact reservation.
+    package func acknowledgeOrdinaryTerminal(_ reservation: OrdinaryTerminalReservation) -> Bool {
+        guard ownsOrdinaryTerminalReservation(reservation) else { return false }
+        let scope = reservation.turn.sessionID ?? ""
+        ordinaryTerminalClaims[scope]?.committed = true
+        return true
+    }
+
+    /// - Input: same exact durable terminal state selecting the presentation writer.
+    /// - Output: permits only one immediate terminal phase transition.
+    /// - What: prevents a late generic phase callback from closing a reserved
+    ///   turn before its exact assistant body has been attempted by MessageStore.
+    /// - Dependencies: committed ordinary reservation and MainActor.
+    package func admitOrdinaryTerminalPresentation(_ state: OrdinaryWireHistory.TurnState, for turn: Turn) -> Bool {
+        guard committedOrdinaryTerminalState(for: turn) == state else { return false }
+        let scope = turn.sessionID ?? ""
+        guard ordinaryTerminalClaims[scope]?.presentationReady == false else { return false }
+        ordinaryTerminalClaims[scope]?.presentationReady = true
+        return true
+    }
+
+    /// Releases only an exact ticket. A stale failure never clears a
+    /// replacement attempt's reservation.
+    /// - Input: Exact attempted terminal-save ticket.
+    /// - Output: None.
+    /// - What: Release only the matching claim; successors are untouched.
+    /// - Dependencies: ordinaryTerminalClaims.
+    package func releaseOrdinaryTerminal(_ reservation: OrdinaryTerminalReservation) {
+        let scope = reservation.turn.sessionID ?? ""
+        guard ordinaryTerminalClaims[scope]?.reservation == reservation else { return }
+        ordinaryTerminalClaims.removeValue(forKey: scope)
+    }
+
+    /// - Input: Exact captured phase turn.
+    /// - Output: True while it owns a terminal reservation.
+    /// - What: Prevent Stop or replacement from racing a terminal CAS.
+    /// - Dependencies: TurnPhaseCenter active identity and claims.
+    package func isOrdinaryTerminalReserved(_ turn: Turn) -> Bool {
+        isActive(turn) && ordinaryTerminalClaims[turn.sessionID ?? ""]?.reservation.turn == turn
+    }
+
+    /// - Input: The exact active ordinary turn.
+    /// - Output: Durably acknowledged terminal state, if any.
+    /// - What: A reservation itself does not claim persistence.
+    /// - Dependencies: ordinaryTerminalClaims.
+    package func committedOrdinaryTerminalState(for turn: Turn) -> OrdinaryWireHistory.TurnState? {
+        guard isOrdinaryTerminalReserved(turn), let claim = ordinaryTerminalClaims[turn.sessionID ?? ""],
+              claim.committed else { return nil }
+        return claim.reservation.state
+    }
+
+    /// End attempt-specific saving authority only during the bound sender's
+    /// teardown. Any committed ledger not presented remains typed recovery data.
+    /// - Input: Exact sender turn at teardown.
+    /// - Output: None.
+    /// - What: Release only its own pending or committed claim.
+    /// - Dependencies: releaseOrdinaryTerminal.
+    package func abandonOrdinaryTerminalReservation(for turn: Turn) {
+        let scope = turn.sessionID ?? ""
+        guard let claim = ordinaryTerminalClaims[scope], claim.reservation.turn == turn else { return }
+        releaseOrdinaryTerminal(claim.reservation)
     }
 
     /// - Input: The originating transport's exact turn.
@@ -146,8 +253,17 @@ package final class TurnPhaseCenter {
     package func move(to phase: TurnPhase, for turn: Turn) -> Bool {
         let scope = turn.sessionID ?? ""
         guard isActive(turn), var entry = entries[scope] else { return false }
+        if let claim = ordinaryTerminalClaims[scope], claim.reservation.turn == turn {
+            guard claim.committed, claim.presentationReady, !phase.isActive else { return false }
+            switch (claim.reservation.state, phase) {
+            case (.completed, .finished), (.completed, .failed),
+                 (.failed, .failed), (.interrupted, .failed), (.interrupted, .cancelled): break
+            default: return false
+            }
+        }
         let previous = entry.machine.phase
         guard entry.machine.move(to: phase) else { return false }
+        if !entry.machine.phase.isActive { ordinaryTerminalClaims.removeValue(forKey: scope) }
         if entry.machine.phase != previous { storeAndNotifyTerminal(entry, for: scope) }
         return ownsReceipt(for: turn, resultingPhase: entry.machine.phase)
     }
@@ -163,6 +279,9 @@ package final class TurnPhaseCenter {
         guard isActive(turn), var entry = entries[scope] else { return false }
         let previous = entry.machine.phase
         DirectTurnPhaseLogic.apply(&entry.machine, event: event, now: now)
+        // Passive console delivery is fine; no late transport event can
+        // cancel, restart or finalize a reserved storage transaction.
+        if isOrdinaryTerminalReserved(turn), entry.machine.phase != previous { return false }
         if entry.machine.phase != previous { storeAndNotifyTerminal(entry, for: scope) }
         return ownsReceipt(for: turn, resultingPhase: entry.machine.phase)
     }
@@ -218,6 +337,7 @@ package final class TurnPhaseCenter {
     /// - Dependencies: none.
     package func remove(sessionID: String) {
         // Deletion discards its diagnostic observer; do not recreate a deleted chat's log.
+        ordinaryTerminalClaims.removeValue(forKey: sessionID)
         store(nil, for: sessionID)
     }
 
@@ -228,6 +348,7 @@ package final class TurnPhaseCenter {
     package func reset() {
         let hadActivity = hasActiveTurn
         let observed = entries.values.map(\.observation)
+        ordinaryTerminalClaims.removeAll()
         entries.removeAll()
         notify(resetScopes: observed, addedScope: false, activityChanged: hadActivity)
     }

@@ -31,6 +31,10 @@ extension ChatPanelView {
                 images: input.images
             )
         }
+        guard isSettledOrdinaryPredecessorCurrent(input.ordinaryPredecessorScope, sessionID: input.sendSessionID) else {
+            failUnsettledOrdinaryDispatch(turn)
+            return
+        }
         let resolver = ModelRouteResolver(configuration: snapshot.configuration, primary: snapshot.primary)
         let executionKind = resolver.assignment(for: .execution)
             .map { RoleTransportResolver.kind(for: $0, context: snapshot.context) } ?? .unresolved
@@ -148,7 +152,8 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             assistantID: messageID, sendSessionID: input.sendSessionID, turn: turn, finishesTurn: false,
             modelText: text, files: input.files, images: input.images,
             preparation: input.preparation, instruction: input.instruction,
-            agentMode: input.agentMode, isProjectlessTurn: input.isProjectlessTurn)
+            agentMode: input.agentMode, isProjectlessTurn: input.isProjectlessTurn,
+            historyAdmission: .routed, ordinaryPredecessorScope: input.ordinaryPredecessorScope)
         return view.messageStore.message(id: messageID)?.content ?? ""
     }
 

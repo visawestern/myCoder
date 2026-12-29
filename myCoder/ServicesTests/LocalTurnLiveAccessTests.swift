@@ -34,9 +34,10 @@ struct LocalTurnLiveAccessTests {
         #expect(presenter.shown.isEmpty)
 
         current.level = .askBeforeChanges
-        let refused = await tools.execute(call)
-        #expect(refused.contains("not executed"))
-        #expect(refused.contains(AccessLevel.askBeforeChanges.rawValue))
+        let refused = await tools.executeOutcome(call)
+        #expect(refused.disposition == .denied)
+        #expect(refused.text.contains("not executed"))
+        #expect(refused.text.contains(AccessLevel.askBeforeChanges.rawValue))
         #expect(await tools.executor.services.planWorkspaces.exists(sessionID: session, relativePath: path) == false)
 
         // The earlier automatic refusal is not a cached tool result.
@@ -67,6 +68,24 @@ struct LocalTurnLiveAccessTests {
         #expect(await tools.approve(call, afterExternalRead: false) == .allow)
         #expect(await tools.execute(call).contains("not executed"))
         #expect(await tools.executor.services.planWorkspaces.exists(sessionID: session, relativePath: path) == false)
+    }
+
+    @Test("A retired exact owner cannot return observed or cached results")
+    func retiredOwnerHasTypedCancellation() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("virtual-stopped-" + UUID().uuidString)
+        let phases = TurnPhaseCenter()
+        let old = phases.begin(sessionID: session, assistantID: "answer")
+        let state = DirectTurnEngineState()
+        let tools = LocalTurnToolRuntime(executor: ProjectWebToolExecutor(projectRoot: root.path,
+            sessionId: session, accessLevel: .fullAccess, homeDirectory: root,
+            services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: root))),
+            state: state, presenter: Presenter(), assistantID: "answer", sessionID: session,
+            projectRoot: root.path, agentMode: .build, accessLevel: { .fullAccess }, phases: phases, turn: old)
+        _ = phases.begin(sessionID: session, assistantID: "answer")
+        let result = await tools.executeOutcome(WebToolCall(name: "read_file", arguments: ["path": "missing"]))
+        #expect(result.disposition == .cancelled)
+        #expect(!result.repeatBlocked && !result.cachedReplay && !result.mayHaveResultProvenance)
+        #expect(result.text.contains("not executed"))
     }
 
     private final class Permission {

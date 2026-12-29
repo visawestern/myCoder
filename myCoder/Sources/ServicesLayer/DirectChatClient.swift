@@ -272,7 +272,9 @@ package enum DirectChatClient {
                     usageRecorder: DirectAttemptUsageRecorder? = nil,
                     diagnostics: StreamDiagnostics.Sink = .live,
                     diagnosticDispatchReason: OrdinaryAttemptDiagnostics.DispatchReason? = nil,
-                    onDispatchStarted: (@Sendable () -> Void)? = nil) async throws -> DirectChatResult {
+                    onDispatchStarted: (@Sendable () -> Void)? = nil,
+                    ordinaryPostPermit: OrdinaryCompactionPostPermit? = nil,
+                    ordinaryPhysical: OrdinaryPhysicalStreamAttempt? = nil) async throws -> DirectChatResult {
         try await DirectRequestDispatch.check(authorizeDispatch)
         let url = DirectRequestDispatch.completionURL(baseURL)
 
@@ -310,6 +312,11 @@ package enum DirectChatClient {
             requestFacts = nil
         }
         try await DirectRequestDispatch.check(authorizeDispatch)
+        guard ordinaryPostPermit == nil || ordinaryPhysical == nil else { throw OrdinaryCompactionInterrupted() }
+        if let permit = ordinaryPostPermit { try await permit.claim(actualBody: data) }
+        if let ordinaryPhysical { try await ordinaryPhysical.claim(actualBody: data, url: URL(string: url)) }
+        let ordinaryReason = ordinaryPhysical?.diagnosticDispatchReason
+        let observedDispatchReason = diagnosticDispatchReason ?? ordinaryReason
         let attemptID = UUID()
         onDispatchStarted?()
         let startedAt = usageRecorder.map { _ in Date() }
@@ -324,7 +331,7 @@ package enum DirectChatClient {
                 let receipt = diagnosticResponse ?? DirectAttemptDiagnosticTelemetry.completion(
                     status: nil, data: nil, cancelled: Task.isCancelled)
                 DirectAttemptDiagnosticTelemetry.log(receipt, facts: facts, id: attemptID, transport: .completion,
-                    dispatchReason: diagnosticDispatchReason, sink: diagnostics)
+                    dispatchReason: observedDispatchReason, sink: diagnostics)
             }
         }
         guard let (status, respData) = await transport.post(url: url, headers: headers, body: data) else {
@@ -334,6 +341,9 @@ package enum DirectChatClient {
             diagnosticResponse = DirectAttemptDiagnosticTelemetry.completion(status: status, data: respData)
         }
         guard (200..<300).contains(status) else {
+            if let overflow = await ordinaryPhysical?.observeHTTPFailure(status: status, rawBody: respData) {
+                diagnosticResponse?.failure = .contextOverflow(overflow)
+            }
             let text = String(data: respData, encoding: .utf8) ?? ""
             throw DirectChatError.http(status: status, body: text)
         }
@@ -360,7 +370,8 @@ package enum DirectChatClient {
                                 finishReason: result.finishReason,
                                 toolCalls: result.toolCalls,
                                 wireEvidence: result.wireEvidence,
-                                reportedProviderError: result.reportedProviderError)
+                                reportedProviderError: result.reportedProviderError,
+                                nativeToolProgressObserved: result.nativeToolProgressObserved)
     }
 }
 

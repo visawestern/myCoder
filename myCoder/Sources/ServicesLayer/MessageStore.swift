@@ -121,6 +121,11 @@ package class MessageStore: ObservableObject {
     /// Стриминговые обновления пишутся в БД через троттлер, а не на каждый
     /// чанк (подробности — в `StreamingMessageWriter`). Инъекция нужна тестам.
     package var streamingWriter: StreamingMessageWriter!
+    var ordinaryWireBindings: [OrdinaryWirePresentationBinding.Key: OrdinaryWirePresentationBinding] = [:]
+    var ordinaryWireBodyRevisions: [OrdinaryWirePresentationBinding.Key: Int] = [:]
+    var ordinaryWireTerminalReady: [OrdinaryWirePresentationBinding.Key: OrdinaryWireHistory.TurnState] = [:]
+    var ordinaryWireTerminalBodySaved: Set<OrdinaryWirePresentationBinding.Key> = []
+    var ordinaryWirePendingTerminal: [OrdinaryWirePresentationBinding.Key: OrdinaryPendingTerminalBody] = [:]
 
     /// Kept in sync with the chat's bottom anchor. While the user reads old
     /// history the head is never trimmed (rows must not vanish under the
@@ -529,7 +534,7 @@ package class MessageStore: ObservableObject {
     /// - Output: обновляет только этот id, без перерисовки других чатов.
     /// - What: успешная запись одного сообщения не скрывает сбой другого.
     /// - Dependencies: `unsavedHistoryIDs`.
-    private func updateHistoryFailure(id: String, sessionID: String, failed: Bool) {
+    func updateHistoryFailure(id: String, sessionID: String, failed: Bool) {
         guard (unsavedHistoryIDs[sessionID]?.contains(id) == true) != failed else { return }
         if sessionID == visibleKey { objectWillChange.send() }
         if failed { unsavedHistoryIDs[sessionID, default: []].insert(id) }

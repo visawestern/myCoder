@@ -22,9 +22,29 @@ extension ChatPanelView {
     package func enqueueLocalToolApprovals(
         _ approvals: [PendingToolApproval],
         assistantID: String,
-        sessionID capturedSessionID: String? = nil
+        sessionID capturedSessionID: String? = nil,
+        turn: TurnPhaseCenter.Turn? = nil
     ) {
-        guard !approvals.isEmpty, messageStore.message(id: assistantID)?.isFinished != true else { return }
+        guard !approvals.isEmpty else { return }
+        if let turn {
+            guard turn.assistantID?.utf8.elementsEqual(assistantID.utf8) == true,
+                  let capturedSessionID, turn.sessionID?.utf8.elementsEqual(capturedSessionID.utf8) == true else { return }
+            let presented = messageStore.updateLiveAssistantReply(for: turn, phases: appState.environment.turnPhases) { msg in
+                let existing = Set(msg.pendingApprovals.map(\.id))
+                msg.pendingApprovals.append(contentsOf: approvals.filter { !existing.contains($0.id) })
+                msg.setStreaming(true)
+            }
+            guard presented else {
+                // An absent/stale card cannot leave the ordinary executor
+                // awaiting an unregistered approval forever. Refuse it.
+                let center = appState.environment.approvals
+                for approval in approvals {
+                    center.register(approval, sessionID: capturedSessionID, assistantID: assistantID)
+                    center.resolve(id: approval.id, approved: false)
+                }
+                return
+            }
+        } else if messageStore.message(id: assistantID)?.isFinished == true { return }
         let sessionID = capturedSessionID
             ?? messageStore.sessionID(owningMessageID: assistantID)
             ?? messageStore.currentSessionID
@@ -58,15 +78,17 @@ extension ChatPanelView {
                     : .openMessage(sessionID: sessionID, messageID: assistantID)
             ))
         }
-        messageStore.update(id: assistantID) { msg in
-            let existing = Set(msg.pendingApprovals.map(\.id))
-            msg.pendingApprovals.append(contentsOf: approvals.filter { !existing.contains($0.id) })
-            msg.setStreaming(true)
+        if turn == nil {
+            messageStore.update(id: assistantID) { msg in
+                let existing = Set(msg.pendingApprovals.map(\.id))
+                msg.pendingApprovals.append(contentsOf: approvals.filter { !existing.contains($0.id) })
+                msg.setStreaming(true)
+            }
         }
         MyCoderAPIServer.appendLog(
             "⏸ queued local tool approvals: " + approvals.map { "\($0.tool) id=\($0.id)" }.joined(separator: ", ")
         )
-        let consoleSession = messageStore.sessionID(owningMessageID: assistantID)
+        let consoleSession = turn?.sessionID ?? messageStore.sessionID(owningMessageID: assistantID)
         let names = approvals.map(\.tool).joined(separator: ", ")
         Task { await appState.environment.console.record(consoleSession, "⏸ approval requested: \(names)") }
         if let consoleSession {
@@ -86,9 +108,9 @@ extension ChatPanelView {
     /// - Output: нет
     /// - What: Показывает интерактивный вопрос: карточка над композером, простое (не warning/error) уведомление и короткий звук «вопрошания».
     /// - Dependencies: `PendingQuestionRequest`, `QuestionSoundPlayer.play`, `AppNotification`, `AppLocalizationKey.locInteractiveQuestion`
-    package func presentLocalQuestion(_ pending: PendingQuestionRequest?) {
+    package func presentLocalQuestion(_ pending: PendingQuestionRequest?, sessionID capturedSessionID: String? = nil) {
         if let pending {
-            let sessionID = messageStore.currentSessionID
+            let sessionID = capturedSessionID ?? messageStore.currentSessionID
                 ?? appState.selectedSession?.id
                 ?? ""
             let bound = pending.withSessionID(sessionID)
@@ -124,13 +146,19 @@ extension ChatPanelView {
         let approved = await appState.environment.approvals.awaitVerdict(id: approval.id)
         appState.notificationService.remove(approval.id)
         guard !Task.isCancelled, turn.map(appState.environment.turnPhases.isActive) != false else { return false }
-        messageStore.update(id: assistantID) { msg in
-            msg.pendingApprovals.removeAll { $0.id == approval.id }
+        if let turn {
+            _ = messageStore.updateLiveAssistantReply(for: turn, phases: appState.environment.turnPhases) { msg in
+                msg.pendingApprovals.removeAll { $0.id == approval.id }
+            }
+        } else {
+            messageStore.update(id: assistantID) { msg in
+                msg.pendingApprovals.removeAll { $0.id == approval.id }
+            }
         }
         MyCoderAPIServer.appendLog(
             "⏸ local tool approval resolved: \(approval.tool) approved=\(approved) id=\(approval.id)"
         )
-        let consoleSession = messageStore.sessionID(owningMessageID: assistantID)
+        let consoleSession = turn?.sessionID ?? messageStore.sessionID(owningMessageID: assistantID)
         if let consoleSession { appState.environment.console.store.setStatus(sessionID: consoleSession, nil) }
         Task { await appState.environment.console.record(consoleSession, "⏵ approval \(approved ? "granted" : "denied"): \(approval.tool)") }
         return approved
@@ -162,10 +190,11 @@ extension ChatPanelView {
     /// Что: сокращение для частого `publishToolParts(directTimelineParts(…, answer: ""))`.
     /// Зависимости: `AssistantTurnPartsLogic`, `publishToolParts`.
     @MainActor
-    package func publishTimeline(_ timeline: [MessagePartContent], assistantID: String) {
+    package func publishTimeline(_ timeline: [MessagePartContent], assistantID: String,
+                                 turn: TurnPhaseCenter.Turn? = nil) {
         publishToolParts(
             AssistantTurnPartsLogic.directTimelineParts(timeline: timeline, answer: ""),
-            assistantID: assistantID
+            assistantID: assistantID, turn: turn
         )
     }
 
@@ -196,13 +225,18 @@ extension ChatPanelView {
     package func publishToolParts(
         _ parts: [MessagePartContent],
         assistantID: String,
-        content: String? = nil
+        content: String? = nil,
+        turn: TurnPhaseCenter.Turn? = nil
     ) {
-        messageStore.update(id: assistantID) { msg in
-            msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
+        let fill: (inout Message) -> Void = { msg in
+            msg.parts = self.mergedDisplayParts(existing: msg.parts, into: parts)
             if let content { msg.content = content }
             msg.setStreaming(true)
         }
+        if let turn {
+            guard turn.assistantID?.utf8.elementsEqual(assistantID.utf8) == true else { return }
+            _ = messageStore.updateLiveAssistantReply(for: turn, phases: appState.environment.turnPhases, fill: fill)
+        } else { messageStore.update(id: assistantID, mutate: fill) }
     }
 
     /// Проигрывает звук для ожидающего approval.

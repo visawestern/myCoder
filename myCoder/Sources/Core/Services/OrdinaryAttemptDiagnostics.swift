@@ -16,6 +16,7 @@ package enum OrdinaryAttemptDiagnostics {
         case cancelled
         case modelLoading = "model_loading"
         case httpError = "http_error"
+        case contextOverflow = "context_overflow"
         case transportOther = "transport_other"
         case emptyResponse = "empty_response"
         case decodeFailed = "decode_failed"
@@ -68,6 +69,14 @@ package enum OrdinaryAttemptDiagnostics {
             return .init(cause: .httpError, httpStatus: status)
         }
 
+        /// - Input: positive typed context rejection from the current claimed HTTP attempt.
+        /// - Output: distinct finite diagnostic cause; no provider or request text.
+        /// - What: never infer context overflow from generic HTTP status or error description.
+        /// - Dependencies: OrdinaryContextOverflowClassifier.Receipt.
+        package static func contextOverflow(_ receipt: OrdinaryContextOverflowClassifier.Receipt) -> Self {
+            .init(cause: .contextOverflow, httpStatus: receipt.httpStatus)
+        }
+
         package static var emptyResponse: Self { .init(cause: .emptyResponse) }
         package static var decodeFailed: Self { .init(cause: .decodeFailed) }
         package static var cancelled: Self { .init(cause: .cancelled) }
@@ -89,6 +98,9 @@ package enum OrdinaryAttemptDiagnostics {
         case completionFallback
         case outputLimitAdjusted
         case legacyHistoryTrim
+        case ordinaryPreflightSummary
+        case ordinaryOverflowSummary
+        case ordinaryCompactionSuccessor
 
         package var metadataValue: String {
             switch self {
@@ -98,6 +110,9 @@ package enum OrdinaryAttemptDiagnostics {
             case .completionFallback: return "completion_fallback"
             case .outputLimitAdjusted: return "output_limit_adjusted"
             case .legacyHistoryTrim: return "legacy_history_trim"
+            case .ordinaryPreflightSummary: return "ordinary_preflight_summary"
+            case .ordinaryOverflowSummary: return "ordinary_overflow_summary"
+            case .ordinaryCompactionSuccessor: return "ordinary_compaction_successor"
             }
         }
     }

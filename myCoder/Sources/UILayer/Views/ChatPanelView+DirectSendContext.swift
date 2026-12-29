@@ -1,4 +1,5 @@
 import SwiftUI
+import MyCoderStorage
 import AppKit
 
 /// Evidence collected for one direct-send turn. Kept as a value so the
@@ -37,7 +38,8 @@ extension ChatPanelView {
         capturedMode: ContextMode? = nil,
         recordingOwner: ContextCollectionRecordingOwner? = nil,
         retryTurn: TurnPhaseCenter.Turn? = nil,
-        projectContinuationHandoff: ProjectContinuationHandoff? = nil
+        projectContinuationHandoff: ProjectContinuationHandoff? = nil,
+        ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil
     ) async -> DirectSendContextCollection {
         let pointContextProjectRoot = projectRoot
         let hasProjectForContext = hasProject
@@ -242,7 +244,8 @@ extension ChatPanelView {
                 retries: reviewRetries(sessionID: sendSessionID, turn: retryTurn),
                 complete: planningComplete,
                 admitDispatch: { @MainActor in
-                    await isProjectContinuationHandoffCurrent(projectContinuationHandoff)
+                    guard await isProjectContinuationHandoffCurrent(projectContinuationHandoff) else { return false }
+                    return isSettledOrdinaryPredecessorCurrent(ordinaryPredecessorScope, sessionID: sendSessionID)
                 }
             )
             let planningOutcome = ContextAssemblyLogLogic.planningResult(localPlan)

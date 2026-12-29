@@ -42,24 +42,48 @@ extension ProjectWebToolExecutor {
     /// Input: full text, display path, 1-based offset, optional line limit.
     /// Output: header + window (bounded). What: returns the requested 1-based line window under the web char bound. Dependencies: none.
     package static func windowedRead(_ content: String, path: String, offset: Int, limit: Int?) -> String {
+        windowedReadOutcome(content, path: path, offset: offset, limit: limit).text
+    }
+
+    /// A host read can obtain the file bytes yet fail the requested line window.
+    /// Keep that distinction at the typed formatting boundary, not in result prose.
+    enum TextReadOutcome {
+        case success(String)
+        case offsetBeyondEnd(String)
+
+        var text: String {
+            switch self {
+            case .success(let result), .offsetBeyondEnd(let result): return result
+            }
+        }
+    }
+
+    /// - Input: Full file text and the existing effective line-window arguments.
+    /// - Output: Exact unchanged window text and typed success or invalid offset.
+    /// - What: Distinguish actual requested-window success from an out-of-range
+    ///   tool result, without interpreting literal file content as failure text.
+    /// - Dependencies: String line components; windowedRead.
+    static func windowedReadOutcome(_ content: String, path: String, offset: Int, limit: Int?) -> TextReadOutcome {
         let lines = content.components(separatedBy: "\n")
         let total = lines.count
         let start = max(1, offset)
         guard start <= total else {
-            return "error: offset \(start) is beyond the end of \(path) (\(total) lines)"
+            return .offsetBeyondEnd("error: offset \(start) is beyond the end of \(path) (\(total) lines)")
         }
         let end: Int
         if let limit = limit, limit > 0 {
-            end = min(start + limit - 1, total)
+            // Clamp the count before addition: Int.max is a valid positive
+            // limit, and the resulting line index cannot exceed total.
+            end = start + min(limit - 1, total - start)
         } else {
             end = total
         }
         let slice = lines[(start - 1)..<end].joined(separator: "\n")
         let header = "[\(path): lines \(start)–\(end) of \(total)]"
         let charCap = 8000
-        guard slice.count > charCap else { return "\(header)\n\(slice)" }
+        guard slice.count > charCap else { return .success("\(header)\n\(slice)") }
         let head = String(slice.prefix(charCap))
-        return "\(header)\n\(head)\n\n[truncated within window: showing first \(charCap) chars of lines \(start)–\(end). Narrow the window with limit/offset to read more.]"
+        return .success("\(header)\n\(head)\n\n[truncated within window: showing first \(charCap) chars of lines \(start)–\(end). Narrow the window with limit/offset to read more.]")
     }
 
     /// Web-chat-friendly bounded read: vendor chats split large pastes into

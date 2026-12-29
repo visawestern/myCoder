@@ -40,7 +40,8 @@ package enum RequestRetryPolicy {
     /// - Dependencies: нет.
     package static func isRetryable(_ error: Error) -> Bool {
         !(error is CancellationError || error is DirectRouteInvalidated
-            || error is DirectStreamContinuationRefused || error is DirectStreamPartialReplyInterrupted)
+            || error is DirectStreamContinuationRefused || error is DirectStreamPartialReplyInterrupted
+            || error is OrdinaryCompactionInterrupted || error is OrdinaryUnsupportedWireRoute)
     }
 
     /// - Input: число уже выполненных попыток, ошибка, потолок (nil — без потолка).

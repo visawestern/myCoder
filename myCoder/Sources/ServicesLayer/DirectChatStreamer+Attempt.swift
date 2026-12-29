@@ -20,6 +20,7 @@ struct StreamAttemptInput {
     var diagnostics: StreamDiagnostics.Sink = .live
     var diagnosticFacts: OrdinaryAttemptDiagnostics.RequestFacts?
     var diagnosticDispatchReason: OrdinaryAttemptDiagnostics.DispatchReason?
+    var ordinaryPhysical: OrdinaryPhysicalStreamAttempt?
 }
 
 /// Настройки сторожа тишины одного запроса (книга, п. 1.3): порог карточки,
@@ -120,6 +121,7 @@ extension DirectChatStreamer {
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws {
         try await DirectRequestDispatch.check(input.authorizeDispatch)
+        try await claimOrdinaryPhysical(input)
         let attemptID = UUID()
         input.onDispatchStarted?()
         let startedAt = input.usageRecorder.map { _ in Date() }
@@ -151,8 +153,11 @@ extension DirectChatStreamer {
                 for try await byte in bytes {
                     errorData.append(byte)
                 }
+                // Only complete physical bytes before diagnostic decoration can classify overflow.
+                let overflow = await input.ordinaryPhysical?.observeHTTPFailure(status: http.statusCode, rawBody: errorData)
                 var text = String(data: errorData, encoding: .utf8) ?? ""
-                observedFailure = .http(status: http.statusCode, body: text)
+                observedFailure = overflow.map(OrdinaryAttemptDiagnostics.Failure.contextOverflow)
+                    ?? .http(status: http.statusCode, body: text)
                 // Ротация моделей читает, когда кончится лимит (Retry-After и т.п.).
                 let headers = http.allHeaderFields.reduce(into: [String: String]()) { $0["\($1.key)"] = "\($1.value)" }
                 if let reset = ModelRotationLogic.retryAfterHeader(headers) {
@@ -169,6 +174,16 @@ extension DirectChatStreamer {
             observedFailure = DirectAttemptDiagnosticTelemetry.failure(for: error)
             throw error
         }
+    }
+
+    /// - Input: actual request and optional ordinary one-POST capability.
+    /// - Output: validated exact-body claim or no-op for nonordinary route.
+    /// - What: do not start URLSession on stale/changed bytes.
+    /// - Dependencies: OrdinaryPhysicalStreamAttempt.
+    private static func claimOrdinaryPhysical(_ input: StreamAttemptInput) async throws {
+        guard let physical = input.ordinaryPhysical else { return }
+        guard let body = input.request.httpBody else { throw OrdinaryCompactionInterrupted() }
+        try await physical.claim(actualBody: body, url: input.request.url)
     }
 
     /// Читает SSE-строки одного сетевого запроса и складывает их в `box`.

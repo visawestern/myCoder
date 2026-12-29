@@ -98,9 +98,10 @@ package final class LocalTurnToolRuntime {
     /// - What: адаптеры движка поверх этой среды; граница внешних чтений —
     ///   корень исполнителя, как и в его `run` (книга, п. 8.2).
     /// - Dependencies: `ChatTurnToolExecutor`, `ChatTurnApprovalGate`.
-    package func engineAdapters() -> (executor: ChatTurnToolExecutor, approvals: ChatTurnApprovalGate) {
+    package func engineAdapters(capturePhysicalReadEvidence: Bool = false)
+        -> (executor: ChatTurnToolExecutor, approvals: ChatTurnApprovalGate) {
         (ChatTurnToolExecutor(projectRoot: executor.projectRoot,
-                              executeOutcome: { call in await self.executeOutcome(call) }),
+            executeOutcome: { call in await self.executeOutcome(call, capturePhysicalReadEvidence: capturePhysicalReadEvidence) }),
          ChatTurnApprovalGate { call, afterExternalRead in
              await self.approve(call, afterExternalRead: afterExternalRead)
          })
@@ -204,9 +205,10 @@ package final class LocalTurnToolRuntime {
     /// - Output: tool text plus a host-only repeat-block receipt for two typed quote-shaped directory failures.
     /// - What: preserves successful-call replay and binds only typed quote-failure observations to the owner.
     /// - Dependencies: ToolCallRepeatCache, ProjectWebToolExecutor, TurnToolExecution.
-    package func executeOutcome(_ call: WebToolCall) async -> TurnToolExecution {
+    package func executeOutcome(_ call: WebToolCall,
+                                capturePhysicalReadEvidence: Bool = false) async -> TurnToolExecution {
         guard !Task.isCancelled, turn.map(phases.isActive) != false else {
-            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         let presenter = presenter
         if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
@@ -216,10 +218,10 @@ package final class LocalTurnToolRuntime {
             return TurnToolExecution(text: questionResult)
         }
         guard !Task.isCancelled, turn.map(phases.isActive) != false else {
-            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         guard state.repeatCache.validateReplayOwner(ownerID: repeatOwnerID, accessLevel: accessLevel()) else {
-            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         // Legacy successful replay does no physical work: it must not turn an
         // alternating A/cached-B/A failure loop into apparent fresh progress.
@@ -234,13 +236,13 @@ package final class LocalTurnToolRuntime {
             backgroundRevision = nil
         }
         guard !Task.isCancelled, turn.map(phases.isActive) != false else {
-            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         // The actor await can also precede a concurrent cache publication.
         // Recheck the same owner/access before replay; never admit a cached
         // result into the physical failure-streak accounting.
         guard state.repeatCache.validateReplayOwner(ownerID: repeatOwnerID, accessLevel: accessLevel()) else {
-            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         if let cached = state.repeatCache.cachedResult(for: call) {
             return TurnToolExecution(text: cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]",
@@ -252,7 +254,7 @@ package final class LocalTurnToolRuntime {
         switch state.repeatCache.admit(call, ownerID: repeatOwnerID, accessLevel: accessLevel(),
                                       localFailureEligible: eligible, backgroundRevision: backgroundRevision) {
         case .repeatBlocked(let reason): return TurnToolExecution(text: reason, repeatBlocked: true)
-        case .stale: return TurnToolExecution(text: ToolCallSkipReason.cancelled.text)
+        case .stale: return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         case .execute(let admitted): ticket = admitted
         }
         let key = DirectTurnEngineState.fingerprint(call)
@@ -262,6 +264,14 @@ package final class LocalTurnToolRuntime {
         // (including untrusted text) cannot impersonate this observation.
         let observed = Mutex<ToolCallRepeatCache.ReadEvidence?>(nil)
         var scopedExecutor = executor
+        let physical = Mutex<[OrdinaryPhysicalLocalReadObservation]>([])
+        let physicalAccess = capturePhysicalReadEvidence ? accessLevel() : nil
+        scopedExecutor.physicalLocalReadObservation = nil
+        if capturePhysicalReadEvidence {
+            scopedExecutor.physicalLocalReadObservation = { observation in
+                physical.withLock { $0.append(observation) }
+            }
+        }
         if ticket != nil {
             scopedExecutor.repeatReadEvidence = { evidence in
                 observed.withLock { $0 = evidence }
@@ -278,7 +288,10 @@ package final class LocalTurnToolRuntime {
             switch outcome {
             case .admissionRefused(let refusal):
                 state.repeatCache.complete(ticket, evidence: nil, accessLevel: accessLevel(), backgroundRevision: nil)
-                return TurnToolExecution(text: refusal)
+                return TurnToolExecution(text: refusal, disposition: .denied)
+            case .cancelled(let refusal):
+                state.repeatCache.complete(ticket, evidence: nil, accessLevel: accessLevel(), backgroundRevision: nil)
+                return TurnToolExecution(text: refusal, disposition: .cancelled)
             case .result(let output): result = output
             }
         }
@@ -295,7 +308,11 @@ package final class LocalTurnToolRuntime {
         if active { state.repeatCache.record(call: call, result: result) }
         // Physical failures already carry the established quote feedback from
         // list_dir. Typed evidence controls only the no-dispatch repeat block.
-        return TurnToolExecution(text: result)
+        // A retired or access-changed owner cannot upgrade a returned
+        // result into persisted physical evidence. The wire outcome remains.
+        let localRead = active && physicalAccess == accessLevel()
+            ? physical.withLock { $0.count == 1 ? $0.first : nil } : nil
+        return TurnToolExecution(text: result, physicalReadObservation: localRead)
     }
 
     /// Доступ к папке вне проекта решает пользователь: одобрение пускает

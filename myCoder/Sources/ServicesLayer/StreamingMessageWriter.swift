@@ -42,12 +42,29 @@ package final class StreamingMessageWriter {
     private struct WriteKey: Hashable {
         let sessionID: String
         let messageID: String
+        static func == (a: Self, b: Self) -> Bool {
+            a.sessionID.utf8.elementsEqual(b.sessionID.utf8) && a.messageID.utf8.elementsEqual(b.messageID.utf8)
+        }
+        /// - Input: Hasher of the pending byte-exact writer key.
+        /// - Output: Combined byte hashes.
+        /// - What: Preserve exact Unicode identity used by key equality.
+        /// - Dependencies: Data and Hasher.
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(Data(sessionID.utf8))
+            hasher.combine(Data(messageID.utf8))
+        }
+    }
+
+    package typealias ScopedWrite = @MainActor (Message, String) -> Void
+    private struct Pending {
+        let message: Message
+        let scopedWrite: ScopedWrite?
     }
 
     private let write: @MainActor (Message, String) -> Void
     private let clock: () -> TimeInterval
     private let schedule: (TimeInterval, @escaping ScheduledFlush) -> Void
-    private var pending: [WriteKey: Message] = [:]
+    private var pending: [WriteKey: Pending] = [:]
     private var lastWrite: [WriteKey: TimeInterval] = [:]
     private var trailingFlushID: UUID?
 
@@ -66,7 +83,7 @@ package final class StreamingMessageWriter {
     /// - Output: нет
     /// - What: Зарегистрировать новое состояние сообщения.
     /// - Dependencies: `Message`, `StreamingWritePolicy.shouldWriteNow`, `WriteKey`
-    package func note(_ message: Message, sessionID: String) {
+    package func note(_ message: Message, sessionID: String, scopedWrite: ScopedWrite? = nil) {
         guard !sessionID.isEmpty else { return }
         let key = WriteKey(sessionID: sessionID, messageID: message.id)
         let now = clock()
@@ -81,9 +98,9 @@ package final class StreamingMessageWriter {
             // pending row; another chat's partial reply still owns its timer.
             pending.removeValue(forKey: key)
             if pending.isEmpty { trailingFlushID = nil }
-            writeSnapshot(message, key: key)
+            writeSnapshot(Pending(message: message, scopedWrite: scopedWrite), key: key)
         } else {
-            pending[key] = message
+            pending[key] = Pending(message: message, scopedWrite: scopedWrite)
             scheduleTrailingFlush()
         }
     }
@@ -139,9 +156,12 @@ package final class StreamingMessageWriter {
     /// - Output: нет.
     /// - What: запоминает фактическое начало записи, а не старт всей пачки.
     /// - Dependencies: `lastWrite`, `clock`, `write`.
-    private func writeSnapshot(_ message: Message, key: WriteKey) {
+    private func writeSnapshot(_ pending: Pending, key: WriteKey) {
         lastWrite[key] = clock()
-        write(message, key.sessionID)
+        // A scoped writer belongs to the snapshot's original attempt; never
+        // select a successor's binding from the row id when its timer fires.
+        if let scopedWrite = pending.scopedWrite { scopedWrite(pending.message, key.sessionID) }
+        else { write(pending.message, key.sessionID) }
     }
 
     /// - Input: нет.

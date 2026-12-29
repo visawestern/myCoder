@@ -1,6 +1,7 @@
 import Foundation
 
 import MyCoderCore
+import MyCoderStorage
 import MyCoderServicesLogging
 
 /// Shared facts of one router tool turn.
@@ -15,6 +16,7 @@ package struct RoutedToolTurnInput {
     package let instruction: TurnDelivery.Instruction
     package let agentMode: AgentMode
     package let isProjectlessTurn: Bool
+    package let ordinaryPredecessorScope: OrdinaryStoredHistoryScope?
 
     /// - Input: факты хода: сообщение, чат, запрос, текст модели, файлы,
     ///   картинки, подготовка контекста, контракт, режим, флаг «без проекта».
@@ -23,7 +25,8 @@ package struct RoutedToolTurnInput {
     /// - Dependencies: нет.
     package init(assistantID: String, sendSessionID: String? = nil, request: String, modelText: String,
                  files: [FileInfo], images: [ClipboardImage], preparation: SendContextPreparation,
-                 instruction: TurnDelivery.Instruction, agentMode: AgentMode, isProjectlessTurn: Bool) {
+                 instruction: TurnDelivery.Instruction, agentMode: AgentMode, isProjectlessTurn: Bool,
+                 ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil) {
         self.assistantID = assistantID
         self.sendSessionID = sendSessionID
         self.request = request
@@ -34,6 +37,7 @@ package struct RoutedToolTurnInput {
         self.instruction = instruction
         self.agentMode = agentMode
         self.isProjectlessTurn = isProjectlessTurn
+        self.ordinaryPredecessorScope = ordinaryPredecessorScope
     }
 }
 

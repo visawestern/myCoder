@@ -74,14 +74,16 @@ extension ProjectWebToolExecutor {
                 guard let content = try? String(contentsOf: url, encoding: .utf8) else {
                     return "error: cannot read \(path)"
                 }
-                if windowed { return Self.windowedRead(content, path: path, offset: offset, limit: limit) }
-                return Self.webBoundedRead(content, path: path)
+                let result = windowed ? Self.windowedReadOutcome(content, path: path, offset: offset, limit: limit)
+                    : .success(Self.webBoundedRead(content, path: path))
+                return recordPhysicalTextRead(result, call: call, actualURL: url)
             }
             guard let content = try? String(contentsOf: url, encoding: .utf8) else {
                 return "error: cannot read \(path)"
             }
-            if windowed { return Self.windowedRead(content, path: path, offset: offset, limit: limit) }
-            return Self.webBoundedRead(content, path: path)
+            let result = windowed ? Self.windowedReadOutcome(content, path: path, offset: offset, limit: limit)
+                : .success(Self.webBoundedRead(content, path: path))
+            return recordPhysicalTextRead(result, call: call, actualURL: url)
         case .writeFile:
             guard let path = call.arguments["path"], let content = call.arguments["content"] else {
                 return "error: missing path/content"
@@ -164,7 +166,8 @@ extension ProjectWebToolExecutor {
             let url = url(for: path)
             do {
                 let entries = try fileManager.contentsOfDirectory(atPath: url.path)
-                return entries.sorted().joined(separator: "\n")
+                return recordPhysicalLocalRead(entries.sorted().joined(separator: "\n"),
+                                               tool: tool, call: call, actualURL: url)
             } catch {
                 // Only a host-observed missing path may record this diagnostic.
                 // A permission/I/O error, actual quoted filename, or provider text is not evidence.

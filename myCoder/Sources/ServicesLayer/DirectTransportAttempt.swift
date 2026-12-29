@@ -28,6 +28,11 @@ struct DirectTransportAttempt {
     var authorizeDispatch: DirectRequestDispatch.Authorization?
     var reportDispatch: (@Sendable (ContinuousClock.Instant) -> Void)?
     var usageRecorder: DirectAttemptUsageRecorder?
+    var ordinaryCompaction: OrdinaryDirectCompactionSession?
+    var ordinaryPhysical: OrdinaryPhysicalStreamAttempt?
+    var ordinaryQuotaProviders: [CustomProvider]?
+    var ordinaryQuotaDefaults: UserDefaults?
+    var diagnostics: StreamDiagnostics.Sink = .live
 
     /// - Input: операция транспорта, передающая промежуточные события.
     /// - Output: один отменяемый поток с единственным финалом.
@@ -60,8 +65,60 @@ struct DirectTransportAttempt {
             native: result.toolCalls, content: result.content, finishReason: result.finishReason) {
             continuation.yield(.toolCall(call))
         }
+        publishMetadata(result, to: continuation)
+    }
+
+    /// - Input: raw provider result and engine event sink.
+    /// - Output: usage and raw diagnostic response only.
+    /// - What: retain evidence even when tool/length admission refuses the result.
+    /// - Dependencies: TransportEvent.usage/rawEvents.
+    private func publishMetadata(_ result: DirectChatResult, to continuation: Sink) {
         if let usage = result.usage { continuation.yield(.usage(usage)) }
         continuation.yield(.rawEvents(result.rawEvents))
+    }
+
+    /// - Input: one same-route, same-message completion and exact physical capability.
+    /// - Output: provider result and normal engine events, without dialect rewrite.
+    /// - What: only the ordinary dispatcher may call this directly; no internal fallback.
+    /// - Dependencies: DirectChatClient, quota and exact physical POST capability.
+    func sendOrdinaryCompletion(_ request: TurnRequest, physical: OrdinaryPhysicalStreamAttempt,
+                                providers: [CustomProvider], defaults: UserDefaults, to continuation: Sink)
+        async throws -> DirectChatResult {
+        let result = try await DirectChatClient.send(baseURL: baseURL, apiKey: apiKey, providerID: providerID,
+            model: model, messages: request.messages, parameters: parameters, tools: request.tools,
+            transport: fallbackTransport, quotaGate: quotaGate, quotaProviders: providers, quotaDefaults: defaults,
+            onQuotaWait: { continuation.yield(.notice($0)) }, authorizeDispatch: authorizeDispatch,
+            usageRecorder: usageRecorder, diagnostics: diagnostics, onDispatchStarted: { [reportDispatch] in
+                reportDispatch?(.now)
+                continuation.yield(.requestStarted)
+            }, ordinaryPhysical: physical)
+        try Task.checkCancellation()
+        continuation.yield(.text(result.content))
+        if let reasoning = result.reasoning, !reasoning.isEmpty { continuation.yield(.reasoning(reasoning)) }
+        do { try Self.validateOrdinaryOutputTail(result) }
+        catch {
+            publishMetadata(result, to: continuation)
+            throw error
+        }
+        publish(result, textOnly: false, to: continuation)
+        return result
+    }
+
+    /// - Input: result of one actual ordinary stream or completion response.
+    /// - Output: no retry authority for incomplete/unverified output tails.
+    /// - What: only a clean terminal output-limit finish with real text can
+    ///   cause TurnEngine's separate host-originated continuation. Native
+    ///   fragments and incomplete/unknown payloads cannot execute or replay.
+    /// - Dependencies: actual DirectChatResult wire evidence and finish reason.
+    private static func validateOrdinaryOutputTail(_ result: DirectChatResult) throws {
+        guard StreamContinuationLogic.isCutByOutputLimit(finishReason: result.finishReason) else { return }
+        if result.nativeToolProgressObserved || !result.toolCalls.isEmpty {
+            if result.content.isEmpty { throw DirectStreamContinuationRefused() }
+            throw DirectStreamPartialReplyInterrupted()
+        }
+        guard result.wireEvidence == .cleanTerminal, result.reportedProviderError == nil,
+              ProviderResponseValidationLogic.hasVisibleContent(result.content)
+        else { throw DirectStreamPartialReplyInterrupted() }
     }
 
     /// - Input: история шага, схемы и приёмник событий.
@@ -69,6 +126,10 @@ struct DirectTransportAttempt {
     /// - What: проверяет допуск перед всеми POST и передаёт прогресс, отказы tools и тишину.
     /// - Dependencies: DirectRequestDispatch, DirectChatStreamer, DirectChatClient.
     func send(_ request: TurnRequest, to continuation: Sink) async throws -> DirectChatResult {
+        if let ordinaryCompaction {
+            return try await ordinaryCompaction.run(
+                request: request, attempt: self, continuation: continuation)
+        }
         // Each real dispatch emits its own start after the last safety check.
         // A blocked correction, reconnect or completion fallback emits none.
         let onDispatchStarted: @Sendable () -> Void = { [reportDispatch] in
@@ -93,6 +154,7 @@ struct DirectTransportAttempt {
                 reconnectSignal: reconnectSignal,
                 retryNow: retryNow,
                 quotaGate: quotaGate,
+                quotaProviders: ordinaryQuotaProviders, quotaDefaults: ordinaryQuotaDefaults ?? .standard,
                 onQuotaWait: { message in continuation.yield(.notice(message)) },
                 session: session,
                 onNotice: { notice in continuation.yield(.notice(notice)) },
@@ -119,6 +181,7 @@ struct DirectTransportAttempt {
                 authorizeDispatch: authorizeDispatch,
                 usageRecorder: usageRecorder,
                 onDispatchStarted: onDispatchStarted,
+                diagnostics: diagnostics, ordinaryPhysical: ordinaryPhysical,
                 onUpdate: { update in
                     continuation.yield(.text(update.content))
                     progress.publish(update, to: continuation)
@@ -130,10 +193,19 @@ struct DirectTransportAttempt {
                     if let usage = update.usage { continuation.yield(.usage(usage)) }
                 })
             try Task.checkCancellation()
+            if ordinaryPhysical != nil {
+                do { try Self.validateOrdinaryOutputTail(result) }
+                catch {
+                    publishMetadata(result, to: continuation)
+                    throw error
+                }
+            }
             publish(result, textOnly: rejectedTools.withLock { $0 }, to: continuation)
             return result
         } catch let error as DirectChatError {
             try Task.checkCancellation()
+            // No unobserved completion/dialect retry may escape the ordinary one-POST boundary.
+            guard ordinaryPhysical == nil else { throw error }
             guard case .http(let status, _) = error,
                   [400, 405, 422, 501].contains(status),
                   status == 501 || ModelRotationLogic.classify(error) == .broken else { throw error }

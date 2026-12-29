@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 import MyCoderCore
+import MyCoderStorage
 import MyCoderServices
 
 extension ChatPanelView {
@@ -23,14 +24,17 @@ extension ChatPanelView {
         instruction: TurnDelivery.Instruction,
         agentMode: AgentMode,
         isProjectlessTurn: Bool,
+        historyAdmission: DirectOpenAIHistoryAdmission,
         userTimeline: TurnTimeline? = nil,
         projectContinuationHandoff: ProjectContinuationHandoff? = nil,
-        projectContinuationNotice: Message? = nil
+        projectContinuationNotice: Message? = nil,
+        ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil
     ) async {
         let baseURL = primary.baseURL
         let apiKey = primary.apiKey
         let model = primary.model
         let phases = appState.environment.turnPhases
+        let recoveryFence = captureOrdinaryRecoveryUIFence()
         guard turn.assistantID == assistantID, turn.sessionID == sendSessionID,
               phases.isActive(turn), !Task.isCancelled else { return }
         let usageRecorder = preparation.onlyCurrentRequest
@@ -38,8 +42,9 @@ extension ChatPanelView {
         let rotationPresentation = appState.environment.directRotationPresentation
         rotationPresentation.capture(providerID: primary.providerID, modelID: primary.model, turn: turn, phases: phases)
         defer { rotationPresentation.release(turn: turn) }
+        var ordinaryPresentation: OrdinaryWirePresentationBinding?
         defer {
-            if Task.isCancelled {
+            if Task.isCancelled, phases.committedOrdinaryTerminalState(for: turn) == nil {
                 let buffer = currentAssistantTurn == turn ? streamingText : ""
                 _ = commitOpenAIDirectReply(for: turn, terminal: .cancelled) { row in
                     usageRecorder?.commit(into: &row, sessionID: turn.sessionID)
@@ -48,37 +53,73 @@ extension ChatPanelView {
                 }
                 clearOpenAIDirectPresentation(for: turn)
             }
+            if let ordinaryPresentation {
+                let abandonedReservation = phases.isOrdinaryTerminalReserved(turn)
+                messageStore.unbindOrdinaryWirePresentation(ordinaryPresentation)
+                if abandonedReservation, phases.isActive(turn) {
+                    _ = appState.endGeneration(turn, phase: .failed(reason:
+                        L.t("Some message changes were not saved. Copy important text before closing the chat.")))
+                    clearOpenAIDirectPresentation(for: turn)
+                }
+            }
         }
-        // Prior turns = everything strictly before the current user message.
-        // `dropLast(2)` was wrong: a warning notice inserted before the
-        // assistant placeholder cut a real answer out of history (audit P1).
-        let prior = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
-            guard !preparation.onlyCurrentRequest else { return [] }
-            let msgs = messageStore.messages(in: sendSessionID)
-            let modelHistory = ConversationCompactionLogic.historyForModel(msgs)
-            let history = DirectHistorySelectionLogic.priorTurns(from: modelHistory)
-            // A long transcript is replaced by the ledger inside
-            // `modelText`; do not also send twenty raw turns.
-            guard !SendContextPreparationLogic.replacesRawHistory(
-                preparation,
-                priorTurnCount: history.count
-            ) else { return [] }
-            return history.map { ChatHistoryBuilder.Turn(role: roleString($0.role), content: $0.content, isFinished: $0.isFinished) }
-        }
-        // E01 (Раздел 9 п.10(c)): carry REAL image bytes to the direct
-        // OpenAI-compatible path — they used to be silently dropped.
+        // The actual current human wire keeps attachments exactly once.
         let directParts = MessagePartsBuilder.build(text: modelText, files: files, images: images)
             .compactMap(\.openAICompatible)
-        // Tool-protocol preamble with the full tool list must reach ANY
-        // delivery path as the SYSTEM message, otherwise free/API models
-        // reply "I have no file access" because they never saw a tool list.
-        // Built once, before context compilation, so the pack and the
-        // wire carry the same instruction — see `sysPrompt` above.
+        let nativeTools = instruction.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(
+            modelID: model, providerID: primary.providerID,
+            providers: appState.serverProviders, customProviders: appState.customProviders))
+        let preparedOrdinary: PreparedOrdinaryDirectHistory?
+        let msgs: [DirectChatMessage]
+        if case .ordinary(let ordinaryHistoryInput) = historyAdmission {
+            do {
+                guard finishesTurn, !preparation.onlyCurrentRequest, let ordinaryPredecessorScope,
+                      isSettledOrdinaryPredecessorCurrent(ordinaryPredecessorScope, sessionID: sendSessionID)
+                else { throw OrdinaryDirectHistoryFailure.missingOwner }
+                let complete = try await OrdinaryDirectHistorySendService.prepare(ordinaryHistoryInput, turn: turn,
+                    modelText: modelText, directParts: directParts, system: instruction.text,
+                    dialect: nativeTools == nil ? .text : .native, bridge: appState.databaseBridge,
+                    store: messageStore, phases: phases, expectedScope: ordinaryPredecessorScope, diagnostics: .live)
+                ordinaryPresentation = complete.binding
+                preparedOrdinary = complete
+                msgs = complete.messages
+            } catch {
+                // Failed durable history/owner read means zero provider calls.
+                // Never fall back to the visible last messages or another chat.
+                guard phases.isActive(turn), !Task.isCancelled else { return }
+                let reason = (error as? OrdinaryDirectHistoryFailure) == .unresolvedPriorAttempt
+                    ? OrdinaryHistoryFailureCopy.priorAttemptHeld(appState.appLanguage, settling: false)
+                    : OrdinaryHistoryFailureCopy.preparationUnavailable(appState.appLanguage)
+                _ = commitOpenAIDirectReply(for: turn, terminal: .failed(reason: reason)) { row in
+                    row.content = reason
+                    row.isFinished = true
+                    row.setStreaming(false)
+                }
+                clearOpenAIDirectPresentation(for: turn)
+                return
+            }
+        } else {
+            guard isSettledOrdinaryPredecessorCurrent(ordinaryPredecessorScope, sessionID: sendSessionID) else {
+                failUnsettledOrdinaryDispatch(turn)
+                return
+            }
+            preparedOrdinary = nil
+            // Separate point/routed paths retain their existing context contract.
+            let prior = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
+                guard !preparation.onlyCurrentRequest else { return [] }
+                let msgs = messageStore.messages(in: sendSessionID)
+                let history = DirectHistorySelectionLogic.priorTurns(from: ConversationCompactionLogic.historyForModel(msgs))
+                guard !SendContextPreparationLogic.replacesRawHistory(
+                    preparation, priorTurnCount: history.count
+                ) else { return [] }
+                return history.map {
+                    ChatHistoryBuilder.Turn(role: roleString($0.role), content: $0.content, isFinished: $0.isFinished)
+                }
+            }
+            msgs = ChatHistoryBuilder.messages(systemPrompt: instruction.text, priorTurns: prior,
+                userText: modelText, parts: directParts.isEmpty ? nil : directParts)
+        }
         let projectRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: sendSessionID) }
-        let msgs = ChatHistoryBuilder.messages(
-            systemPrompt: instruction.text, priorTurns: prior, userText: modelText,
-            parts: directParts.isEmpty ? nil : directParts
-        )
         // Only publish the placeholder once a POST actually starts.
         let providerName = appState.customProviders.first(where: { $0.id == primary.providerID })?.name
         let waitingText = SendStatusText.waitingForResponse(modelID: model, providerName: providerName)
@@ -133,6 +174,9 @@ extension ChatPanelView {
         guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
         // Ротация, повторы и разбор стрима живут в Services; UI только
         // применяет события (книга, п. 2.2/3.1).
+        let ordinaryCompaction = preparedOrdinary.map { prepared in
+            installedOrdinaryCompactionSession(prepared: prepared, fence: recoveryFence, phases: phases)
+        }
         let transport = RotatingChatTransport(
             targets: rotationTargets,
             currentTargets: {
@@ -147,11 +191,17 @@ extension ChatPanelView {
                 let local = LocalProviderLogic.load(defaults: appState.defaults)
                 try DirectRequestDispatch.validate(primary, custom: custom, local: local)
                 try DirectRequestDispatch.validate(target, custom: custom, local: local)
+                if let preparedOrdinary {
+                    try preparedOrdinary.admitDispatch(store: messageStore, phases: phases)
+                } else if !isSettledOrdinaryPredecessorCurrent(ordinaryPredecessorScope, sessionID: sendSessionID) {
+                    throw OrdinaryDirectHistoryFailure.unresolvedPriorAttempt
+                }
             },
             onProviderHealth: { report in
                 appState.environment.providerHealth.record(report)
             },
             usageRecorder: usageRecorder,
+            ordinaryCompaction: ordinaryCompaction,
             retryNow: phases.retrySignal(for: turn),
             consoleSessionID: sendSessionID,
             console: appState.environment.console,
@@ -172,7 +222,7 @@ extension ChatPanelView {
                       self.currentAssistantMessageID == assistantID else { return }
                 self.silenceReconnectMessage = message
             },
-            advisor: appState.effectiveContextMode == .orchestrator
+            advisor: historyAdmission.usesOrchestratorAdvice
                 ? { target, error in await TurnSupportModels.live.rotationAdvice(model: target.model, error: error) }
                 : nil,
             onSwitch: { from, to, reason in
@@ -198,15 +248,12 @@ extension ChatPanelView {
         // в ходе без нативных tools (п. 2.1).
         let planWorkspaceRedirect = executor.planWorkspaceRedirect
         let repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
-        let nativeTools = instruction.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(
-            modelID: model, providerID: primary.providerID,
-            providers: appState.serverProviders, customProviders: appState.customProviders))
         do {
             let completion = try await DirectTurnService.run(
                 messages: msgs, model: model, nativeTools: nativeTools,
                 transport: transport, tools: tools, repairer: repairer,
                 sessionID: sendSessionID, phases: phases, turn: turn, backgroundCommands: backgroundCommands,
-                userTimeline: userTimeline
+                userTimeline: userTimeline, historyCapture: preparedOrdinary?.capture
             ) { event in
                 await self.reduceEngineEvent(
                     event, assistantID: assistantID, sessionID: sendSessionID,
@@ -219,9 +266,14 @@ extension ChatPanelView {
             // после последнего ответа модели.
             userTimeline?.beginDelivery()
             let settled = await MainActor.run {
-                guard self.appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return false }
+                let durableTerminal = phases.committedOrdinaryTerminalState(for: turn)
+                guard phases.isActive(turn), !Task.isCancelled || durableTerminal != nil else { return false }
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
-                let committed = self.commitOpenAIDirectReply(for: turn, terminal: finishesTurn ? .finished : nil) { msg in
+                let terminal: TurnPhase? = finishesTurn
+                    ? (preparedOrdinary != nil && completion != .finalAnswer
+                       ? .failed(reason: OrdinaryHistoryFailureCopy.noFinalAnswer(self.appState.appLanguage)) : .finished)
+                    : nil
+                let committed = self.commitOpenAIDirectReply(for: turn, terminal: terminal) { msg in
                     msg.content = ToolProtocolStripping.visibleText(from: engineState.finalText)
                     msg.usage = engineState.finalUsage
                     usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
@@ -243,15 +295,44 @@ extension ChatPanelView {
                 // A superseded attempt does not announce success for its successor.
                 guard committed, phases.turn(for: turn.sessionID) == turn else { return false }
                 if finishesTurn && completion == .finalAnswer { self.recordCompletion(turn) }
-                return true
+                return preparedOrdinary == nil || completion == .finalAnswer
             }
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: settled) }
         } catch {
             userTimeline?.beginDelivery()
-            let cancelled = Task.isCancelled || error is CancellationError
+            let durableTerminal = phases.committedOrdinaryTerminalState(for: turn)
+            // A cancellation after the exact completed ledger committed cannot
+            // reinterpret that already accepted answer as a stopped reply.
+            if durableTerminal == .completed, preparedOrdinary != nil {
+                let saved = await MainActor.run {
+                    guard phases.isActive(turn) else { return false }
+                    let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
+                    let committed = self.commitOpenAIDirectReply(for: turn, terminal: .finished) { msg in
+                        msg.content = ToolProtocolStripping.visibleText(from: engineState.finalText)
+                        msg.usage = engineState.finalUsage
+                        usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
+                        msg.rawResponses = engineState.allRawEvents.isEmpty ? nil : engineState.allRawEvents
+                        msg.parts = self.mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
+                            timeline: engineState.timelineParts, answer: engineState.finalText))
+                        msg.reasoning = reasoning ?? ""
+                        msg.reasoningStartedAt = engineState.reasoningStartedAt
+                        msg.reasoningEndedAt = reasoning == nil ? nil : Date()
+                    }
+                    if committed, let winner = transport.lastSuccessfulAssignment() {
+                        rotationPresentation.recordCompleted(winner, for: turn, didWriteOwnAssistant: true, phases: phases)
+                    }
+                    self.clearOpenAIDirectPresentation(for: turn)
+                    if committed && phases.turn(for: turn.sessionID) == turn { self.recordCompletion(turn) }
+                    return committed
+                }
+                if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: saved) }
+                return
+            }
+            let cancelled = error is CancellationError || (Task.isCancelled && durableTerminal == nil)
             await MainActor.run {
                 self.settleOpenAIDirectFailure(error, cancelled: cancelled, for: turn, finishesTurn: finishesTurn,
-                                               engineState: engineState, usageRecorder: usageRecorder)
+                                               engineState: engineState, usageRecorder: usageRecorder,
+                                               isOrdinaryHistory: preparedOrdinary != nil)
             }
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
         }
@@ -264,7 +345,8 @@ extension ChatPanelView {
     @MainActor
     package func settleOpenAIDirectFailure(
         _ error: Error, cancelled: Bool, for turn: TurnPhaseCenter.Turn, finishesTurn: Bool,
-        engineState: DirectTurnEngineState, usageRecorder: DirectAttemptUsageRecorder?
+        engineState: DirectTurnEngineState, usageRecorder: DirectAttemptUsageRecorder?,
+        isOrdinaryHistory: Bool = false
     ) {
         let terminal: TurnPhase = cancelled ? .cancelled : .failed(reason: error.localizedDescription)
         guard self.appState.environment.turnPhases.isActive(turn) else { return }
@@ -305,12 +387,19 @@ extension ChatPanelView {
         } else {
             _ = self.commitOpenAIDirectReply(for: turn, terminal: closesTurn ? terminal : nil) { msg in
                 usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
-                ProjectContinuationEvidence.recordTransportFailure(
-                    &msg, finalText: engineState.finalText, timeline: engineState.timelineParts,
-                    reasoning: DirectChatClient.mergedReasoning(engineState.reasoningChunks),
-                    reasoningStartedAt: engineState.reasoningStartedAt,
-                    hostFailure: "Local model error: \(error.localizedDescription)",
-                    reasoningOnlyPlaceholder: L.t(AppLocalizationKey.locGenerationStopped))
+                if isOrdinaryHistory {
+                    // A generic failed ordinary ledger terminal is not an interruption.
+                    msg.content = "Local model error: \(error.localizedDescription)"
+                    msg.isFinished = true
+                    msg.setStreaming(false)
+                } else {
+                    ProjectContinuationEvidence.recordTransportFailure(
+                        &msg, finalText: engineState.finalText, timeline: engineState.timelineParts,
+                        reasoning: DirectChatClient.mergedReasoning(engineState.reasoningChunks),
+                        reasoningStartedAt: engineState.reasoningStartedAt,
+                        hostFailure: "Local model error: \(error.localizedDescription)",
+                        reasoningOnlyPlaceholder: L.t(AppLocalizationKey.locGenerationStopped))
+                }
             }
         }
         if closesTurn { self.clearOpenAIDirectPresentation(for: turn) }
@@ -328,7 +417,13 @@ extension ChatPanelView {
         let phases = appState.environment.turnPhases
         if let terminal {
             return messageStore.deliverTerminalAssistantReply(
-                for: turn, phases: phases, finish: { appState.endGeneration($0, phase: terminal) }, fill: fill)
+                for: turn, phases: phases, ordinaryTerminal: phases.committedOrdinaryTerminalState(for: turn),
+                finish: {
+                    let effective: TurnPhase = terminal == .finished && !messageStore.ordinaryTerminalPresentationSaved($0)
+                        ? .failed(reason: L.t("Some message changes were not saved. Copy important text before closing the chat."))
+                        : terminal
+                    return appState.endGeneration($0, phase: effective)
+                }, fill: fill)
         }
         return messageStore.updateLiveAssistantReply(for: turn, phases: phases, fill: fill)
     }

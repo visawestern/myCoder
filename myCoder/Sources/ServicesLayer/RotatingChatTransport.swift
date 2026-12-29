@@ -15,6 +15,7 @@ package final class RotatingChatTransport: ChatTransport {
     private let authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)?
     private let onProviderHealth: (@MainActor @Sendable (ProviderHealthReport) -> Void)?
     private let usageRecorder: DirectAttemptUsageRecorder?
+    private let ordinaryCompaction: OrdinaryDirectCompactionSession?
     private let session: URLSession?
     private let retryNow: RetryNowSignal?
     /// Часы тишины стрима (книга, п. 1.3): порог карточки и её действия.
@@ -54,6 +55,7 @@ package final class RotatingChatTransport: ChatTransport {
                  authorizeTarget: (@MainActor @Sendable (RotationTarget) throws -> Void)? = nil,
                  onProviderHealth: (@MainActor @Sendable (ProviderHealthReport) -> Void)? = nil,
                  usageRecorder: DirectAttemptUsageRecorder? = nil,
+                 ordinaryCompaction: OrdinaryDirectCompactionSession? = nil,
                  session: URLSession? = nil,
                  retryNow: RetryNowSignal? = nil,
                  consoleSessionID: String? = nil,
@@ -75,6 +77,7 @@ package final class RotatingChatTransport: ChatTransport {
         self.authorizeTarget = authorizeTarget
         self.onProviderHealth = onProviderHealth
         self.usageRecorder = usageRecorder
+        self.ordinaryCompaction = ordinaryCompaction
         self.session = session
         self.retryNow = retryNow
         self.consoleSessionID = consoleSessionID
@@ -119,6 +122,14 @@ package final class RotatingChatTransport: ChatTransport {
     /// - Dependencies: `RequestRetryPolicy`, `ModelRotationRunner`.
     private func run(request: TurnRequest,
                      continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) async throws -> DirectChatResult {
+        if ordinaryCompaction != nil, request.ordinaryIteration == .confirmedOutputContinuation {
+            // The previous actually dispatched target owns this tail. Do not
+            // silently restart the partially answered request on another model.
+            guard let target = lastTarget.withLock({ $0 }) else { throw DirectStreamPartialReplyInterrupted() }
+            let result = try await attempt(target: target, request: request, continuation: continuation)
+            recordSuccessful(result, target: target, continuation: continuation)
+            return result
+        }
         // Keep the captured primary. The backup list can change even during a solo retry.
         var runner = ModelRotationRunner(targets: targets, store: cooldowns,
                                          now: rotationNow, sleep: rotationSleep)
@@ -131,7 +142,9 @@ package final class RotatingChatTransport: ChatTransport {
             continuation.yield(.notice("⚠︎ " + notice.text))
         }
         runner.retryNow = retryNow
-        runner.reduceRequest = { [fixes] target in fixes.reduce(model: target.model) }
+        if ordinaryCompaction == nil {
+            runner.reduceRequest = { [fixes] target in fixes.reduce(model: target.model) }
+        }
         runner.advisor = advisor
         runner.previous = lastTarget.withLock { $0 }
         let report: (RotationEvent) -> Void = { event in
@@ -153,15 +166,24 @@ package final class RotatingChatTransport: ChatTransport {
         }, operation: { target in
             try await self.attempt(target: target, request: request, continuation: continuation)
         })
-        lastTarget.withLock { $0 = outcome.target }
-        let verified = outcome.value.wireEvidence == .cleanTerminal
-            ? ModelAssignment(providerID: outcome.target.providerID, modelID: outcome.target.model) : nil
+        recordSuccessful(outcome.value, target: outcome.target, continuation: continuation)
+        return outcome.value
+    }
+
+    /// - Input: actual successful physical route result and engine sink.
+    /// - Output: last target and explicit verified answer origin.
+    /// - What: record only clean terminal assignment; tail uses the actual prior target.
+    /// - Dependencies: mutex state and TransportEvent.repairResponseOrigin.
+    private func recordSuccessful(_ result: DirectChatResult, target: RotationTarget,
+                                  continuation: AsyncThrowingStream<TransportEvent, Error>.Continuation) {
+        lastTarget.withLock { $0 = target }
+        let verified = result.wireEvidence == .cleanTerminal
+            ? ModelAssignment(providerID: target.providerID, modelID: target.model) : nil
         lastVerifiedAnswer.withLock { $0 = verified }
         if let verified {
             continuation.yield(.repairResponseOrigin(
                 ToolCallRepairSource(providerID: verified.providerID, modelID: verified.modelID)))
         }
-        return outcome.value
     }
 
     /// - Input: цель, запрос и поток событий.
@@ -191,6 +213,7 @@ package final class RotatingChatTransport: ChatTransport {
             }
             attempt.reportDispatch = { instant in dispatch.withLock { $0 = instant } }
             attempt.usageRecorder = usageRecorder
+            attempt.ordinaryCompaction = ordinaryCompaction
             let result = try await attempt.send(request, to: continuation)
             if !Task.isCancelled, let dispatchedAt = dispatch.withLock({ $0 }) {
                 let state = result.reportedProviderError.map {

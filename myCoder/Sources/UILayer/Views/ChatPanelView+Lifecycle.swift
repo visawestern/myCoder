@@ -1,4 +1,5 @@
 import SwiftUI
+import MyCoderStorage
 
 /// Жизненный цикл панели чата: выбор и загрузка сессии, профиль прогрева
 /// markdown и подписки при появлении. Вынесено из ChatPanelView+Scroll.swift:
@@ -103,41 +104,53 @@ extension ChatPanelView {
         messageQueue.setOnDiscard { queued in
             appState.environment.expectedTasks.settleQueuedDirective(queued, as: .cancelled)
         }
-        messageQueue.setOnProcess { queued in
-            let target = queued.sessionID.flatMap { id in
-                appState.sessions.first { $0.id == id }
-            } ?? appState.selectedSession
+        messageQueue.setOnProcess(mayProcess: { queued in
+            let target = queued.sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id
+            let activity = appState.environment.workspaceActivity
+            return !activity.hasReservation(target, for: appState.environment.turnPhases)
+                && admitSettledOrdinaryPredecessor(sessionID: target, report: false)
+        }, waitsForAdmission: true) { queued in
+            guard let claim = messageQueue.processingClaim(for: queued.id) else { return }
+            let targetID = queued.sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id
+            let target = targetID.flatMap { id in appState.sessions.first { $0.id.utf8.elementsEqual(id.utf8) } }
+                ?? appState.selectedSession
             guard SubagentChatAccessLogic.canCompose(target) else {
                 appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
-                messageQueue.enqueue(
-                    text: queued.text,
-                    files: queued.files,
-                    images: queued.images,
-                    type: queued.type,
-                    sessionID: queued.sessionID,
-                    expectedTaskID: queued.expectedTaskID,
-                    queuedSince: queued.queuedSince
-                )
+                messageQueue.finishProcessing(claim)
                 return
             }
-            // F-ET-5: inline-директива фактически отправляется — задача
-            // завершена (queuedInline → done), а не висит вечно.
-            if let taskID = queued.expectedTaskID, let taskSessionID = queued.sessionID {
-                appState.environment.expectedTasks.update(id: taskID, sessionID: taskSessionID) { stored in
-                    _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
-                }
+            let predecessor: OrdinaryStoredHistoryScope?
+            do { predecessor = try captureSettledOrdinaryPredecessor(sessionID: targetID) }
+            catch {
+                messageQueue.finishProcessing(claim)
+                return
             }
-            // Tracked in `currentTask` so Stop cancels a queued turn too
-            // (audit 2026-12-11, F11).
+            let activity = appState.environment.workspaceActivity
+            guard let reservation = activity.reserve(targetID, for: appState.environment.turnPhases) else {
+                messageQueue.finishProcessing(claim)
+                return
+            }
+            // Synchronous shared reservation closes the gap before this Task
+            // starts. A composer cannot reserve and clear the same chat draft.
+            // Reserve one queue item across the async send. Its original ID,
+            // task, and queuedSince remain intact until actual admission.
             self.currentTask = Task {
-                await self.sendDirectly(
-                    text: queued.text,
-                    files: queued.files,
-                    images: queued.images,
-                    agentModeOverride: queued.type.toAgentMode,
-                    sessionID: queued.sessionID,
-                    queuedSince: queued.queuedSince
-                )
+                await self.sendDirectly(text: queued.text, files: queued.files, images: queued.images,
+                    agentModeOverride: queued.type.toAgentMode, sessionID: targetID,
+                    queuedSince: queued.queuedSince, queuedAdmission: {
+                        guard messageQueue.acknowledgeProcessing(claim) else { return false }
+                        if let taskID = queued.expectedTaskID, let taskSessionID = queued.sessionID {
+                            appState.environment.expectedTasks.update(id: taskID, sessionID: taskSessionID) { stored in
+                                _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
+                            }
+                        }
+                        return true
+                    }, capturedPredecessor: predecessor, predecessorWasCaptured: true)
+                activity.release(targetID, token: reservation)
+                if messageQueue.finishProcessingAfterReservationRelease(claim), !appState.isLoading,
+                   isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: targetID) {
+                    messageQueue.processNext()
+                }
             }
         }
         // Notes about dispatched parallel tasks are ordinary persisted

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import MyCoderStorage
 
 /// Everything the send coordinator needs after validation, session selection
 /// and the optimistic user bubble. A nil result means the send was rejected
@@ -24,6 +25,10 @@ package struct DirectSendPreparationResult {
     package var earlySendInfo: MessageSendInfo
     package var collectionMode: ContextMode = .normal
     package var projectContinuationHandoff: ProjectContinuationHandoff? = nil
+    package var capturedRoutingMode: ModelRoutingMode = .single
+    /// Exact directory captured for the selected ordinary direct chat (not today's workspace).
+    package var ordinaryHistoryDirectory: String?
+    package var ordinaryPredecessorScope: OrdinaryStoredHistoryScope?
     package var collectionRecordingOwner: ContextCollectionRecordingOwner? = nil
     /// Файлы, приложенные в прошлых сообщениях чата: перечитываются с диска
     /// каждый ход (модель видит текущую версию, а не снимок в истории).
@@ -68,9 +73,11 @@ extension ChatPanelView {
         agentModeOverride: AgentMode?,
         retryPlan: SessionBusyRetryLogic.RetryPlan?,
         existingUserMessageID: String?,
-        explicitSessionID: String?
+        explicitSessionID: String?, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
+        queuedAdmission: (@MainActor () -> Bool)? = nil
     ) async -> DirectSendPreparationResult? {
         let collectionMode = appState.effectiveContextMode
+        let capturedRoutingMode = appState.modelRoutingConfiguration.mode
         let capturedProviderID = appState.selectedProviderID
         let capturedModelID = appState.effectiveSelectedModel()
         if let error = SendReadinessLogic.connectionValidationError(
@@ -80,6 +87,11 @@ extension ChatPanelView {
             localProviderIDs: appState.localProviderIDs,
             serverProviderIDs: appState.serverProviders.map(\.id)
         ) {
+            if queuedAdmission != nil {
+                appState.shellActionNotice = error
+                appState.shellActionNoticeTone = .warning
+                return nil
+            }
             await MainActor.run {
                 self.recordRejectedSend(
                     text: text,
@@ -112,6 +124,11 @@ extension ChatPanelView {
             providerID: sendOptions.providerID,
             effectiveModelID: capturedModelID
         ) {
+            if queuedAdmission != nil {
+                appState.shellActionNotice = error
+                appState.shellActionNoticeTone = .warning
+                return nil
+            }
             await MainActor.run {
                 self.recordRejectedSend(
                     text: text,
@@ -140,21 +157,24 @@ extension ChatPanelView {
         // can span a chat switch (background generation), so the turn must
         // capture its session now and never read the visible one again.
         let turnSessionID: String? = explicitSessionID
-            ?? retryPlan?.sessionID
-            ?? messageStore.currentSessionID
-            ?? appState.selectedSession?.id
+        let initialPredecessor = capturedPredecessor
+        guard isSettledOrdinaryPredecessorCurrent(initialPredecessor, sessionID: turnSessionID) else {
+            reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
+            return nil
+        }
         // The context collection must use the project of the OPEN CHAT, not
         // the globally selected workspace (user check 2026-11-08: a myCoder
         // chat collected llama.cpp context because llama.cpp was selected).
         // The session owns its project; the workspace is only the fallback
         // for chats that do not have one yet.
-        let sessionProjectRoot = await MainActor.run { () -> String in
+        let capturedSessionDirectory = await MainActor.run { () -> String? in
             guard let turnSessionID,
-                  let session = appState.sessions.first(where: { $0.id == turnSessionID }) else {
-                return ""
+                  let session = appState.sessions.first(where: { $0.id.utf8.elementsEqual(turnSessionID.utf8) }) else {
+                return nil
             }
             return session.directory
         }
+        let sessionProjectRoot = capturedSessionDirectory ?? ""
         let capturedProjectRoot = SessionProjectRootLogic.resolve(
             sessionDirectory: sessionProjectRoot,
             selectedWorkspacePath: appState.selectedWorkspace?.path
@@ -170,14 +190,26 @@ extension ChatPanelView {
         // before it continues: the turn waits for that compaction, otherwise
         // the history would be built from messages that are about to be
         // replaced by a summary.
-        await awaitModelSwitchCompactionIfNeeded()
-        // Only ordinary dialogue reuses transcript and previously attached files.
-        // Point requests operate on the current selection without compacting the visible history.
-        if collectionMode == .normal {
-            await autoCompactIfNeeded(route: route, sessionID: turnSessionID)
+        let ordinaryDirect = collectionMode == .normal && capturedRoute.primary != nil
+            && capturedRoutingMode != .perRole
+        // Ordinary direct history is budgeted at the actual POST from the full
+        // ledger, never by the old visible-feed summary or re-reading prior files.
+        guard isSettledOrdinaryPredecessorCurrent(initialPredecessor, sessionID: turnSessionID) else {
+            reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
+            return nil
+        }
+        if ordinaryDirect {
+            stopSupersededLegacyCompaction(sessionID: turnSessionID)
+        } else {
+            await awaitModelSwitchCompactionIfNeeded()
+            guard isSettledOrdinaryPredecessorCurrent(initialPredecessor, sessionID: turnSessionID) else {
+                reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
+                return nil
+            }
+            if collectionMode == .normal { await autoCompactIfNeeded(route: route, sessionID: turnSessionID) }
         }
         let priorWork = await MainActor.run { () -> (attached: [FileInfo], focus: [String]) in
-            guard collectionMode == .normal else { return ([], []) }
+            guard collectionMode == .normal, !ordinaryDirect else { return ([], []) }
             let msgs = messageStore.messages(in: turnSessionID)
             return (
                 AttachedFilePromptLogic.priorFiles(in: msgs.filter { $0.role == .user }.map { (files: $0.files, parts: $0.parts) }),
@@ -217,6 +249,23 @@ extension ChatPanelView {
             sessionID: turnSessionID
         )
         let sendSessionID = earlyPreparedSessionID ?? turnSessionID
+        guard sendSessionID != nil else {
+            reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
+            return nil
+        }
+        let predecessorScope: OrdinaryStoredHistoryScope?
+        do {
+            if let initialPredecessor {
+                guard isSettledOrdinaryPredecessorCurrent(initialPredecessor, sessionID: sendSessionID)
+                else { throw OrdinarySuccessorAdmission.Hold.unresolved }
+                predecessorScope = initialPredecessor
+            } else {
+                predecessorScope = try captureSettledOrdinaryPredecessor(sessionID: sendSessionID)
+            }
+        } catch {
+            reportHeldOrdinaryPredecessor(error)
+            return nil
+        }
         // The context-assembly journal belongs to the chat that started the
         // turn (C1): open it only now that the session id is known, then close
         // the request stage with the real history/project facts.
@@ -251,7 +300,17 @@ extension ChatPanelView {
         )
         var appendedUserMessageID: String?
         var collectionRecordingOwner: ContextCollectionRecordingOwner?
-        await MainActor.run {
+        var queueWithdrew = false
+        let appended = await MainActor.run { () -> Bool in
+            guard !Task.isCancelled,
+                  isSettledOrdinaryPredecessorCurrent(predecessorScope, sessionID: sendSessionID) else { return false }
+            // Exact queue handoff is consumed only in the final pre-append actor
+            // segment, after all prior physical/owner checks. A withdrawn or
+            // still-held item creates neither a second user row nor a POST.
+            guard queuedAdmission?() != false else {
+                queueWithdrew = true
+                return false
+            }
             if messageStore.currentSessionID == nil, let sendSessionID {
                 messageStore.currentSessionID = sendSessionID
             }
@@ -282,6 +341,11 @@ extension ChatPanelView {
             }
             collectionRecordingOwner = contextCollectionRecordingOwner(messageID: appendedUserMessageID ?? originalID,
                 sessionID: sendSessionID, projectRoot: capturedProjectRoot)
+            return true
+        }
+        guard appended else {
+            if !queueWithdrew, !Task.isCancelled { reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved) }
+            return nil
         }
         var handoff: ProjectContinuationHandoff?
         if collectionMode != .normal, retryPlan == nil, let sendSessionID, let appendedUserMessageID,
@@ -318,9 +382,21 @@ extension ChatPanelView {
         )
         result.collectionMode = collectionMode
         result.projectContinuationHandoff = handoff
+        result.ordinaryPredecessorScope = predecessorScope
+        result.capturedRoutingMode = capturedRoutingMode
         result.collectionRecordingOwner = collectionRecordingOwner
         result.priorAttachedFiles = priorWork.attached
         result.focusFiles = priorWork.focus
+        if ordinaryDirect, let sendSessionID {
+            if turnSessionID?.utf8.elementsEqual(sendSessionID.utf8) == true,
+               let capturedSessionDirectory {
+                result.ordinaryHistoryDirectory = capturedSessionDirectory
+            } else {
+                result.ordinaryHistoryDirectory = await MainActor.run {
+                    appState.sessions.first(where: { $0.id.utf8.elementsEqual(sendSessionID.utf8) })?.directory
+                }
+            }
+        }
         return result
     }
     /// - Input: `role`.

@@ -38,7 +38,8 @@ extension MessageStore {
     package func stopAssistantReply(for turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
                                     streamingText: String, placeholder: String,
                                     finish: (TurnPhaseCenter.Turn) -> Bool) -> Bool {
-        deliverTerminalAssistantReply(for: turn, phases: phases, finish: finish) { row in
+        guard !phases.isOrdinaryTerminalReserved(turn) else { return false }
+        return deliverTerminalAssistantReply(for: turn, phases: phases, finish: finish) { row in
             row.pendingApprovals.removeAll()
             MessageResponseMergeLogic.finalizeStoppedResponse(
                 &row, streamingText: streamingText, placeholder: placeholder)
@@ -212,17 +213,35 @@ extension MessageStore {
     package func deliverTerminalAssistantReply(
         for turn: TurnPhaseCenter.Turn,
         phases: TurnPhaseCenter,
+        ordinaryTerminal: OrdinaryWireHistory.TurnState? = nil,
         finish: (TurnPhaseCenter.Turn) -> Bool,
         fill: (inout Message) -> Void
     ) -> Bool {
+        let terminalState = ordinaryTerminalLedgerState(for: turn)
+        // The once-claimed model outcome owns terminal presentation only
+        // after the exact ledger checkpoint succeeded.
+        if phases.isOrdinaryTerminalReserved(turn) {
+            guard let ordinaryTerminal, ordinaryTerminal == terminalState,
+                  phases.committedOrdinaryTerminalState(for: turn) == ordinaryTerminal else { return false }
+        } else if ordinaryTerminal != nil { return false }
         let applied = updateLiveAssistantReply(for: turn, phases: phases) { row in
             fill(&row)
-            row.isFinished = true
-            row.setStreaming(false)
+            if terminalState == .interrupted { row.finishInterrupted() }
+            else {
+                row.isFinished = true
+                row.setStreaming(false)
+            }
         }
         guard phases.isActive(turn) else { return false }
+        let ordinarySaved = ordinaryTerminalPresentationSaved(turn)
+        if let ordinaryTerminal {
+            // Armed only now, after the actual body write and any synchronous
+            // observer notifications. No generic phase event can consume the
+            // terminal outcome during the preceding storage suspension.
+            guard phases.admitOrdinaryTerminalPresentation(ordinaryTerminal, for: turn) else { return false }
+        }
         let closed = finish(turn)
-        return applied && closed && phases.turn(for: turn.sessionID) == turn && !phases.isActive(turn)
+        return applied && ordinarySaved && closed && phases.turn(for: turn.sessionID) == turn && !phases.isActive(turn)
     }
 
     /// - Input: the destination row ID, its originating turn, phase owner, and mutation.
@@ -237,7 +256,7 @@ extension MessageStore {
               let origin = uniqueMessageUpdate(id: id, in: turn.sessionID ?? ""),
               origin.role == .assistant else { return }
         applyUpdate(origin, stillAllowed: { phases.isActive(turn) },
-                    recordingLocalPreparation: recordingLocalPreparation, mutate: mutate)
+                    recordingLocalPreparation: recordingLocalPreparation, wireOrigin: turn, mutate: mutate)
     }
 
     /// - Input: captured row identity, time-sensitive permit, and mutation.
@@ -246,7 +265,10 @@ extension MessageStore {
     /// - Dependencies: `findCurrentMessageUpdate`, `StreamingMessageWriter`.
     private func applyUpdate(_ origin: MessageUpdateOrigin, stillAllowed: () -> Bool = { true },
                              recordingLocalPreparation: RecordedLocalPreparationRowWrite? = nil,
+                             wireOrigin: TurnPhaseCenter.Turn? = nil,
                              mutate: (inout Message) -> Void) {
+        let ordinaryBinding = ordinaryWireBinding(sessionID: origin.sessionID, assistantID: origin.id)
+        guard ordinaryBinding == nil || ordinaryBinding?.turn == wireOrigin else { return }
         let notifiedSynchronously: Bool
         if origin.sessionID != visibleKey {
             notifiedSynchronously = false
@@ -260,7 +282,8 @@ extension MessageStore {
         // A synchronous subscriber can move, remove or replace the row.
         // Background and coalesced/deferred updates keep the indexed path.
         guard let slot = notifiedSynchronously ? findCurrentMessageUpdate(origin) : origin.slot,
-              stillAllowed() else { return }
+              stillAllowed(), ordinaryBindingIsCurrent(ordinaryBinding, sessionID: origin.sessionID,
+                                                       assistantID: origin.id) else { return }
         let updated: Message
         let key = origin.sessionID
         // Check the real key before the inout mutation. A dictionary write
@@ -285,7 +308,9 @@ extension MessageStore {
             }
             updated = feeds[key]!.detachedStreaming[index]
         }
-        if !key.isEmpty { streamingWriter.note(updated, sessionID: key) }
+        if !key.isEmpty {
+            streamingWriter.note(updated, sessionID: key, scopedWrite: ordinaryBinding.map(scopedOrdinaryWireWrite))
+        }
         if origin.slot.isDetached || slot.isDetached || origin.wasStreaming != updated.isStreaming {
             refreshStreamingSessions()
         }
@@ -323,13 +348,14 @@ extension MessageStore {
     /// - What: rejects even a duplicate spread across the rendered and detached lanes.
     /// - Dependencies: `feeds`, `MessageUpdateOrigin`.
     private func uniqueMessageUpdate(id: String, in sessionID: String) -> MessageUpdateOrigin? {
-        guard let feed = feeds[sessionID] else { return nil }
+        guard feeds.keys.contains(where: { $0.utf8.elementsEqual(sessionID.utf8) }),
+              let feed = feeds[sessionID] else { return nil }
         var match: MessageUpdateOrigin?
-        for (index, message) in feed.messages.enumerated() where message.id == id {
+        for (index, message) in feed.messages.enumerated() where message.id.utf8.elementsEqual(id.utf8) {
             guard match == nil else { return nil }
             match = MessageUpdateOrigin(sessionID: sessionID, slot: .rendered(index), message: message)
         }
-        for (index, message) in feed.detachedStreaming.enumerated() where message.id == id {
+        for (index, message) in feed.detachedStreaming.enumerated() where message.id.utf8.elementsEqual(id.utf8) {
             guard match == nil else { return nil }
             match = MessageUpdateOrigin(sessionID: sessionID, slot: .detached(index), message: message)
         }

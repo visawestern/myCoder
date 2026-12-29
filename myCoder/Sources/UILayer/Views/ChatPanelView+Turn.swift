@@ -3,6 +3,7 @@ import AppKit
 
 import MyCoderCore
 import MyCoderServices
+import MyCoderStorage
 
 extension ChatPanelView {
     /// - Input: текст, файлы, изображения, режим, retry-параметры, id, время очереди и глубина quality gate.
@@ -23,17 +24,48 @@ extension ChatPanelView {
         goalVerifyDepth: Int = 0,
         queuedSince: TurnTimeline.QueueStart? = nil,
         retryTimeline: TurnTimeline? = nil,
-        includeGuide: Bool? = nil
+        includeGuide: Bool? = nil,
+        queuedAdmission: (@MainActor () -> Bool)? = nil,
+        capturedPredecessor: OrdinaryStoredHistoryScope? = nil, predecessorWasCaptured: Bool = false
     ) async {
         guard !Task.isCancelled else { return }
-        let gateSessionID = explicitSessionID ?? retryPlan?.sessionID ?? appState.selectedSession?.id
+        let gateSessionID = predecessorWasCaptured ? explicitSessionID
+            : explicitSessionID ?? retryPlan?.sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id
         let activity = appState.environment.workspaceActivity
         guard appState.canModifyWorkspaceChat(gateSessionID),
               let reservation = activity.reserve(gateSessionID, for: appState.environment.turnPhases) else { return }
-        defer { activity.release(gateSessionID, token: reservation) }
+        let predecessor: OrdinaryStoredHistoryScope?
+        do {
+            if predecessorWasCaptured {
+                guard isSettledOrdinaryPredecessorCurrent(capturedPredecessor, sessionID: gateSessionID)
+                else { throw OrdinarySuccessorAdmission.Hold.unresolved }
+                predecessor = capturedPredecessor
+            } else { predecessor = try captureSettledOrdinaryPredecessor(sessionID: gateSessionID) }
+        }
+        catch {
+            activity.release(gateSessionID, token: reservation)
+            reportHeldOrdinaryPredecessor(error)
+            return
+        }
+        defer {
+            activity.release(gateSessionID, token: reservation)
+            if !appState.isLoading, isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: gateSessionID) {
+                messageQueue.processNext()
+            }
+        }
+        guard !Task.isCancelled else { return }
         if AnswerQualityGate.userOrderedNoStop(in: text) {
             NoStopOrderStore.setOrdered(sessionID: gateSessionID ?? "")
         }
+        var queuedWasAdmitted = queuedAdmission == nil
+        let markQueuedAdmission: (@MainActor () -> Bool)?
+        if let queuedAdmission {
+            markQueuedAdmission = {
+                guard queuedAdmission() else { return false }
+                queuedWasAdmitted = true
+                return true
+            }
+        } else { markQueuedAdmission = nil }
         let candidate = ChatCompletionCandidate()
         await ChatCompletionCandidate.$current.withValue(candidate) {
             await performDirectSend(
@@ -43,16 +75,16 @@ extension ChatPanelView {
                 retryPlan: retryPlan,
                 retryTurn: retryTurn,
                 existingUserMessageID: existingUserMessageID,
-                sessionID: explicitSessionID,
+                sessionID: gateSessionID,
                 queuedSince: queuedSince,
                 retryTimeline: retryTimeline,
-                includeGuide: includeGuide
+                includeGuide: includeGuide, capturedPredecessor: predecessor, queuedAdmission: markQueuedAdmission
             )
         }
         // Цель в оркестраторе создаётся только по явному запросу в задаче
         // (owner report 2026-12-07): обычное задание цель не плодит. План
         // существующей активной цели при этом достраивается при пустом плане.
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, queuedWasAdmitted else { return }
         await ensureOrchestratorGoal(sessionID: gateSessionID, request: text)
         // Одна цепочка продолжений на ход (оркестрация, 2026-12-15): если
         // приёмщик вернул работу на доработку, вложенный ход уже прошёл и

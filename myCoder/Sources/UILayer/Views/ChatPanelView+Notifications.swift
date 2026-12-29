@@ -91,6 +91,14 @@ extension ChatPanelView {
     /// - Dependencies: `stopEverythingForRollback`, `messageStore`, `DatabaseBridge`.
     package func performRollback(targetMessageID: String, sessionID: String) async {
         let environment = appState.environment
+        // A rollback may remove the very row the ordinary terminal save owns.
+        // Refuse this rollback until the final receipt settles rather than
+        // racing deletion; the currently active model has already finished.
+        if let turn = environment.turnPhases.turn(for: sessionID),
+           environment.turnPhases.isOrdinaryTerminalReserved(turn) {
+            appState.shellActionNotice = OrdinaryHistoryFailureCopy.rollbackWait(appState.appLanguage)
+            return
+        }
         guard appState.canModifyWorkspaceChat(sessionID),
               let token = environment.workspaceActivity.reserve(sessionID, for: environment.turnPhases) else { return }
         defer { environment.workspaceActivity.release(sessionID, token: token) }

@@ -17,7 +17,7 @@ package struct ChatApprovalPresenter: TurnApprovalPresenter {
     /// - Dependencies: `ChatPanelView.enqueueLocalToolApprovals`.
     package func presentApprovals(_ approvals: [PendingToolApproval], assistantID: String) {
         guard view.appState.environment.turnPhases.isActive(turn) else { return }
-        view.enqueueLocalToolApprovals(approvals, assistantID: assistantID, sessionID: turn.sessionID)
+        view.enqueueLocalToolApprovals(approvals, assistantID: assistantID, sessionID: turn.sessionID, turn: turn)
     }
 
     /// - Input: карточка и id сообщения.
@@ -26,7 +26,8 @@ package struct ChatApprovalPresenter: TurnApprovalPresenter {
     /// - Dependencies: `ChatPanelView.awaitLocalToolApproval`.
     package func awaitVerdict(_ approval: PendingToolApproval, assistantID: String) async -> Bool {
         let center = view.appState.environment.turnPhases
-        guard center.isActive(turn) else { return false }
+        guard center.isActive(turn), turn.assistantID?.utf8.elementsEqual(assistantID.utf8) == true,
+              turn.sessionID != nil else { return false }
         let approved = await view.awaitLocalToolApproval(approval, assistantID: assistantID, turn: turn)
         return center.isActive(turn) && approved
     }
@@ -40,7 +41,7 @@ package struct ChatApprovalPresenter: TurnApprovalPresenter {
         guard center.isActive(turn) else { return }
         if let pending {
             center.move(to: .awaitingApproval(tool: "question"), for: turn)
-            view.presentLocalQuestion(pending)
+            view.presentLocalQuestion(pending, sessionID: turn.sessionID)
         } else if view.appState.pendingQuestionRequest?.sessionID == turn.sessionID {
             view.presentLocalQuestion(nil)
             center.move(to: .executingTool(tool: "question"), for: turn)
@@ -87,7 +88,7 @@ extension ChatPanelView {
             if let sessionID {
                 appState.environment.console.store.setStatus(sessionID: sessionID, nil)
             }
-            messageStore.update(id: assistantID) { msg in
+            _ = messageStore.updateLiveAssistantReply(for: turn, phases: center) { msg in
                 if !text.isEmpty { msg.content = text }
                 let parts = AssistantTurnPartsLogic.directStreamingParts(
                     timeline: state.timelineParts,
@@ -97,7 +98,7 @@ extension ChatPanelView {
             }
         case .toolProgress(let cards):
             var cutSummary: String?
-            messageStore.update(id: assistantID) { msg in
+            _ = messageStore.updateLiveAssistantReply(for: turn, phases: center) { msg in
                 let previousPartCount = state.timelineParts.count
                 let progress = DirectWriteInterruptionDisplay.progress(
                     cards, in: &state.timelineParts, lastNotice: &state.lastNotice)
@@ -131,7 +132,7 @@ extension ChatPanelView {
                 planWorkspaceRedirect: planWorkspaceRedirect)
             state.timelineParts.append(.toolCall(name: tool, args: args, result: nil, callID: callID))
             // Живая карточка вызова видна до результата, а не после.
-            publishTimeline(state.timelineParts, assistantID: assistantID)
+            publishTimeline(state.timelineParts, assistantID: assistantID, turn: turn)
         case .toolFinished(let tool, let callID, let result):
             let firstFinish = state.finishedCalls.insert(callID).inserted
             // Отклонённый/невалидный вызов тоже обязан попасть под спойлер
@@ -146,7 +147,7 @@ extension ChatPanelView {
             if firstFinish, let image = BrowserChatStill.png(tool: tool, result: result) {
                 state.timelineParts.append(.image(base64: image, mimeType: "image/png"))
             }
-            publishTimeline(state.timelineParts, assistantID: assistantID)
+            publishTimeline(state.timelineParts, assistantID: assistantID, turn: turn)
             if TodoPanelSyncLogic.updatesChecklist(toolName: tool) {
                 // Читаем чеклист напрямую из хранилища: замыкание событий
                 // @Sendable и не может держать не-Sendable исполнитель.
@@ -190,7 +191,7 @@ extension ChatPanelView {
                     state.timelineParts = localToolParts(
                         state.timelineParts, settingResult: notice, callID: callID)
                 }
-                publishTimeline(state.timelineParts, assistantID: assistantID)
+                publishTimeline(state.timelineParts, assistantID: assistantID, turn: turn)
             }
         case .requestStarted:
             guard let sessionID, !sessionID.isEmpty,

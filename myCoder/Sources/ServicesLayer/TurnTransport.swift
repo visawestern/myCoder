@@ -14,6 +14,13 @@ package enum TurnToolMessageStyle: Sendable {
 /// Input: сообщения диалога, модель, параметры вызова и нативные схемы
 /// инструментов. Output: неизменяемое описание запроса для любого транспорта.
 /// Dependencies: `DirectChatMessage`, `ModelCallParameters`, `ToolSchema`.
+package enum OrdinaryPhysicalIteration: Equatable, Sendable {
+    case normal
+    /// A host-originated bounded tail after an actually confirmed output limit.
+    /// This tag adds no authority: it denies context trimming/rotation/replay.
+    case confirmedOutputContinuation
+}
+
 package struct TurnRequest {
     package var messages: [DirectChatMessage]
     package var model: String
@@ -21,17 +28,20 @@ package struct TurnRequest {
     package var tools: [ToolSchema]?
     /// Как вернуть результаты вызовов модели (нативный протокол или текст).
     package var toolMessageStyle: TurnToolMessageStyle
+    package var ordinaryIteration: OrdinaryPhysicalIteration
 
     package init(messages: [DirectChatMessage],
                  model: String,
                  parameters: ModelCallParameters = ModelCallParameters(),
                  tools: [ToolSchema]? = nil,
-                 toolMessageStyle: TurnToolMessageStyle = .native) {
+                 toolMessageStyle: TurnToolMessageStyle = .native,
+                 ordinaryIteration: OrdinaryPhysicalIteration = .normal) {
         self.messages = messages
         self.model = model
         self.parameters = parameters
         self.tools = tools
         self.toolMessageStyle = toolMessageStyle
+        self.ordinaryIteration = ordinaryIteration
     }
 }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import MyCoderStorage
 
 extension ChatPanelView {
     @MainActor
@@ -89,7 +90,7 @@ extension ChatPanelView {
                 appState.registerSessionFromServer(
                     id: remote.id,
                     title: remote.title,
-                    directory: appState.selectedWorkspace?.path ?? remote.directory,
+                    directory: appState.selectedWorkspace?.path ?? ChatSession.standaloneProjectKey,
                     select: false
                 )
                 return remote.id
@@ -98,7 +99,7 @@ extension ChatPanelView {
             }
         }
 
-        return appState.prepareLocalSessionForSend(title: title)
+        return appState.createLocalSessionForSend(title: title)
     }
 
     /// - Input: an unavailable slash-command name, not expanded template content.
@@ -209,6 +210,9 @@ extension ChatPanelView {
         // A send is already preparing its context; a second one would race
         // with it. The composer keeps the text and the input bar says why.
         guard !appState.isCompilingContext else { return }
+        // A retired ordinary Stop may still be saving a physically started
+        // action. Keep the composer draft intact until that attempt settles.
+        guard appState.isLoading || admitSettledOrdinaryPredecessor(sessionID: targetSessionID) else { return }
         if let error = SendReadinessLogic.connectionValidationError(
             serverConnected: appState.serverConnected,
             selectedProviderID: appState.selectedProviderID,
@@ -242,6 +246,25 @@ extension ChatPanelView {
             return
         }
         
+        let wasLoading = appState.isLoading
+        let environment = appState.environment
+        let predecessor: OrdinaryStoredHistoryScope?
+        let reservation: UUID?
+        if wasLoading {
+            predecessor = nil
+            reservation = nil
+        }
+        else {
+            do { predecessor = try captureSettledOrdinaryPredecessor(sessionID: targetSessionID) }
+            catch {
+                reportHeldOrdinaryPredecessor(error)
+                return
+            }
+            guard !environment.workspaceActivity.hasReservation(targetSessionID, for: environment.turnPhases),
+                  let owned = environment.workspaceActivity.reserve(targetSessionID, for: environment.turnPhases)
+            else { return }
+            reservation = owned
+        }
         let text = messageText
         let includeGuide = pointGuideDraft.map { pointGuideExclusion != $0 }
         pointGuideExclusion = nil
@@ -252,7 +275,7 @@ extension ChatPanelView {
         attachmentStore.clear()
         restoreStashedDraftIfNeeded()
         
-        if appState.isLoading {
+        if wasLoading {
             let sessionID = messageStore.currentSessionID ?? appState.selectedSession?.id ?? ""
             if ExpectedTaskIntakeLogic.shouldCreateExpectedTask(
                 isLoading: true, mode: appState.effectiveContextMode) {
@@ -281,9 +304,7 @@ extension ChatPanelView {
         
         // Capture the target chat now: the task may start after the user has
         // already switched to another chat.
-        let environment = appState.environment
-        guard let reservation = environment.workspaceActivity.reserve(targetSessionID, for: environment.turnPhases)
-        else { return }
+        guard let reservation else { return }
         // Run the whole turn off the main actor so the UI never freezes while
         // the model/tools work (user directive 2026-10-30: интерфейс не
         // блокируется при отправке). UI updates inside hop back to main via
@@ -293,9 +314,15 @@ extension ChatPanelView {
         currentTask = Task.detached(priority: .userInitiated) {
             await handoff.deliver { captured in
                 await sendDirectly(text: captured.text, files: captured.files, images: captured.images,
-                                   sessionID: captured.sessionID, includeGuide: captured.includeGuide)
+                                   sessionID: captured.sessionID, includeGuide: captured.includeGuide,
+                                   capturedPredecessor: predecessor, predecessorWasCaptured: true)
             }
             await environment.workspaceActivity.release(targetSessionID, token: reservation)
+            await MainActor.run {
+                if !appState.isLoading, isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: targetSessionID) {
+                    messageQueue.processNext()
+                }
+            }
         }
     }
 
@@ -350,38 +377,59 @@ extension ChatPanelView {
             appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
             return
         }
+        let target = queued.sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id
+        let predecessor: OrdinaryStoredHistoryScope?
+        do { predecessor = try captureSettledOrdinaryPredecessor(sessionID: target) }
+        catch {
+            reportHeldOrdinaryPredecessor(error)
+            // Preserve the exact held force item. If the old action is live,
+            // request Stop but never replace its capture or show a duplicate.
+            var pending = messageQueue.pendingMessages
+            guard let index = pending.firstIndex(where: { $0.id == queued.id }) else { return }
+            let requested = pending.remove(at: index)
+            pending.insert(requested, at: 0)
+            messageQueue.pendingMessages = pending
+            if (error as? OrdinarySuccessorAdmission.Hold) == .settling,
+               let turn = currentAssistantTurn, turn.sessionID?.utf8.elementsEqual((target ?? "").utf8) == true,
+               appState.environment.turnPhases.isActive(turn),
+               !appState.environment.turnPhases.isOrdinaryTerminalReserved(turn) {
+                stopGeneration(cancelQueued: false)
+            }
+            return
+        }
+        // A final answer is already being committed. Keep the directive in
+        // the normal queue rather than cancelling the immutable final save
+        // or creating a competing successor in this same chat.
+        if let turn = currentAssistantTurn,
+           appState.environment.turnPhases.isOrdinaryTerminalReserved(turn) { return }
         let previousTask = currentTask
-        guard messageQueue.beginForcedSend(
-            id: queued.id, store: appState.environment.expectedTasks,
-            stop: { stopGeneration(cancelQueued: false) }
-        ) else { return }
+        let activity = appState.environment.workspaceActivity
+        guard let reservation = activity.reserve(target, for: appState.environment.turnPhases) else { return }
+        guard let claim = messageQueue.reserveForcedProcessing(id: queued.id,
+            stop: { stopGeneration(cancelQueued: false) }) else {
+                activity.release(target, token: reservation)
+                return
+            }
         currentTask = Task { @MainActor in
-            // Пузырь показывается до обрыва прошлого хода: иначе лента
-            // оставалась пустой, пока старый ответ дописывался, и пользователь
-            // отправлял запрос повторно.
+            var admitted: (id: String, sessionID: String?, scope: OrdinaryStoredHistoryScope?)?
             await ForcedSendOrderingLogic.run(
-                showUserMessage: { await appendOptimisticUserMessage(queued) },
-                // Прошлый ход ОБРЫВАЕТСЯ, а не дожидается: иначе оба запроса
-                // шли параллельно и оба писали в один чат (owner directive
-                // 2026-12-03 — force-send заменяет ответ).
-                abortPreviousTurn: {
-                    await ForcedSendOrderingLogic.abort(previousTask)
+                showUserMessage: {
+                    admitted = await appendOptimisticUserMessage(queued, target: target, predecessor: predecessor, claim: claim)
+                    return admitted?.id
                 },
+                abortPreviousTurn: { await ForcedSendOrderingLogic.abort(previousTask) },
                 send: { optimisticID in
-                    await sendDirectly(
-                        text: queued.text,
-                        files: queued.files,
-                        images: queued.images,
-                        agentModeOverride: queued.type.toAgentMode,
-                        existingUserMessageID: optimisticID,
-                        sessionID: queued.sessionID,
-                        queuedSince: queued.queuedSince
-                    )
+                    guard let admitted, optimisticID == admitted.id else { return }
+                    await sendDirectly(text: queued.text, files: queued.files, images: queued.images,
+                        agentModeOverride: queued.type.toAgentMode, existingUserMessageID: admitted.id,
+                        sessionID: admitted.sessionID, queuedSince: queued.queuedSince,
+                        capturedPredecessor: admitted.scope, predecessorWasCaptured: true)
                 }
             )
-            guard !Task.isCancelled else { return }
-            messageQueue.resume()
-            if !appState.isLoading {
+            activity.release(target, token: reservation)
+            let advance = messageQueue.finishProcessingAfterReservationRelease(claim)
+            if advance, !appState.isLoading,
+               isSettledOrdinaryPredecessorCurrent(admitted?.scope ?? predecessor, sessionID: admitted?.sessionID ?? target) {
                 messageQueue.processNext()
             }
         }
@@ -395,15 +443,23 @@ extension ChatPanelView {
     /// - Output: String?
     /// - What: Appends the user bubble for a forced send immediately, with the same session the send will use. Context parts and attachment payloads are filled in by `sendDirectly` once compilation finishes.
     /// - Dependencies: `QueuedMessage`, `Message`, `MessagePartsBuilder.displayParts`
-    package func appendOptimisticUserMessage(_ queued: QueuedMessage) async -> String? {
-        let route = currentRoute()
-        let sessionID = await prepareSessionBeforeAppending(
-            route: route,
-            title: queued.text,
-            sessionID: queued.sessionID
-                ?? messageStore.currentSessionID
-                ?? appState.selectedSession?.id
-        )
+    package func appendOptimisticUserMessage(_ queued: QueuedMessage, target: String?,
+        predecessor: OrdinaryStoredHistoryScope?, claim: MessageQueue.ProcessingClaim
+    ) async -> (id: String, sessionID: String?, scope: OrdinaryStoredHistoryScope?)? {
+        guard !Task.isCancelled, isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: target) else { return nil }
+        let sessionID = await prepareSessionBeforeAppending(route: currentRoute(), title: queued.text, sessionID: target)
+        guard sessionID != nil else { return nil }
+        let scope: OrdinaryStoredHistoryScope?
+        do {
+            if let predecessor { scope = predecessor }
+            else { scope = try captureSettledOrdinaryPredecessor(sessionID: sessionID) }
+        } catch {
+            reportHeldOrdinaryPredecessor(error)
+            return nil
+        }
+        guard !Task.isCancelled, isSettledOrdinaryPredecessorCurrent(scope, sessionID: sessionID),
+              messageQueue.acknowledgeProcessing(claim) else { return nil }
+        appState.environment.expectedTasks.settleQueuedDirective(queued, as: .done)
         let message = Message(
             role: .user,
             content: queued.text,
@@ -419,7 +475,7 @@ extension ChatPanelView {
            let preparedSession = appState.sessions.first(where: { $0.id == sessionID }) {
             appState.selectedSession = preparedSession
         }
-        return message.id
+        return (message.id, sessionID, scope)
     }
 
     /// - Input: нет.

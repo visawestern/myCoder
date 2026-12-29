@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import MyCoderStorage
 
 extension ChatPanelView {
     // MARK: - Context compaction (/compact + auto at 90%)
@@ -101,6 +102,9 @@ extension ChatPanelView {
             return .failed("A compaction is already running.")
         }
         let targetSessionID = sessionID ?? messageStore.currentSessionID
+        let predecessor: OrdinaryStoredHistoryScope?
+        do { predecessor = try captureSettledOrdinaryPredecessor(sessionID: targetSessionID) }
+        catch { return .cancelled }
         let history = ConversationCompactionLogic.historyForModel(
             messageStore.messages(in: targetSessionID)
         )
@@ -114,7 +118,12 @@ extension ChatPanelView {
         isCompacting = true
         defer { isCompacting = false }
 
-        let transport = summaryTransport(for: route, sessionID: targetSessionID)
+        let rawTransport = summaryTransport(for: route, sessionID: targetSessionID)
+        let transport: ConversationSummarizer.Transport = { text in
+            guard await MainActor.run(body: { isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: targetSessionID) })
+            else { throw CancellationError() }
+            return try await rawTransport(text)
+        }
         // The summary goes to the model that continues this chat. Scale to
         // ITS token window so a 1M-token model is not limited to 48k characters.
         let transcriptBudget = ConversationCompactionLogic.summaryTranscriptTokenBudget(
@@ -122,7 +131,8 @@ extension ChatPanelView {
         )
         return await ConversationCommandExecution.compact(
             history: history, reason: reason, maxTokens: transcriptBudget, transport: transport,
-            ownerIsCurrent: { manualOwnerIsCurrent?() != false },
+            ownerIsCurrent: { manualOwnerIsCurrent?() != false
+                && isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: targetSessionID) },
             append: { self.messageStore.append($0, to: targetSessionID) })
     }
 
@@ -170,31 +180,6 @@ extension ChatPanelView {
         }
     }
 
-    /// Auto-compaction trigger (plan: 90% of the window). Runs before the
-    /// outgoing history is built; failures never block the send.
-    ///
-    /// Point context compiles a fresh task-scoped pack every turn and never
-    /// sends the raw transcript, so there is nothing to compact in that mode
-    /// (owner report 2026-12-03).
-    @MainActor
-    /// - Input: `route` — SendRoute, `sessionID` — String?
-    /// - Output: нет
-    /// - What: Auto-compaction trigger (plan: 90% of the window). Runs before the outgoing history is built; failures never block the send.
-    /// - Dependencies: `SendRoute`, `ConversationCompactionLogic.historyForModel`, `ContextBudgetLogic.usage`, `ConversationCompactionLogic.shouldAutoCompact`
-    package func autoCompactIfNeeded(route: SendRoute, sessionID: String?) async {
-        guard supportsLocalHistoryCompaction(route) else { return }
-        let history = ConversationCompactionLogic.historyForModel(
-            messageStore.messages(in: sessionID)
-        )
-        guard !history.isEmpty else { return }
-        let usage = ContextBudgetLogic.usage(messages: history, limitTokens: selectedContextLimit)
-        guard ConversationCompactionLogic.shouldAutoCompact(
-            isPointContextEnabled: appState.isPointContextEnabled,
-            usage: usage
-        ) else { return }
-        await compactConversation(reason: "auto at \(usage.percent)%", sessionID: sessionID)
-    }
-
     // MARK: - Model switch compaction
 
     /// Model switch into a smaller context window: the chat is compacted
@@ -206,12 +191,18 @@ extension ChatPanelView {
     /// - Output: нет
     /// - What: Model switch into a smaller context window: the chat is compacted BEFORE it continues (user directive 2026-11-08). The user keeps control — the compaction can be stopped, rolled back, or replaced by another model with a larger window.
     /// - Dependencies: `ConversationCompactionLogic.historyForModel`, `ContextBudgetLogic.usedTokens`, `ContextBudgetLogic.effectiveContextLimit`, `ModelSwitchCompactionLogic.requiresCompaction`, `ModelSwitchCompactionLogic.notice`
-    package func handleModelSwitch(to newModel: String) {
+    package func handleModelSwitch(to newModel: String,
+                               ordinaryAdmission: OrdinaryCompactionLegacyGate.Admission? = nil) {
         let previousModel = lastSelectedModel
         lastSelectedModel = newModel
         guard !newModel.isEmpty else { return }
 
         let sessionID = messageStore.currentSessionID
+        let ordinary = ordinaryModelSwitchCompactionDisposition(ordinaryAdmission, sessionID: sessionID, newModel: newModel)
+        if ordinary != .legacyHandling {
+            if ordinary == .boundedOrdinaryRecovery { stopSupersededLegacyCompaction(sessionID: sessionID) }
+            return
+        }
         let history = ConversationCompactionLogic.historyForModel(
             messageStore.messages(in: sessionID)
         )
@@ -424,16 +415,4 @@ extension ChatPanelView {
         appState.modelSwitchCompactionNotice = nil
     }
 
-    /// Wait for the automatic compaction that follows a model switch: the turn
-    /// must not be built from a history that is about to be replaced.
-    @MainActor
-    /// - Input: нет
-    /// - Output: нет
-    /// - What: Wait for the automatic compaction that follows a model switch: the turn must not be built from a history that is about to be replaced.
-    /// - Dependencies: `ModelSwitchCompactionLogic.blocksSend`
-    package func awaitModelSwitchCompactionIfNeeded() async {
-        guard let notice = appState.modelSwitchCompactionNotice,
-              ModelSwitchCompactionLogic.blocksSend(phase: notice.phase) else { return }
-        await modelSwitchCompactionTask?.value
-    }
 }

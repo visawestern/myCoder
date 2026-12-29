@@ -109,6 +109,7 @@ package enum DirectChatStreamer {
         usageRecorder: DirectAttemptUsageRecorder? = nil,
         onDispatchStarted: (@Sendable () -> Void)? = nil,
         diagnostics: StreamDiagnostics.Sink = .live,
+        ordinaryPhysical: OrdinaryPhysicalStreamAttempt? = nil,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws -> DirectChatResult {
         try await DirectRequestDispatch.check(authorizeDispatch)
@@ -152,7 +153,7 @@ package enum DirectChatStreamer {
         var continuationCount = 0
         var reconnectCount = 0
         var continuationFailures = 0
-        var nextDispatchReason: OrdinaryAttemptDiagnostics.DispatchReason?
+        var nextDispatchReason = ordinaryPhysical?.diagnosticDispatchReason
         // После частичного ответа (продолжение по лимиту или переподключение
         // после обрыва) повторяем только недостающую часть, на месте: иначе
         // внешний повтор начал бы ответ заново. Ошибки квоты и авторизации
@@ -165,6 +166,7 @@ package enum DirectChatStreamer {
         ///   `continuationCount`, `reconnectCount`.
         func retryContinuation(_ error: Error, observedFailure: OrdinaryAttemptDiagnostics.Failure) async throws {
             try Task.checkCancellation()
+            if ordinaryPhysical != nil { throw error }
             guard continuationCount > 0 || reconnectCount > 0,
                   ModelRotationLogic.classify(error) == .transient else {
                 throw error
@@ -225,7 +227,7 @@ package enum DirectChatStreamer {
                 baseUsage: combinedUsage, updateInterval: updateInterval,
                 authorizeDispatch: authorizeDispatch, onDispatchStarted: onDispatchStarted,
                 usageRecorder: usageRecorder, diagnostics: diagnostics, diagnosticFacts: requestFacts,
-                diagnosticDispatchReason: nextDispatchReason)
+                diagnosticDispatchReason: nextDispatchReason, ordinaryPhysical: ordinaryPhysical)
             nextDispatchReason = nil
             let watch = StreamSilenceWatch(
                 minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
@@ -266,6 +268,8 @@ package enum DirectChatStreamer {
                     await MainActor.run { onNotice?(note) }
                 }
                 let text = failure.body
+                // Full ordinary history never enters generic history trimming, output-cap adjustment or dialect rewrite.
+                if ordinaryPhysical != nil { throw DirectChatError.http(status: failure.status, body: text) }
                 // При ошибке размера запроса сохраняем tools и сразу уменьшаем лимит.
                 let kind = ModelRotationLogic.classify(DirectChatError.http(status: failure.status, body: text))
                 let oversized = kind == .oversizedRequest
@@ -388,6 +392,8 @@ package enum DirectChatStreamer {
                 throw DirectStreamPartialReplyInterrupted()
             }
             if !terminal {
+                // A new ordinary physical identity must be admitted by the outer route.
+                if ordinaryPhysical != nil { throw DirectChatError.emptyResponse }
                 reconnectCount += 1
                 // Agent: retry only the exact current request, never invent a new user turn.
                 if !requireValidToolStream {
@@ -424,7 +430,7 @@ package enum DirectChatStreamer {
             let final = DirectChatStreamUpdate(
                 content: combinedContent, reasoning: combinedReasoning, usage: combinedUsage,
                 nativeCalls: combinedToolCalls, cutByOutputLimit: cut)
-            if byteCount > previousBytes, combinedToolCalls.isEmpty,
+            if ordinaryPhysical == nil, byteCount > previousBytes, combinedToolCalls.isEmpty,
                StreamContinuationLogic.shouldContinue(
                 finishReason: part.finishReason,
                 response: combinedContent,

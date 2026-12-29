@@ -15,11 +15,12 @@ package enum DirectTurnService {
         phases: TurnPhaseCenter, turn: TurnPhaseCenter.Turn,
         backgroundCommands: BackgroundCommandCenter? = nil,
         userTimeline: TurnTimeline? = nil,
+        historyCapture: OrdinaryWireTurnCapture? = nil,
         onEvent: @escaping @Sendable (TurnEvent) async -> Void
     ) async throws -> TurnEngine.Completion {
         let engine: TurnEngine
         if let tools {
-            let adapters = tools.engineAdapters()
+            let adapters = tools.engineAdapters(capturePhysicalReadEvidence: historyCapture != nil)
             engine = TurnEngine(transport: transport, executor: adapters.executor,
                                 approvals: adapters.approvals, repairer: repairer)
         } else {
@@ -40,7 +41,8 @@ package enum DirectTurnService {
             }
         }
         let completion = try await engine.run(request, maxIterations: DirectTurnLoopLogic.maxIterations,
-                             beforeIteration: background, userTimeline: userTimeline, onEvent: onEvent)
+                             beforeIteration: background, userTimeline: userTimeline,
+                             historyCapture: historyCapture, onEvent: onEvent)
         let backgroundStart = userTimeline?.begin(.background)
         _ = await background()
         if let userTimeline, let backgroundStart {

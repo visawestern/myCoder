@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import MyCoderTestSupport
 @testable import MyCoderCore
 @testable import MyCoderServices
 
@@ -422,6 +423,105 @@ struct LocalReadRepeatGuardTests {
             #expect(replays == 1)
             #expect(events.contains(.finished(finishReason: "tool repetition without progress")) == blocked)
         }
+    }
+
+    @MainActor
+    private final class LocalDirectoryPresenter: TurnApprovalPresenter {
+        private(set) var requestedApprovals = 0
+        func presentApprovals(_ approvals: [PendingToolApproval], assistantID: String) {
+            requestedApprovals += approvals.count
+        }
+        func awaitVerdict(_ approval: PendingToolApproval, assistantID: String) async -> Bool { false }
+        func presentQuestion(_ pending: PendingQuestionRequest?) {}
+    }
+
+    /// Count the actual FileManager operation at the real executor boundary.
+    /// Refuse any attempt outside this new isolated root before doing I/O.
+    private final class CountedDirectoryReads: FileManager, @unchecked Sendable {
+        private let lock = NSLock()
+        private let root: String
+        private var listings: [String] = []
+        init(root: String) { self.root = root; super.init() }
+        override func contentsOfDirectory(atPath path: String) throws -> [String] {
+            guard path == root || path.hasPrefix(root + "/") else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            lock.lock()
+            listings.append(path)
+            lock.unlock()
+            return try super.contentsOfDirectory(atPath: path)
+        }
+        func snapshot() -> [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return listings
+        }
+    }
+
+    @Test("Actual local runtime: two missing reads, one typed blocked repeat; fresh owner attempt reports its own zero")
+    @MainActor
+    func diagnosticCountsActualLocalAttempts() async throws {
+        let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+            .appendingPathComponent("ordinary-repeat-fixture-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let diagnostics = SendableBox<[String]>([])
+        let sink = StreamDiagnostics.Sink(isEnabled: { true }, log: { line in diagnostics.mutate { $0.append(line) } })
+        var attemptIDs: [UUID] = []
+        let session = "SYNTHETIC_OWNER_PRIVATE"
+        let user = OrdinaryWireHistory.CurrentUser(sessionID: session, rowID: "SYNTHETIC_USER_PRIVATE",
+                                                     content: .init("SYNTHETIC_PROMPT_PRIVATE"))
+        for blocked in [true, false] {
+            let probe = CountedDirectoryReads(root: root.path)
+            let executor = ProjectWebToolExecutor(projectRoot: root.path, fileManager: probe,
+                accessLevel: .askBeforeChanges, homeDirectory: root,
+                services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: root)))
+            let phases = TurnPhaseCenter()
+            let turn = phases.begin(sessionID: session, assistantID: "SYNTHETIC_ASSISTANT_PRIVATE")
+            let presenter = LocalDirectoryPresenter()
+            let runtime = LocalTurnToolRuntime(executor: executor, state: DirectTurnEngineState(),
+                presenter: presenter, assistantID: "SYNTHETIC_ASSISTANT_PRIVATE", sessionID: session,
+                projectRoot: root.path, agentMode: .build, accessLevel: { .askBeforeChanges },
+                phases: phases, turn: turn)
+            let adapters = runtime.engineAdapters()
+            let path = blocked ? "\"" + root.appendingPathComponent("missing").path + "\"" : "."
+            let calls = try (1...(blocked ? 3 : 2)).map { try native("call-\($0)", path) }
+            let transport = FixtureTransport(calls.map { [$0] })
+            let engine = TurnEngine(transport: transport, executor: adapters.executor, approvals: adapters.approvals)
+            let attemptID = UUID()
+            attemptIDs.append(attemptID)
+            let receipts = SendableBox<[OrdinaryWireTurnCapture.Checkpoint]>([])
+            let capture = OrdinaryWireTurnCapture(owner: .init(sessionID: session, userID: user.rowID,
+                assistantID: "SYNTHETIC_ASSISTANT_PRIVATE", attemptID: attemptID),
+                currentUser: user, diagnostics: sink, checkpoint: { checkpoint in
+                    receipts.mutate { $0.append(checkpoint) }
+                })
+            let request = TurnRequest(messages: [.init(role: "user", content: user.content.text)], model: "SYNTHETIC_MODEL")
+            let completion = try await engine.run(request, historyCapture: capture) { _ in }
+            #expect(completion == (blocked ? .noFinalAnswer : .finalAnswer))
+            #expect(await transport.count == 3)
+            #expect(presenter.requestedApprovals == 0)
+            let actualReads = probe.snapshot()
+            #expect(actualReads.count == (blocked ? 2 : 1))
+            let expectedPath = executor.url(for: path).path
+            #expect(actualReads.allSatisfy { Data($0.utf8) == Data(expectedPath.utf8) })
+            let saved = try #require(receipts.value.last)
+            #expect(saved.turn.owner.attemptID == attemptID)
+            let kinds = saved.turn.events.flatMap { event -> [OrdinaryWireHistory.ResultKind] in
+                if case .native(let batch) = event.event { return batch.results.map(\.kind) }
+                return []
+            }
+            #expect(kinds == (blocked ? [.observed, .observed, .repeatBlocked] : [.observed, .cachedReplay]))
+            // A duplicate terminal diagnostic emission is idempotently ignored.
+            await capture.emitRepeatDiagnostic()
+        }
+        let lines = diagnostics.value
+        #expect(lines == [
+            "[ORDINARY_TURN] turn_attempt_id=\(attemptIDs[0].uuidString.lowercased()) · repeat_blocked_count=1",
+            "[ORDINARY_TURN] turn_attempt_id=\(attemptIDs[1].uuidString.lowercased()) · repeat_blocked_count=0"
+        ])
+        #expect(lines.allSatisfy { !$0.contains("PRIVATE") && !$0.contains(root.path) })
     }
 
 }

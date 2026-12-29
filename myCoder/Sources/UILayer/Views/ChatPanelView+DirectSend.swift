@@ -1,8 +1,7 @@
 import SwiftUI
 import AppKit
-
+import MyCoderStorage
 import MyCoderServices
-
 extension ChatPanelView {
     /// - Input: текст, файлы, изображения, режим, параметры retry, id и время очереди. Output: нет.
     /// - What: отправляет сообщение напрямую в выбранную модель, учитывая retry-план. Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
@@ -18,7 +17,8 @@ extension ChatPanelView {
         sessionID explicitSessionID: String? = nil,
         queuedSince: TurnTimeline.QueueStart? = nil,
         retryTimeline: TurnTimeline? = nil,
-        includeGuide: Bool? = nil
+        includeGuide: Bool? = nil, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
+        queuedAdmission: (@MainActor () -> Bool)? = nil
     ) async {
         let promptLanguage = appState.appLanguage
         let directTimeline = retryTimeline ?? TurnTimeline(queuedSince: queuedSince)
@@ -30,7 +30,8 @@ extension ChatPanelView {
             agentModeOverride: agentModeOverride,
             retryPlan: retryPlan,
             existingUserMessageID: existingUserMessageID,
-            explicitSessionID: explicitSessionID
+            explicitSessionID: explicitSessionID, capturedPredecessor: capturedPredecessor,
+            queuedAdmission: queuedAdmission
         ) else {
             if Task.isCancelled {
                 await recordDirectTiming(directTimeline, sessionID: explicitSessionID ?? retryPlan?.sessionID, completed: false)
@@ -59,6 +60,10 @@ extension ChatPanelView {
         // A chat without a project has no project context to collect (no warning).
         let hasProjectForContext = !pointContextProjectRoot.isEmpty
         // Do not scan the project or flash the loader when the feature is off.
+        guard isSettledOrdinaryPredecessorCurrent(prepared.ordinaryPredecessorScope, sessionID: sendSessionID) else {
+            reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
+            return
+        }
         let directContext = await collectDirectSendContext(
             projectRoot: pointContextProjectRoot,
             hasProject: hasProjectForContext,
@@ -68,7 +73,8 @@ extension ChatPanelView {
             text: text, focusFiles: prepared.focusFiles,
             capturedMode: prepared.collectionMode, recordingOwner: prepared.collectionRecordingOwner,
             retryTurn: retryPlan == nil ? nil : retryTurn,
-            projectContinuationHandoff: prepared.projectContinuationHandoff
+            projectContinuationHandoff: prepared.projectContinuationHandoff,
+            ordinaryPredecessorScope: prepared.ordinaryPredecessorScope
         )
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {
@@ -225,32 +231,11 @@ extension ChatPanelView {
                 channel: .agent
             )
         }
-        let contextAssemblyReport: ContextAssemblyReport? = await MainActor.run {
-            appState.setContextStage(
-                ContextStageLogLogic.doneLine(
-                    fileCount: preparation.pack?.manifest.included.count ?? 0,
-                    memoryCount: preparation.pack?.memoryIDs.count ?? 0,
-                    hasGraph: preparation.pack?.sections.contains { $0.title == ContextSection.codeGraphTitle } ?? false,
-                    hasImpact: preparation.pack?.sections.contains { $0.title == ContextSection.impactTitle } ?? false
-                ),
-                sessionID: sendSessionID
-            )
-            // Close the journal: every action now has its real outcome, and
-            // the skipped ones say why they were skipped.
-            let finalizedLog = appState.completeContextAssembly(ContextAssemblyLogLogic.Facts(
-                preparation: preparation,
-                projectRoot: pointContextProjectRoot,
-                contextEnabled: prepared.collectionMode != .normal,
-                plannerEnabled: appState.isLocalQueryPlannerEnabled,
-                impact: impactReport,
-                impactTimedOut: impactTimedOut,
-                systemPromptBytes: sysPrompt.utf8.count,
-                historyTurnCount: priorTurnsForContext.count
-            ), sessionID: sendSessionID)
-            appState.endContextCompilation(sessionID: sendSessionID)
-            return finalizedLog.hasEntries
-                ? ContextAssemblyLogLogic.report(from: finalizedLog)
-                : nil
+        let contextAssemblyReport = await MainActor.run {
+            finishDirectContextAssembly(preparation: preparation, projectRoot: pointContextProjectRoot,
+                contextEnabled: prepared.collectionMode != .normal, impact: impactReport,
+                impactTimedOut: impactTimedOut, systemPromptBytes: sysPrompt.utf8.count,
+                historyTurnCount: priorTurnsForContext.count, sessionID: sendSessionID)
         }
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {
@@ -311,14 +296,22 @@ extension ChatPanelView {
                 }
             }
         }
-        // Everything below writes to this session, even if the user opened
-        // another chat while the context was being prepared.
-        let continuationNotice = retryPlan == nil ? preparation.warning.map(TurnNoticeBuilder.warningNotice) : nil
-        if let continuationNotice { await MainActor.run { messageStore.append(continuationNotice, to: sendSessionID) } }
+        // Keep this exact current UI-only notice out of ordinary prior history.
+        let currentNotice = retryPlan == nil ? preparation.warning.map(TurnNoticeBuilder.warningNotice) : nil
         let parts = MessagePartsBuilder.build(text: modelText, files: files, images: images)
         guard let turn = await MainActor.run(body: { () -> TurnPhaseCenter.Turn? in
-            guard !Task.isCancelled, stillOwnsPointSelection(prepared) else { return nil }
+            guard !Task.isCancelled, stillOwnsPointSelection(prepared),
+                  isSettledOrdinaryPredecessorCurrent(prepared.ordinaryPredecessorScope, sessionID: sendSessionID)
+            else {
+                reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
+                return nil
+            }
             let center = appState.environment.turnPhases
+            if let existing = center.turn(for: sendSessionID), center.isOrdinaryTerminalReserved(existing) {
+                // Do not supersede an already finalizing ordinary turn even
+                // if a non-composer callback bypassed the normal message queue.
+                return nil
+            }
             // Keep the row for a busy retry, but invalidate all callbacks
             // registered by the failed attempt before resuming it.
             if retryPlan != nil {
@@ -326,9 +319,10 @@ extension ChatPanelView {
                       center.isActive(retryTurn),
                       case .retrying = center.phase(for: sendSessionID) else { return nil }
             }
+            if let currentNotice { messageStore.append(currentNotice, to: sendSessionID) }
             let observation = RecordedLocalPreparationCapture.capture(retryCount: retryCount, retryPlan: retryPlan,
                 retryTurn: retryTurn, phases: center, sessionID: sendSessionID, assistantID: assistantID, messageID: messageID)
-            let awaitingDispatch = prepared.capturedRoute.primary != nil && appState.modelRoutingConfiguration.mode != .perRole
+            let awaitingDispatch = prepared.capturedRoute.primary != nil && prepared.capturedRoutingMode != .perRole
             let turn = appState.beginGeneration(
                 sessionID: sendSessionID, assistantID: assistantID, awaitingDispatch: awaitingDispatch,
                 continuing: retryTimeline == nil ? nil : retryTurn)
@@ -345,11 +339,18 @@ extension ChatPanelView {
             }
             return
         }
-
+        guard isSettledOrdinaryPredecessorCurrent(prepared.ordinaryPredecessorScope, sessionID: sendSessionID) else {
+            failUnsettledOrdinaryDispatch(turn)
+            return
+        }
         // M1: per-role routing executes the whole role graph locally. It runs
         // BEFORE the route guard: a routed send never uses the composer's
         // nominal provider branch, and each node fails honestly on its own.
-        if appState.modelRoutingConfiguration.mode == .perRole {
+        if appState.modelRoutingConfiguration.mode != prepared.capturedRoutingMode {
+            rejectChangedDirectRoute(for: turn)
+            return
+        }
+        if prepared.capturedRoutingMode == .perRole {
             if prepared.projectContinuationHandoff != nil {
                 failProjectContinuationDispatch(turn)
                 return
@@ -362,11 +363,11 @@ extension ChatPanelView {
                 request: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText, language: promptLanguage),
                 modelText: preparation.modelText, files: files, images: images,
                 preparation: preparation, instruction: instruction, agentMode: agentMode,
-                isProjectlessTurn: prepared.capturedProjectRoot.isEmpty
+                isProjectlessTurn: prepared.capturedProjectRoot.isEmpty,
+                ordinaryPredecessorScope: prepared.ordinaryPredecessorScope
             ), turn: turn)
             return
         }
-
         // Route was resolved before the first append, so every branch uses
         // the same stable local/remote session identity.
         // Round 8 P3: a `.none` route must never fall through into the serve
@@ -385,7 +386,6 @@ extension ChatPanelView {
             }
             return
         }
-
         do {
             // ── Local / custom OpenAI-compatible branch ──────────
             if let primary = prepared.capturedRoute.primary {
@@ -400,17 +400,18 @@ extension ChatPanelView {
                     preparation: preparation,
                     instruction: instruction,
                     agentMode: agentMode,
-                    isProjectlessTurn: prepared.capturedProjectRoot.isEmpty, userTimeline: directTimeline,
+                    isProjectlessTurn: prepared.capturedProjectRoot.isEmpty,
+                    historyAdmission: prepared.directHistoryAdmission(rawText: text, warning: currentNotice),
+                    userTimeline: directTimeline,
                     projectContinuationHandoff: prepared.projectContinuationHandoff,
-                    projectContinuationNotice: continuationNotice
+                    projectContinuationNotice: currentNotice,
+                    ordinaryPredecessorScope: prepared.ordinaryPredecessorScope
                 )
                 // Stop or supersession before dispatch leaves preparation open.
                 // A normal or handled failure already consumed its receipt.
                 await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
                 return
             }
-
-
             if try await runACPDirectTurn(
                 route: route,
                 localProviders: localProviders,

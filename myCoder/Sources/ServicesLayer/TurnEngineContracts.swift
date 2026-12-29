@@ -115,8 +115,14 @@ extension TurnApprovalGate {
 /// Исполнение инструментов (книга, п. 3.1): настоящий
 /// `ProjectWebToolExecutor` или фейк в тестах.
 package struct TurnToolExecution: Equatable, Sendable {
+    package enum Disposition: Sendable, Equatable {
+        case observed, repeatBlocked, cachedReplay, denied, cancelled
+    }
     package let text: String
     package let repeatBlocked: Bool
+    package let disposition: Disposition
+    /// Host-only observation from this actual dispatch; nil for a replay/refusal.
+    package let physicalReadObservation: OrdinaryPhysicalLocalReadObservation?
     /// True only for the host returning an already recorded result without
     /// physical dispatch. Does not itself justify ending a turn.
     package let cachedReplay: Bool
@@ -125,10 +131,29 @@ package struct TurnToolExecution: Equatable, Sendable {
     /// - Output: typed outcome, defaulting to an ordinary tool result.
     /// - What: keeps model/tool text from deciding whether the engine stops.
     /// - Dependencies: none.
-    package init(text: String, repeatBlocked: Bool = false, cachedReplay: Bool = false) {
+    package init(text: String, repeatBlocked: Bool = false, cachedReplay: Bool = false,
+                 physicalReadObservation: OrdinaryPhysicalLocalReadObservation? = nil) {
         self.text = text
         self.repeatBlocked = repeatBlocked
         self.cachedReplay = cachedReplay
+        disposition = repeatBlocked ? .repeatBlocked : (cachedReplay ? .cachedReplay : .observed)
+        self.physicalReadObservation = disposition == .observed ? physicalReadObservation : nil
+    }
+
+    /// - Input: explicit host-typed disposition at a known admission/result boundary.
+    /// - Output: compatibility repeat flags and distinct cancelled/denied evidence.
+    /// - What: never infers execution or cancellation from provider-controlled strings.
+    /// - Dependencies: Disposition.
+    package init(text: String, disposition: Disposition) {
+        self.text = text
+        self.disposition = disposition
+        physicalReadObservation = nil
+        repeatBlocked = disposition == .repeatBlocked
+        cachedReplay = disposition == .cachedReplay
+    }
+
+    package var mayHaveResultProvenance: Bool {
+        disposition == .observed || disposition == .cachedReplay
     }
 }
 

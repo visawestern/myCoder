@@ -21,6 +21,20 @@ extension ChatPanelView {
         // may stop its row, clear approvals or end a phase.
         let phases = appState.environment.turnPhases
         let turn = currentAssistantTurn.flatMap { phases.isActive($0) ? $0 : nil }
+        if let turn, phases.isOrdinaryTerminalReserved(turn) {
+            // The provider has already finished. Do not cancel the exact
+            // pending storage receipt or overwrite its answer with Stop.
+            // The explicit Stop still cancels other queued/background work.
+            if cancelQueued {
+                messageQueue.cancelAll()
+                messageQueue.resume()
+                if let sessionID = turn.sessionID {
+                    let tasks = appState.environment.toolServices.backgroundCommands
+                    Task { await tasks.terminateRunningTasks(sessionID: sessionID) }
+                }
+            }
+            return
+        }
         if currentAssistantMessageID != nil && turn == nil { return }
         let turnSessionID = turn == nil ? (messageStore.currentSessionID ?? appState.selectedSession?.id) : turn?.sessionID
         appState.environment.goalDispatcher.cancel()

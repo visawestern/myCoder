@@ -33,7 +33,7 @@ package enum TurnArtifactsLogic {
     package static func timelineArguments(tool: String, arguments: [String: String],
                                           projectRoot: String, planWorkspaceRedirect: Bool = false) -> String {
         guard fileTools.contains(tool) else {
-            return arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+            return OrdinaryToolTimelineArguments.display(arguments)
         }
         guard let path = arguments["path"], !path.utf8.contains(0),
               !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "{}" }

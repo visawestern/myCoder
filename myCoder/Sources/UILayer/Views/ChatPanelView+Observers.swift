@@ -146,7 +146,8 @@ extension ChatPanelView {
                 prepareMarkdownPrewarmProfile()
             }
             .onChange(of: appState.effectiveSelectedModel()) { _, newModel in
-                handleModelSwitch(to: newModel)
+                handleModelSwitch(to: newModel,
+                    ordinaryAdmission: installedOrdinaryModelSwitchAdmission(newModel: newModel))
             }
             .onChange(of: appState.isLoading) { _, loading in
                 if !loading {
