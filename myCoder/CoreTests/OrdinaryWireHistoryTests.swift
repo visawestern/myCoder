@@ -196,6 +196,26 @@ struct OrdinaryWireHistoryTests {
         }
     }
 
+    @Test func completeButUnappendedNativeGroupStaysHistoricalAndRetainsParsedOrigin() throws {
+        let call = History.Call(id: "parsed", name: "lookup", arguments: "{}",
+                                source: .emulatedText)
+        let result = History.Result(callID: "parsed", kind: .cachedReplay, wireText: "")
+        let pending = History.NativeBatch(assistant: .init(""), calls: [call], results: [result],
+                                          wireWasAppended: false)
+        let entries = try projection([.recorded(turn(0, state: .interrupted, events: [
+            .user(.init("ask")), .native(pending)
+        ]))])
+        #expect(entries.allSatisfy { $0.message.role != "tool" && $0.message.toolCalls == nil })
+        let frame = try archiveObject(entries[2])
+        let payload = try #require(frame["native"] as? [String: Any])
+        let batch = try #require(payload["batch"] as? [String: Any])
+        #expect(batch["wireWasAppended"] as? Bool == false)
+        let accepted = History.NativeBatch(assistant: .init(""), calls: [call], results: [result])
+        let replayed = try projection([.recorded(turn(0, events: [.user(.init("ask")), .native(accepted)]))])
+        #expect(replayed[2].message.toolCalls?.first?.argumentSource == .emulated)
+        #expect(replayed[3].provenance == .tool(.cachedReplay))
+    }
+
     @Test func rejectsUnpairedFalseAndCanonicalLookalikeResultIDs() throws {
         let call = History.Call(id: "é", name: "read", arguments: "{}")
         let alien = History.Result(callID: "e\u{301}", kind: .observed, wireText: "foreign")
