@@ -279,7 +279,7 @@ struct SlashCommandExecutorCustomTests {
         let custom = SlashCommand(id: "custom.1", name: "deploy", description: "",
             kind: .custom(path: CommandFileManager.fileURL(name: "deploy", homeDirectory: home).path), icon: "terminal")
         let executor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home,
-                                             customIsEnabled: { _ in true })
+                                             customIsEnabled: { _ in true }, recordUsage: { _ in })
         let action = executor.execute("/deploy production")
         #expect(action == .injectInstruction("Deploy the app to staging: production"))
     }
@@ -293,7 +293,7 @@ struct SlashCommandExecutorCustomTests {
         let custom = SlashCommand(id: "custom.1", name: "missing", description: "",
             kind: .custom(path: CommandFileManager.fileURL(name: "missing", homeDirectory: home).path), icon: "terminal")
         let executor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home,
-                                             customIsEnabled: { _ in true })
+                                             customIsEnabled: { _ in true }, recordUsage: { _ in })
         let action = executor.execute("/missing arg1")
         #expect(action == .unknownCommand(name: "missing", available: []))
     }
@@ -314,24 +314,27 @@ struct SlashCommandExecutorCustomTests {
         let disabledSnapshot = SlashCommandRegistry.allCommands(custom: [disabled])
         let exactDraft = "/fixture-topic   first\n\tsecond  "
         let unavailable = SlashCommandAction.unknownCommand(name: name, available: BuiltInSlashCommand.allCases.map(\.name).sorted())
+        var usage: [String] = []
         let fromDisabled = SlashCommandExecutor(hasGitRepo: false, commands: disabledSnapshot, homeDirectory: home,
-                                                 customIsEnabled: { _ in Issue.record("Disabled row must not be expanded"); return false })
+                                                 customIsEnabled: { _ in Issue.record("Disabled row must not be expanded"); return false }, recordUsage: { usage.append($0) })
         #expect(fromDisabled.execute(exactDraft) == unavailable)
+        #expect(usage.isEmpty)
         let current = SlashCommandExecutor(hasGitRepo: false, commands: stale, homeDirectory: home,
-                                            customIsEnabled: { _ in true })
+                                            customIsEnabled: { _ in true }, recordUsage: { usage.append($0) })
         #expect(current.execute(exactDraft) == .injectInstruction("Topic   first\n\tsecond  "))
+        #expect(usage == [name])
         let disabledAtSend = SlashCommandExecutor(hasGitRepo: false, commands: stale, homeDirectory: home,
-                                                   customIsEnabled: { _ in false })
+                                                   customIsEnabled: { _ in false }, recordUsage: { usage.append($0) })
         #expect(disabledAtSend.execute(exactDraft) == unavailable)
         var enableChecks = 0
         let disabledDuringRead = SlashCommandExecutor(hasGitRepo: false, commands: stale, homeDirectory: home,
-            customIsEnabled: { _ in enableChecks += 1; return enableChecks == 1 })
+            customIsEnabled: { _ in enableChecks += 1; return enableChecks == 1 }, recordUsage: { usage.append($0) })
         #expect(disabledDuringRead.execute(exactDraft) == unavailable)
         #expect(enableChecks == 2)
         let mismatched = SlashCommand(id: "custom.wrong", name: name, description: "",
             kind: .custom(path: home.appendingPathComponent("different.md").path), icon: "terminal")
         let wrong = SlashCommandExecutor(hasGitRepo: false, commands: [mismatched], homeDirectory: home,
-                                          customIsEnabled: { _ in Issue.record("Wrong path must be rejected first"); return true })
+                                          customIsEnabled: { _ in Issue.record("Wrong path must be rejected first"); return true }, recordUsage: { usage.append($0) })
         #expect(wrong.execute(exactDraft) == .unknownCommand(name: name, available: []))
         try FileManager.default.removeItem(atPath: path)
         #expect(current.execute(exactDraft) == unavailable)
@@ -349,10 +352,11 @@ struct SlashCommandExecutorCustomTests {
         try Data("unrelated synthetic template".utf8).write(to: unrelatedDirectory.appendingPathComponent(name + ".md"))
         try FileManager.default.createSymbolicLink(at: commandsDirectory, withDestinationURL: unrelatedDirectory)
         #expect(current.execute(exactDraft) == unavailable)
+        #expect(usage == [name])
     }
 
     @Test func builtInCommandStillResolves() {
-        let executor = SlashCommandExecutor(hasGitRepo: true)
+        let executor = SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         let action = executor.execute("/context")
         #expect(action == .showContext)
     }

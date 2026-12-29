@@ -174,7 +174,7 @@ struct ProjectMemoryStoreTests {
 
     @Test("/remember превращается в действие и не уходит модели как текст")
     func rememberSlashCommand() {
-        let executor = SlashCommandExecutor(hasGitRepo: false)
+        let executor = SlashCommandExecutor(hasGitRepo: false, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         #expect(executor.execute("/remember decision: хранить настройки в UserDefaults")
             == .remember("decision: хранить настройки в UserDefaults"))
 

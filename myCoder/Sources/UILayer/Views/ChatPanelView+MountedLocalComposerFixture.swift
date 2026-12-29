@@ -16,7 +16,7 @@ package final class MountedLocalComposerFixture {
         package let imageIDs: [UUID]
         package let imagePayloads: [String]
 
-        @MainActor fileprivate init(panel: ChatPanelView) {
+        @MainActor init(panel: ChatPanelView) {
             text = panel.messageText
             fileIDs = panel.attachmentStore.attachedFiles.map(\.id)
             fileNames = panel.attachmentStore.attachedFiles.map(\.name)
@@ -39,7 +39,14 @@ package final class MountedLocalComposerFixture {
     package enum Scenario {
         case standaloneCommands
         case projectMemory(nonempty: Bool)
+        case projectContext(MountedProjectContextSnapshotFixture)
         case modelDrafts
+    }
+
+    package struct ProjectContextReceipt {
+        package let before: Draft
+        package let after: Draft
+        package let priorRows: [String]
     }
 
     package struct MemoryReceipt {
@@ -78,6 +85,7 @@ package final class MountedLocalComposerFixture {
         package let hints: [Hint]
         package let insertions: [Insertion]
         package let custom: CustomInsertion
+        package let envelope: MountedComposerEnvelopeFixture.Receipt
         package let rowsBefore: [String]
         package let rowsAfter: [String]
     }
@@ -93,6 +101,7 @@ package final class MountedLocalComposerFixture {
         ChatSession.normalizedPath(namespace.appendingPathComponent("synthetic-memory-owner").path)
     }
     private let scenario: Scenario
+    package var completedTaskForEnvelope: Task<Void, Never>?
     private let state: AppState
     private let bridge: DatabaseBridge
     private let expectedDefaults: UserDefaults
@@ -102,6 +111,7 @@ package final class MountedLocalComposerFixture {
     private let registryNamespace: URL
     private var readMountedAction: (() -> Receipt?)?
     private var readMemoryAction: (() -> MemoryReceipt?)?
+    private var readProjectContextAction: (() -> ProjectContextReceipt?)?
     private var readModelDraftAction: (() -> ModelDraftReceipt?)?
     private var consumed = false
 
@@ -122,7 +132,7 @@ package final class MountedLocalComposerFixture {
     }
 
     package var isReady: Bool {
-        readMountedAction != nil || readMemoryAction != nil || readModelDraftAction != nil
+        readMountedAction != nil || readMemoryAction != nil || readModelDraftAction != nil || readProjectContextAction != nil
     }
 
     /// - Input: the installed view during ordinary body evaluation.
@@ -141,6 +151,11 @@ package final class MountedLocalComposerFixture {
             readMemoryAction = { [weak self] in
                 guard let self, self.matches(panel) else { return nil }
                 return self.exerciseMemory(panel, nonempty: nonempty)
+            }
+        case .projectContext:
+            readProjectContextAction = { [weak self] in
+                guard let self, self.matches(panel) else { return nil }
+                return self.exerciseProjectContext(panel)
             }
         case .modelDrafts:
             readModelDraftAction = { [weak self] in
@@ -183,6 +198,17 @@ package final class MountedLocalComposerFixture {
         return action()
     }
 
+    /// - Input: exact fixed project context test.
+    /// - Output: installed composer receipt after actual local /context send.
+    /// - What: consume exactly once without enabling a model route.
+    /// - Dependencies: readProjectContextAction.
+    package func runProjectContextOnce() -> ProjectContextReceipt? {
+        guard !consumed, let action = readProjectContextAction else { return nil }
+        consumed = true
+        readProjectContextAction = nil
+        return action()
+    }
+
     /// - Input: fixture teardown.
     /// - Output: no retained mounted view.
     /// - What: releases the synthetic closure even after a failed test.
@@ -192,6 +218,8 @@ package final class MountedLocalComposerFixture {
         readMountedAction = nil
         readMemoryAction = nil
         readModelDraftAction = nil
+        readProjectContextAction = nil
+        if case let .projectContext(source) = scenario { source.releaseRead() }
     }
 
     /// - Input: candidate installed composer.
@@ -216,27 +244,69 @@ package final class MountedLocalComposerFixture {
               registryNamespace.deletingLastPathComponent().standardizedFileURL
                   == FileManager.default.temporaryDirectory.standardizedFileURL,
               state.selectedSession?.id == sessionID, panel.messageStore.currentSessionID == sessionID,
-              state.selectedProviderID.isEmpty, state.selectedModel.isEmpty,
               !state.settings.indexRepositories, !state.settings.indexNewFolders,
               !state.serverConnected, !state.isLoading, !state.isCompilingContext, panel.currentTask == nil,
               let owner = panel.commandPresentationOwner(), owner.scope.chatID == sessionID,
               owner.storage.generation == generation
         else { return false }
         switch scenario {
+        case let .projectContext(source):
+            return source.matches(state: state, owner: owner, namespace: namespace)
         case .standaloneCommands, .modelDrafts:
-            return state.selectedWorkspace == nil && state.selectedSession?.directory == ""
+            return state.selectedProviderID.isEmpty && state.selectedModel.isEmpty
+                && state.selectedWorkspace == nil && state.selectedSession?.directory == ""
                 && owner.scope.projectPath == nil
                 && SessionContextLoader.gitDirectoryPath(workspacePath: nil, sessionDirectory: "") == nil
         case .projectMemory:
             let root = Self.memoryProjectRoot(in: namespace)
             // A fixed synthetic, nonexisting child. This minimal State mount
             // never installs the ordinary history/Git refresh observers.
-            return !FileManager.default.fileExists(atPath: root)
+            return state.selectedProviderID.isEmpty && state.selectedModel.isEmpty
+                && !FileManager.default.fileExists(atPath: root)
                 && state.selectedWorkspace?.id == root && state.selectedWorkspace?.path == root
                 && state.selectedSession?.directory == root
                 && owner.scope.projectID == root && owner.scope.projectPath == root
                 && owner.scope.chatDirectory == root
         }
+    }
+
+    /// - Input: actual dispatch of the fixed /context command and live owner.
+    /// - Output: an admitted metadata-only result; never a path/process fallback.
+    /// - What: let the ordinary dispatcher apply/reject the exact synthetic response.
+    /// - Dependencies: exact fixture owner and captured scenario.
+    func workspaceSnapshot(_ path: String, action: SlashCommandAction,
+                           owner: ComposerCommandPresentationOwner, panel: ChatPanelView) async throws -> CommandWorkspaceSnapshot? {
+        guard action == .showContext, matches(panel), owner == panel.commandPresentationOwner() else { return nil }
+        switch scenario {
+        case .standaloneCommands where path.isEmpty:
+            return try CommandWorkspaceSnapshot.read(path)
+        case let .projectContext(source):
+            return await source.read(path: path, owner: owner)
+        default: return nil
+        }
+    }
+
+    /// - Input: completion of the existing local snapshot dispatch task.
+    /// - Output: a fixture-only completion count for the current synthetic case.
+    /// - What: observe completion even when stale ownership rejects the response.
+    /// - Dependencies: fixed projectContext scenario.
+    func didFinishWorkspaceSnapshotDispatch() {
+        if case let .projectContext(source) = scenario { source.recordDispatchFinished() }
+    }
+
+    /// - Input: the already matched mounted synthetic project composer.
+    /// - Output: actual fixed command draft and attachment receipts around Send.
+    /// - What: exercise local /context interception without submitting a model.
+    /// - Dependencies: fixed synthetic attachments and mounted sendMessage.
+    private func exerciseProjectContext(_ panel: ChatPanelView) -> ProjectContextReceipt {
+        panel.attachmentStore.replaceFiles([FileInfo(name: "fixture.swift", type: .swift)])
+        panel.attachmentStore.replaceImages([ClipboardImage(
+            base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQXQAAAAASUVORK5CYII=")])
+        panel.messageText = "/context"
+        let before = Draft(panel: panel)
+        let rows = panel.messageStore.messages.map(\.id)
+        panel.sendMessage()
+        return .init(before: before, after: Draft(panel: panel), priorRows: rows)
     }
 
     /// - Input: exact synthetic project owner and one of two fixed local invocations.
@@ -256,6 +326,7 @@ package final class MountedLocalComposerFixture {
     /// - What: fixed empty-target commands only; no actual model-bound send with arguments/attachments.
     /// - Dependencies: sendMessage no-target early return and real receiveCommand draft path.
     private func exerciseModelDrafts(_ panel: ChatPanelView) -> ModelDraftReceipt? {
+        panel.draftComposerSessionID = sessionID
         guard panel.attachmentStore.attachedFiles.isEmpty, panel.attachmentStore.attachedImages.isEmpty else { return nil }
         let commands: [BuiltInSlashCommand] = [.explain, .fix, .refactor, .document, .debug]
         let initialRows = panel.messageStore.messages.map(\.id)
@@ -287,9 +358,12 @@ package final class MountedLocalComposerFixture {
             insertions.append(.init(command: command.name, before: before, after: Draft(panel: panel)))
         }
         guard matches(panel), panel.messageStore.messages.map(\.id) == initialRows,
-              let custom = exerciseCustomDraft(panel) else { return nil }
-        return ModelDraftReceipt(hints: hints, insertions: insertions, custom: custom, rowsBefore: initialRows,
-                                 rowsAfter: panel.messageStore.messages.map(\.id))
+              let custom = exerciseCustomDraft(panel),
+              let envelope = MountedComposerEnvelopeFixture.exercise(panel, state: state, bridge: bridge,
+                  defaults: expectedDefaults, namespace: namespace, sessionID: sessionID,
+                  completedTask: completedTaskForEnvelope) else { return nil }
+        return ModelDraftReceipt(hints: hints, insertions: insertions, custom: custom, envelope: envelope,
+                                 rowsBefore: initialRows, rowsAfter: panel.messageStore.messages.map(\.id))
     }
 
     /// - Input: same installed synthetic composer retaining its attachment values.
@@ -342,6 +416,7 @@ package final class MountedLocalComposerFixture {
     /// - What: calls send only for two fixed local commands and direct draft-only insertion.
     /// - Dependencies: ready mounted state, sendMessage and receiveCommand.
     private func exercise(_ panel: ChatPanelView) -> Receipt {
+        panel.draftComposerSessionID = sessionID
         panel.attachmentStore.replaceFiles([FileInfo(name: "fixture.swift", type: .swift)])
         panel.attachmentStore.replaceImages([ClipboardImage(
             base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jQXQAAAAASUVORK5CYII=")])

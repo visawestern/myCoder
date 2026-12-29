@@ -44,6 +44,15 @@ package final class WorkspaceChatActivity {
         pending.values.contains { $0.values.contains { $0.phases === owner } }
     }
 
+    /// - Input: exact selected chat and this window's existing phase center.
+    /// - Output: true only for a still-held reservation in that chat by this owner.
+    /// - What: deny local draft changes during preparation without blocking unrelated chats.
+    /// - Dependencies: existing weak pending reservation records.
+    package func hasReservation(_ id: String?, for owner: TurnPhaseCenter) -> Bool {
+        guard let id, !id.isEmpty else { return false }
+        return pending[id]?.values.contains { $0.phases === owner } == true
+    }
+
     /// - Input: session ID and the local phase center.
     /// - Output: true only for a reservation held by a living sibling.
     /// - What: ignore stale entries when an owner has been released.

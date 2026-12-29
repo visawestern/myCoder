@@ -269,11 +269,7 @@ extension ChatPanelView {
                 handleOpenFileInInternalBrowser(notification)
             }
             .onReceive(NotificationCenter.default.publisher(for: .composerCommand, object: appState.environment)) { note in
-                guard let sceneID = passiveScrollSceneID, appState.composerCommandSceneID() == sceneID,
-                      let envelope = note.userInfo?["envelope"] as? ComposerCommandEnvelope,
-                      let request = envelope.request(for: sceneID,
-                                                     currentVisit: appState.workspaceSceneBackendVisit) else { return }
-                receiveCommand(request)
+                receiveComposerCommandNotification(note)
             }
             .onReceive(NotificationCenter.default.publisher(for: .apiSendRequested, object: appState.environment)) { notification in
                 handleAPISendRequest(notification)

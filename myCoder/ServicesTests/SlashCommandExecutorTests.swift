@@ -9,17 +9,17 @@ import Foundation
 struct SlashCommandExecutorTests {
 
     @Test func goalWithArgumentCreatesGoal() {
-        let exec = SlashCommandExecutor(hasGitRepo: true)
+        let exec = SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         #expect(exec.execute("/goal improve chat perf") == .goal(.create(title: "improve chat perf")))
     }
 
     @Test func goalWithoutArgumentListsGoals() {
-        let exec = SlashCommandExecutor(hasGitRepo: true)
+        let exec = SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         #expect(exec.execute("/goal") == .goal(.list))
     }
 
     @Test func goalLifecycleSubcommands() {
-        let exec = SlashCommandExecutor(hasGitRepo: true)
+        let exec = SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         #expect(exec.execute("/goal start") == .goal(.start))
         #expect(exec.execute("/goal pause") == .goal(.pause))
         #expect(exec.execute("/goal resume") == .goal(.resume))
@@ -27,22 +27,22 @@ struct SlashCommandExecutorTests {
     }
 
     @Test func planEntersPlanMode() {
-        #expect(SlashCommandExecutor(hasGitRepo: true).execute("/plan") == .enterPlanMode)
+        #expect(SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in }).execute("/plan") == .enterPlanMode)
     }
 
     @Test func commitOpensComposerWhenGitPresent() {
-        #expect(SlashCommandExecutor(hasGitRepo: true).execute("/commit") == .openCommitComposer)
+        #expect(SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in }).execute("/commit") == .openCommitComposer)
     }
 
     @Test func gitCommandsFailCleanlyWithoutRepo() {
-        let exec = SlashCommandExecutor(hasGitRepo: false)
+        let exec = SlashCommandExecutor(hasGitRepo: false, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         #expect(exec.execute("/commit") == .gitRequiredError(command: "commit"))
         #expect(exec.execute("/pr") == .gitRequiredError(command: "pr"))
         #expect(exec.execute("/review") == .gitRequiredError(command: "review"))
     }
 
     @Test func nonGitCommandsWorkWithoutRepo() {
-        let exec = SlashCommandExecutor(hasGitRepo: false)
+        let exec = SlashCommandExecutor(hasGitRepo: false, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         if case .injectInstruction = exec.execute("/explain foo") {} else {
             Issue.record("expected injectInstruction")
         }
@@ -50,7 +50,7 @@ struct SlashCommandExecutorTests {
 
     @Test func instructionAndCustomTemplateKeepLiteralArgumentBytesWithoutRunningAnything() throws {
         let literal = "  first {{argument}}\n\tsecond  "
-        let executor = SlashCommandExecutor(hasGitRepo: false)
+        let executor = SlashCommandExecutor(hasGitRepo: false, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         for command in ["explain", "fix", "refactor", "document", "debug"] {
             guard case let .injectInstruction(prompt) = executor.execute("/\(command)\n" + literal) else {
                 Issue.record("Expected model instruction for \(command)")
@@ -70,7 +70,7 @@ struct SlashCommandExecutorTests {
             kind: .custom(path: CommandFileManager.fileURL(name: "literal-topic", homeDirectory: home).path),
             icon: "terminal")
         let customExecutor = SlashCommandExecutor(hasGitRepo: false, commands: [custom], homeDirectory: home,
-                                                  customIsEnabled: { _ in true })
+                                                  customIsEnabled: { _ in true }, recordUsage: { _ in })
         guard case let .injectInstruction(prompt) = customExecutor.execute("/literal-topic " + literal) else {
             Issue.record("Expected literal template expansion"); return
         }
@@ -78,7 +78,7 @@ struct SlashCommandExecutorTests {
     }
 
     @Test func unknownCommandListsAvailable() {
-        let exec = SlashCommandExecutor(hasGitRepo: true)
+        let exec = SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         let action = exec.execute("/nonexistent")
         if case .unknownCommand(let name, let available) = action {
             #expect(name == "nonexistent")
@@ -90,11 +90,11 @@ struct SlashCommandExecutorTests {
     }
 
     @Test func nonCommandTextPassesThrough() {
-        #expect(SlashCommandExecutor(hasGitRepo: true).execute("hello there") == .passthrough("hello there"))
+        #expect(SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in }).execute("hello there") == .passthrough("hello there"))
     }
 
     @Test func localCommandsDoNotBecomeModelInstructions() {
-        let exec = SlashCommandExecutor(hasGitRepo: false)
+        let exec = SlashCommandExecutor(hasGitRepo: false, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         #expect(exec.execute("/test") == .projectCommand(.test, ""))
         #expect(exec.execute("/verify") == .projectCommand(.verify, ""))
         #expect(exec.execute("/todo") == .projectCommand(.todo, ""))
@@ -102,7 +102,7 @@ struct SlashCommandExecutorTests {
     }
 
     @Test func compactCommandMapsToCompactionAction() {
-        let exec = SlashCommandExecutor(hasGitRepo: false)
+        let exec = SlashCommandExecutor(hasGitRepo: false, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         #expect(exec.execute("/compact") == .compactConversation)
         // Compaction must never be sent to the model as raw text.
         if case .injectInstruction = exec.execute("/compact") {
@@ -111,10 +111,25 @@ struct SlashCommandExecutorTests {
     }
 
     @Test func executingCommandRecordsUsage() {
-        SlashCommandRegistry.resetHistory()
-        _ = SlashCommandExecutor(hasGitRepo: true).execute("/goal x")
-        #expect(SlashCommandRegistry.usageHistory().contains("goal"))
-        SlashCommandRegistry.resetHistory()
+        var firstUsage: [String] = []
+        var secondUsage: [String] = []
+        let home = FileManager.default.temporaryDirectory
+        let first = SlashCommandExecutor(hasGitRepo: true, homeDirectory: home,
+                                         recordUsage: { firstUsage.append($0) })
+        let second = SlashCommandExecutor(hasGitRepo: false, homeDirectory: home,
+                                          recordUsage: { secondUsage.append($0) })
+        #expect(first.execute("/goal x") == .goal(.create(title: "x")))
+        #expect(firstUsage == ["goal"])
+        #expect(secondUsage.isEmpty)
+        #expect(first.execute("plain text") == .passthrough("plain text"))
+        #expect(first.execute("/nonexistent") == .unknownCommand(
+            name: "nonexistent", available: SlashCommandRegistry.builtInCommands.map(\.name).sorted()))
+        #expect(firstUsage == ["goal"])
+        // Preserve historical behavior: a parsed Git command is recorded
+        // before the existing no-repository rejection.
+        #expect(second.execute("/commit") == .gitRequiredError(command: "commit"))
+        #expect(secondUsage == ["commit"])
+        #expect(firstUsage == ["goal"])
     }
 
     // MARK: - Session goal

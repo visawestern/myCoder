@@ -82,7 +82,7 @@ struct E08SlashCommandDispatchTests {
 
     @Test("Parsed /commit and /pr select exactly one explicit confirmation route, never a model instruction")
     func parsedGitConfirmationRoutes() {
-        let executor = SlashCommandExecutor(hasGitRepo: true)
+        let executor = SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         let cases: [(String, Bool, GitUIAction)] = [
             ("/commit", false, .openCommitComposer), ("/commit", true, .openCommitComposer),
             ("/pr", false, .openPublishWizard), ("/pr", true, .createPullRequest)
@@ -101,8 +101,8 @@ struct E08SlashCommandDispatchTests {
 
     @Test("No real Git root refuses a confirmation route even when the caller passes a parsed Git action or a remote flag")
     func noGitRootDeniesDispatch() {
-        let unavailable = SlashCommandExecutor(hasGitRepo: false)
-        let available = SlashCommandExecutor(hasGitRepo: true)
+        let unavailable = SlashCommandExecutor(hasGitRepo: false, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
+        let available = SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         for name in ["commit", "pr", "review"] {
             let invocation = "/" + name
             #expect(unavailable.execute(invocation) == .gitRequiredError(command: name))
@@ -163,7 +163,7 @@ struct E08SlashCommandDispatchTests {
 
     @Test("Project actions retain arguments instead of sending generated text")
     func localActions() {
-        let executor = SlashCommandExecutor(hasGitRepo: true)
+        let executor = SlashCommandExecutor(hasGitRepo: true, homeDirectory: FileManager.default.temporaryDirectory, recordUsage: { _ in })
         for command in [BuiltInSlashCommand.test, .todo, .verify] {
             #expect(executor.execute("/\(command.name) Query") == .projectCommand(command, "Query"))
         }

@@ -115,20 +115,41 @@ struct ComposerCommandSettingsRoutingTests {
         #expect(afterReset.storage.generation != beforeReset.storage.generation)
     }
 
-    @Test("A Settings action stays with its original scene and exact backend visit")
-    func exactOwner() {
+    @MainActor
+    @Test("A Settings action stays with its original scene, attachment, backend visit and database")
+    func exactOwner() throws {
         let sceneA = UUID()
         let sceneB = UUID()
+        let attachment = UUID()
         let initial = WorkspaceSceneBackendVisit(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1)
         let returned = WorkspaceSceneBackendVisit(projectOwnershipEpoch: initial.projectOwnershipEpoch,
                                                   chatOwnershipEpoch: 3)
         let anotherProject = WorkspaceSceneBackendVisit(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1)
-        let envelope = ComposerCommandEnvelope(originSceneID: sceneA, backendVisit: initial,
-                                               action: .draft("/summarize "))
-        #expect(envelope.request(for: sceneA, currentVisit: initial) == .draft("/summarize "))
-        #expect(envelope.request(for: sceneB, currentVisit: initial) == nil)
-        #expect(envelope.request(for: nil, currentVisit: initial) == nil)
-        #expect(envelope.request(for: sceneA, currentVisit: returned) == nil)
-        #expect(envelope.request(for: sceneA, currentVisit: anotherProject) == nil)
+        let database = DatabaseManager.createInMemory()
+        let generation = try #require(database.startupReadReceipt)
+        let stamp = try #require(database.localCommandStorageStamp(expectedGeneration: generation))
+        let foreign = DatabaseManager.createInMemory()
+        let foreignGeneration = try #require(foreign.startupReadReceipt)
+        let foreignStamp = try #require(foreign.localCommandStorageStamp(expectedGeneration: foreignGeneration))
+        let bridge = ObjectIdentifier(database)
+        let otherBridge = ObjectIdentifier(foreign)
+        let envelope = ComposerCommandEnvelope(originSceneID: sceneA, attachmentID: attachment,
+            backendVisit: initial, bridgeIdentity: bridge, storage: stamp, action: .draft("/summarize "))
+        #expect(envelope.request(for: sceneA, attachment: attachment, currentVisit: initial,
+            currentBridge: bridge, currentStorage: stamp) == .draft("/summarize "))
+        #expect(envelope.request(for: sceneB, attachment: attachment, currentVisit: initial,
+            currentBridge: bridge, currentStorage: stamp) == nil)
+        #expect(envelope.request(for: nil, attachment: attachment, currentVisit: initial,
+            currentBridge: bridge, currentStorage: stamp) == nil)
+        #expect(envelope.request(for: sceneA, attachment: UUID(), currentVisit: initial,
+            currentBridge: bridge, currentStorage: stamp) == nil)
+        #expect(envelope.request(for: sceneA, attachment: attachment, currentVisit: returned,
+            currentBridge: bridge, currentStorage: stamp) == nil)
+        #expect(envelope.request(for: sceneA, attachment: attachment, currentVisit: anotherProject,
+            currentBridge: bridge, currentStorage: stamp) == nil)
+        #expect(envelope.request(for: sceneA, attachment: attachment, currentVisit: initial,
+            currentBridge: otherBridge, currentStorage: stamp) == nil)
+        #expect(envelope.request(for: sceneA, attachment: attachment, currentVisit: initial,
+            currentBridge: bridge, currentStorage: foreignStamp) == nil)
     }
 }

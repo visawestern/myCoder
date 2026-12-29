@@ -194,12 +194,14 @@ extension ChatPanelView {
                 dispatchWorkspaceCommand(action)
                 return
             case .injectInstruction(let instruction):
-                if let builtIn, parsed?.argument.isEmpty == true,
-                   attachmentStore.attachedFiles.isEmpty, attachmentStore.attachedImages.isEmpty {
-                    appState.shellActionNotice = builtIn.description
+                switch ComposerInstructionPreparation.decide(instruction: instruction, builtIn: builtIn,
+                    parsed: parsed, files: attachmentStore.attachedFiles, images: attachmentStore.attachedImages) {
+                case .needsTarget(let command):
+                    appState.shellActionNotice = command.description
                     return
+                case .ready(let preparedInstruction):
+                    messageText = preparedInstruction
                 }
-                messageText = instruction
             case .passthrough:
                 break
             }
@@ -286,14 +288,13 @@ extension ChatPanelView {
         // the model/tools work (user directive 2026-10-30: интерфейс не
         // блокируется при отправке). UI updates inside hop back to main via
         // `MainActor.run`/`messageStore`.
+        let handoff = ComposerTurnHandoff(text: text, files: files, images: images,
+                                          sessionID: targetSessionID, includeGuide: includeGuide)
         currentTask = Task.detached(priority: .userInitiated) {
-            await sendDirectly(
-                text: text,
-                files: files,
-                images: images,
-                sessionID: targetSessionID,
-                includeGuide: includeGuide
-            )
+            await handoff.deliver { captured in
+                await sendDirectly(text: captured.text, files: captured.files, images: captured.images,
+                                   sessionID: captured.sessionID, includeGuide: captured.includeGuide)
+            }
             await environment.workspaceActivity.release(targetSessionID, token: reservation)
         }
     }

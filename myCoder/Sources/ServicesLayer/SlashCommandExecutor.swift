@@ -44,22 +44,25 @@ package struct SlashCommandExecutor {
     package let commands: [SlashCommand]
     package let homeDirectory: URL
     private let customIsEnabled: (String) -> Bool
+    private let recordUsage: (String) -> Void
 
     package init(hasGitRepo: Bool,
          commands: [SlashCommand] = SlashCommandRegistry.builtInCommands,
          homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-         customIsEnabled: @escaping (String) -> Bool = { !CommandFileManager.isDisabled($0) }) {
+         customIsEnabled: @escaping (String) -> Bool = { !CommandFileManager.isDisabled($0) },
+         recordUsage: @escaping (String) -> Void = { SlashCommandRegistry.recordUsage(name: $0) }) {
         self.hasGitRepo = hasGitRepo
         self.commands = commands
         self.homeDirectory = homeDirectory
         self.customIsEnabled = customIsEnabled
+        self.recordUsage = recordUsage
     }
 
     /// Interpret a raw input line. Returns `.passthrough` when it isn't a command.
     /// - Input: `input` — String
     /// - Output: SlashCommandAction
     /// - What: Interpret a raw input line. Returns `.passthrough` when it isn't a command.
-    /// - Dependencies: `SlashCommandAction`, `SlashCommandRegistry.parse`, `SlashCommandRegistry.resolve`, `SlashCommandRegistry.recordUsage`, `CommandFileManager.templateBody`, `GoalCommandLogic.parse`
+    /// - Dependencies: `SlashCommandAction`, `SlashCommandRegistry.parse`, `SlashCommandRegistry.resolve`, injected usage recorder, `CommandFileManager.templateBody`, `GoalCommandLogic.parse`
     package func execute(_ input: String) -> SlashCommandAction {
         guard let parsed = SlashCommandRegistry.parse(input) else {
             return .passthrough(input)
@@ -81,10 +84,10 @@ package struct SlashCommandExecutor {
                       homeDirectory: homeDirectory, isEnabled: customIsEnabled) else {
                 return .unknownCommand(name: parsed.name, available: commands.filter { $0.name != parsed.name }.map(\.name).sorted())
             }
-            SlashCommandRegistry.recordUsage(name: command.name)
+            recordUsage(command.name)
             return .injectInstruction(template)
         }
-        SlashCommandRegistry.recordUsage(name: command.name)
+        recordUsage(command.name)
 
         // Git-required commands fail cleanly without a repo (plan Блок 3 п.35).
         if builtIn.requiresGit && !hasGitRepo {

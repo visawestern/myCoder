@@ -48,15 +48,20 @@ enum ComposerCommandRequest: Equatable {
 
 struct ComposerCommandEnvelope {
     let originSceneID: UUID
+    let attachmentID: UUID
     let backendVisit: WorkspaceSceneBackendVisit
+    let bridgeIdentity: ObjectIdentifier
+    let storage: LocalCommandStorageStamp
     let action: ComposerCommandRequest
 
-    /// - Input: exact receiving scene and current backend visit.
-    /// - Output: the original action only for its unchanged owner and visit.
-    /// - What: deny cross-scene and A-to-B-to-A deliveries.
-    /// - Dependencies: WorkspaceSceneBackendVisit.
-    func request(for sceneID: UUID?, currentVisit: WorkspaceSceneBackendVisit) -> ComposerCommandRequest? {
-        guard sceneID == originSceneID, currentVisit == backendVisit else { return nil }
+    /// - Input: exact receiving scene, attachment, backend visit and database owner.
+    /// - Output: the original action only for its unchanged owner and connection generation.
+    /// - What: deny retired/remounted, foreign and A-to-B-to-A deliveries.
+    /// - Dependencies: WorkspaceSceneBackendVisit and LocalCommandStorageStamp.
+    func request(for sceneID: UUID?, attachment: UUID?, currentVisit: WorkspaceSceneBackendVisit,
+                 currentBridge: ObjectIdentifier, currentStorage: LocalCommandStorageStamp) -> ComposerCommandRequest? {
+        guard sceneID == originSceneID, attachment == attachmentID, currentVisit == backendVisit,
+              currentBridge == bridgeIdentity, currentStorage == storage else { return nil }
         return action
     }
 }
@@ -113,6 +118,16 @@ extension AppState {
         return workspaceSceneActionAdmission.activeBackendSceneID(for: keyWindow.sheetParent ?? keyWindow, state: self)
     }
 
+    /// - Input: the existing native key-window or its owning sheet parent.
+    /// - Output: its exact admitted scene and native attachment, or nil.
+    /// - What: stale or foreign presentation cannot be a command sender or receiver.
+    /// - Dependencies: existing native admission registry.
+    func composerCommandSceneAttachment() -> (sceneID: UUID, attachmentID: UUID)? {
+        guard let keyWindow = NSApp?.keyWindow else { return nil }
+        return workspaceSceneActionAdmission.activeBackendSceneAttachment(
+            for: keyWindow.sheetParent ?? keyWindow, state: self)
+    }
+
     /// - Input: Explicitly selected text.
     /// - Output: Request in this window only.
     /// - What: Stage a command without submitting it.
@@ -126,9 +141,12 @@ extension AppState {
     /// - What: Close the overlay and target the presenting window.
     /// - Dependencies: AppEnvironment.
     func requestComposerCommand(_ request: ComposerCommandRequest) {
-        guard let sceneID = composerCommandSceneID() else { return }
-        let envelope = ComposerCommandEnvelope(originSceneID: sceneID, backendVisit: workspaceSceneBackendVisit,
-                                               action: request)
+        guard let scene = composerCommandSceneAttachment(),
+              let generation = databaseBridge.db.startupReadReceipt,
+              let storage = databaseBridge.db.localCommandStorageStamp(expectedGeneration: generation) else { return }
+        let envelope = ComposerCommandEnvelope(originSceneID: scene.sceneID, attachmentID: scene.attachmentID,
+            backendVisit: workspaceSceneBackendVisit, bridgeIdentity: ObjectIdentifier(databaseBridge),
+            storage: storage, action: request)
         showSettings = false
         NotificationCenter.default.post(name: .composerCommand, object: environment,
                                         userInfo: ["envelope": envelope])
@@ -167,9 +185,7 @@ extension ChatPanelView {
     /// - What: Keep existing messages, attachments and unsent drafts private.
     /// - Dependencies: MessageStore and sendMessage.
     func receiveCommand(_ request: ComposerCommandRequest) {
-        guard !appState.isLoading, !appState.isCompilingContext,
-              appState.canModifyWorkspaceChat(messageStore.currentSessionID ?? appState.selectedSession?.id),
-              SubagentChatAccessLogic.canCompose(appState.selectedSession) else {
+        guard composerCommandRecipientOwner() != nil else {
             appState.shellActionNotice = CommandActionCopy.busy.text(appState.appLanguage == .russian)
             return
         }
@@ -230,11 +246,12 @@ extension ChatPanelView {
         let path = owner.scope.projectPath ?? ""
         let files = attachmentStore.attachedFiles.map(\.name)
         Task { @MainActor in
+            #if DEBUG
+            defer { mountedLocalComposerFixture?.didFinishWorkspaceSnapshotDispatch() }
+            #endif
             do {
-                let snapshot = try await Task.detached(priority: .userInitiated) {
-                    try CommandWorkspaceSnapshot.read(path)
-                }.value
-                guard presentsCommandResult(for: owner) else { return }
+                guard let snapshot = try await readWorkspaceCommandSnapshot(path, action: action, owner: owner),
+                      presentsCommandResult(for: owner) else { return }
                 guard snapshot.root != nil || action == .showContext else {
                     appState.shellActionNotice = CommandActionCopy.git.text(appState.appLanguage == .russian)
                     return
@@ -266,6 +283,22 @@ extension ChatPanelView {
         }
     }
 
+    /// - Input: the existing workspace identity and action receipt.
+    /// - Output: local repository metadata, or no admitted synthetic test result.
+    /// - What: retain the normal detached read; DEBUG fixture never falls back to live Git.
+    /// - Dependencies: CommandWorkspaceSnapshot and the fixed native composer fixture.
+    private func readWorkspaceCommandSnapshot(_ path: String, action: SlashCommandAction,
+                                              owner: ComposerCommandPresentationOwner) async throws -> CommandWorkspaceSnapshot? {
+        #if DEBUG
+        if let fixture = mountedLocalComposerFixture {
+            return try await fixture.workspaceSnapshot(path, action: action, owner: owner, panel: self)
+        }
+        #endif
+        return try await Task.detached(priority: .userInitiated) {
+            try CommandWorkspaceSnapshot.read(path)
+        }.value
+    }
+
     /// Applies a slash-command effect to real app state (E08, Раздел 5 п.12-16).
     /// - Input: `effect` — SlashEffect
     /// - Output: нет
@@ -291,7 +324,7 @@ extension ChatPanelView {
     }
 }
 
-private struct CommandWorkspaceSnapshot {
+struct CommandWorkspaceSnapshot {
     let root: String?
     var remote = false
     var branch: String?

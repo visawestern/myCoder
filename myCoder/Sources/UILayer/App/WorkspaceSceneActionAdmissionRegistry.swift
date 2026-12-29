@@ -104,6 +104,18 @@ package final class WorkspaceSceneActionAdmissionRegistry {
         return attachedEntries(for: window).first?.panel?.ownerID
     }
 
+    /// - Input: native window and already-existing active AppState.
+    /// - Output: one admitted scene identity with its exact live presentation epoch, or nil.
+    /// - What: after native attachment admission, bind the same visibility receipt used by the composer.
+    /// - Dependencies: existing active backend admission and attached entry.
+    package func activeBackendSceneAttachment(for window: NSWindow, state: AppState)
+        -> (sceneID: UUID, attachmentID: UUID)? {
+        guard allowsActiveBackend(for: window, state: state),
+              let entry = attachedEntries(for: window).first, let panel = entry.panel,
+              let presentation = panel.livePresentationID else { return nil }
+        return (panel.ownerID, presentation)
+    }
+
     /// - Input: exact window and actual resolved state.
     /// - Output: true only for its admitted original primary presentation.
     /// - What: shared process modal flags must never be activated by a secondary.

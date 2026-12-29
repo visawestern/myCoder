@@ -73,6 +73,9 @@ struct NativeMountedModelCommandDraftTests {
         store.currentSessionID = id
         let fixture = MountedLocalComposerFixture(state: state, bridge: bridge, defaults: defaults,
                                                    sessionID: id, scenario: .modelDrafts)
+        let completed = Task<Void, Never> {}
+        await completed.value
+        fixture.completedTaskForEnvelope = completed
         var panel = ChatPanelView(messageStore: store) { _ in }
         panel.mountedLocalComposerFixture = fixture
         let sceneID = UUID()
@@ -83,7 +86,8 @@ struct NativeMountedModelCommandDraftTests {
             .environment(\.passiveTextPoolOwnerID, sceneID).environmentObject(state)
             .environment(environment).environment(state.uiServices).defaultAppStorage(defaults)
             .background {
-                WorkspacePanelVisibilityWindowAttachment(owner: visibility, selection: selection)
+                WorkspacePanelVisibilityWindowAttachment(owner: visibility, selection: selection,
+                    admissionRegistry: state.workspaceSceneActionAdmission, stateOwner: state)
                     .frame(width: 0, height: 0).allowsHitTesting(false)
             }
         let screens = NSScreen.screens.map(\.frame)
@@ -116,6 +120,9 @@ struct NativeMountedModelCommandDraftTests {
             try await Task.sleep(for: .milliseconds(25))
         }
         try #require(fixture.isReady && visibility.livePresentationID != nil)
+        let mounted = try #require(state.workspaceSceneActionAdmission.activeBackendSceneAttachment(for: window, state: state))
+        #expect(mounted.sceneID == sceneID && mounted.attachmentID == visibility.livePresentationID)
+        #expect(!window.isKeyWindow && NSApp.keyWindow === previousKey)
         let receipt = try #require(fixture.runModelDraftsOnce())
         let expected = ["explain", "fix", "refactor", "document", "debug"]
         #expect(receipt.hints.map(\.command) == expected)
@@ -152,6 +159,19 @@ struct NativeMountedModelCommandDraftTests {
         #expect(custom.afterEnabled.fileIDs == custom.before.fileIDs)
         #expect(custom.afterEnabled.imageIDs == custom.before.imageIDs)
         #expect(custom.afterEnabled.imagePayloads == custom.before.imagePayloads)
+        let envelope = receipt.envelope
+        #expect(Set(envelope.denied.keys) == ["foreign-scene", "retired-attachment", "foreign-visit",
+            "foreign-bridge", "foreign-storage", "foreign-environment", "compiling", "local-reservation",
+            "unrelated-reservation-does-not-block", "sibling-reservation", "stale-draft", "stale-feed", "backend-ABA", "non-key-callback"])
+        #expect(envelope.completedTaskAllowed)
+        #expect(envelope.denied.values.allSatisfy { $0 })
+        #expect(envelope.before.text == "Retained synthetic envelope draft")
+        #expect(envelope.afterRejected == envelope.before)
+        #expect(envelope.afterAccepted.text == "/explain \n" + envelope.before.text)
+        #expect(envelope.afterAccepted.fileIDs == envelope.before.fileIDs
+            && envelope.afterAccepted.fileNames == envelope.before.fileNames
+            && envelope.afterAccepted.imageIDs == envelope.before.imageIDs
+            && envelope.afterAccepted.imagePayloads == envelope.before.imagePayloads)
         #expect(try db.getMessagesBySession(sessionId: id).isEmpty)
         #expect(!state.serverConnected && !state.isLoading && !state.isCompilingContext
             && state.pendingGitAction == nil && state.gitRepositoryPath == nil
