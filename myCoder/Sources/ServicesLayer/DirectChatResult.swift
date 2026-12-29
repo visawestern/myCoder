@@ -28,6 +28,9 @@ package struct DirectChatResult: Equatable {
     /// (книга, п. 1.1). 0 — ответ не обрывался лимитом вывода.
     package let continuationsUsed: Int
     let wireEvidence: WireEvidence
+    /// Any native fragment was observed, including one with no complete name.
+    /// This is local transport evidence only; it does not add a runnable call.
+    let nativeToolProgressObserved: Bool
     /// Evidence for provider health, independent of retaining a partial answer.
     let reportedProviderError: ProviderError?
 
@@ -42,7 +45,7 @@ package struct DirectChatResult: Equatable {
     init(content: String, reasoning: String? = nil, usage: UsageCapture? = nil,
          rawEvents: [String] = [], finishReason: String? = nil,
          toolCalls: [NativeToolCall] = [], continuationsUsed: Int = 0, wireEvidence: WireEvidence,
-         reportedProviderError: ProviderError? = nil) {
+         reportedProviderError: ProviderError? = nil, nativeToolProgressObserved: Bool = false) {
         self.content = content
         self.reasoning = reasoning
         self.usage = usage
@@ -51,6 +54,7 @@ package struct DirectChatResult: Equatable {
         self.toolCalls = toolCalls
         self.continuationsUsed = continuationsUsed
         self.wireEvidence = wireEvidence
+        self.nativeToolProgressObserved = nativeToolProgressObserved || !toolCalls.isEmpty
         self.reportedProviderError = reportedProviderError
     }
 

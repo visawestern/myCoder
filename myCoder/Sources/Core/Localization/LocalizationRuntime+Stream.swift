@@ -33,6 +33,8 @@ extension LocalizationRuntime {
         "Cancelled by user": "Отменено пользователем",
         "Reconnect requested by user": "Переподключение по запросу пользователя",
         "Stream read error": "Ошибка чтения потока",
+        "Connection ended before the reply was confirmed. Partial response retained; retry explicitly.":
+            "Соединение завершилось до подтверждения ответа. Полученная часть сохранена; повторите запрос вручную.",
         "SSE error": "Ошибка SSE",
         "The provider reported a stream error. The answer may be incomplete.":
             "Провайдер сообщил об ошибке потока. Ответ может быть неполным.",

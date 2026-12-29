@@ -42,6 +42,8 @@ package struct DirectChatStreamAccumulator: Sendable {
     private var terminalFollowsAnswer = false
     /// Нативные вызовы инструментов, склеенные по index (книга, п. 2.1).
     package private(set) var nativeToolCalls = NativeToolCallAccumulator()
+    // Rejected fragments are still evidence of an attempted native tool response.
+    private var nativeToolProgressObserved = false
 
     /// The visible reasoning text: real plain thinking only. Providers that
     /// send non-text reasoning records (e.g. mercury-3's
@@ -88,6 +90,8 @@ package struct DirectChatStreamAccumulator: Sendable {
             return nil
         }
 
+        nativeToolProgressObserved = nativeToolProgressObserved
+            || DirectStreamRecoveryPolicy.observedNativeToolProgress(in: chunk)
         var changed = false
         var terminalInThisFrame = false
         if let error = chunk.error {
@@ -176,7 +180,8 @@ package struct DirectChatStreamAccumulator: Sendable {
             toolCalls: nativeToolCalls.completeCalls(),
             wireEvidence: terminalFollowsAnswer && streamError == nil && !sawUndecodablePayload
                 ? .cleanTerminal : .unverified,
-            reportedProviderError: reportedProviderError
+            reportedProviderError: reportedProviderError,
+            nativeToolProgressObserved: nativeToolProgressObserved
         )
     }
 
@@ -215,7 +220,7 @@ package struct DirectChatStreamAccumulator: Sendable {
     package func fallbackResult(contextBytes: Int) -> DirectChatResult? {
         guard !rawText.isEmpty else { return nil }
         let data = Data(rawText.utf8)
-        return DirectChatClient.parseResponse(data, contextBytes: contextBytes)
+        return DirectChatClient.parseResponse(data, contextBytes: contextBytes, retainEmptyNativeEvidence: true)
     }
 
     // MARK: - Private

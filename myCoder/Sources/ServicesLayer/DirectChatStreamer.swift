@@ -13,6 +13,24 @@ import FoundationNetworking
 /// `~/.mycoder/logs/diagnostics/` через общий `LogFile` с ротацией и
 /// маскированием секретов (книга, п. 5.3).
 package enum StreamDiagnostics {
+    /// One per-stream sink; constructing the live default does not read settings.
+    package struct Sink: Sendable {
+        package let isEnabled: @Sendable () -> Bool
+        package let log: @Sendable (String) -> Void
+
+        /// - Input: diagnostic enable and write functions.
+        /// - Output: a sink used only to report stream diagnostics.
+        /// - What: keeps the same live diagnostic path or an isolated test recorder.
+        /// - Dependencies: none.
+        package init(isEnabled: @escaping @Sendable () -> Bool,
+                     log: @escaping @Sendable (String) -> Void) {
+            self.isEnabled = isEnabled
+            self.log = log
+        }
+
+        package static let live = Sink(isEnabled: { StreamDiagnostics.isEnabled },
+                                       log: { StreamDiagnostics.log($0) })
+    }
     /// Канал диагностики: отдельные файлы для стрима и агентского цикла.
     package enum Channel: String {
         case sse
@@ -134,10 +152,9 @@ package enum DirectChatStreamer {
     /// Поведение при обрывах (книга, п. 1.1 и 1.3): обрыв `finish_reason ==
     /// length` в тексте и открытом блоке tool продолжается запросом «continue exactly
     /// where you stopped» (не больше `maxContinuations`); закрытый сокет без
-    /// `[DONE]`/`finish_reason` переподключается по политике бесконечных
-    /// повторов п. 1.2 и дописывает ответ — сразу, не дожидаясь решения по
-    /// карточке тишины; если после частичного ответа не открывается и новое
-    /// соединение, повторы идут на месте (пауза 5 → 300 с, до «Стоп»). Тишина
+    /// `[DONE]`/`finish_reason` без прогресса переподключается с тем же запросом.
+    /// В агентском режиме после неполного ответа автоматическое продолжение
+    /// запрещено; неагентский текстовый стрим сохраняет прежнее поведение. Тишина
     /// не рвёт ход: при живом сокете с одними keep-alive растёт строка «модель
     /// молчит mm:ss», без единого байта — «нет данных mm:ss», а после
     /// `silenceMinutes` минут показывается карточка; ход прекращает только «Стоп».
@@ -184,6 +201,7 @@ package enum DirectChatStreamer {
         authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
         usageRecorder: DirectAttemptUsageRecorder? = nil,
         onDispatchStarted: (@Sendable () -> Void)? = nil,
+        diagnostics: StreamDiagnostics.Sink = .live,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws -> DirectChatResult {
         try await DirectRequestDispatch.check(authorizeDispatch)
@@ -261,6 +279,7 @@ package enum DirectChatStreamer {
         /// Нативные tools этого запроса; nil после отката на текстовую эмуляцию.
         var activeTools = tools
         var combinedToolCalls: [NativeToolCall] = []
+        var combinedNativeToolProgressObserved = false
 
         while true {
             try Task.checkCancellation()
@@ -278,8 +297,8 @@ package enum DirectChatStreamer {
                 stream: true,
                 tools: activeTools
             ).encoded()
-            if StreamDiagnostics.isEnabled {
-                StreamDiagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: request.httpBody?.count ?? 0))
+            if diagnostics.isEnabled() {
+                diagnostics.log(StreamDiagnostics.directRequestMetadata(bodyBytes: request.httpBody?.count ?? 0))
             }
 
             // Один сетевой запрос (п. 1.3): чтение и сторож тишины идут
@@ -295,10 +314,10 @@ package enum DirectChatStreamer {
                 baseContent: combinedContent, baseReasoning: combinedReasoning,
                 baseUsage: combinedUsage, updateInterval: updateInterval,
                 authorizeDispatch: authorizeDispatch, onDispatchStarted: onDispatchStarted,
-                usageRecorder: usageRecorder)
+                usageRecorder: usageRecorder, diagnostics: diagnostics)
             let watch = StreamSilenceWatch(
                 minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
-                onSilence: onSilence, onSilenceCard: onSilenceCard)
+                onSilence: onSilence, onSilenceCard: onSilenceCard, diagnostics: diagnostics)
             let readCompletedNormally: Bool
             do {
                 try await runWatchedAttempt(input, box: box, watch: watch, onConsole: onConsole, onUpdate: onUpdate)
@@ -328,7 +347,7 @@ package enum DirectChatStreamer {
                     ProviderKeyHealthStore.markRejected(providerID: rejectedProviderID, key: key, defaults: quotaDefaults)
                     let note = L.t("Provider rejected the API key (HTTP %@): switching to the next key from the pool",
                                    String(failure.status))
-                    StreamDiagnostics.log("[KEY] " + note)
+                    diagnostics.log("[KEY] " + note)
                     await MainActor.run { onNotice?(note) }
                 }
                 let text = failure.body
@@ -341,7 +360,7 @@ package enum DirectChatStreamer {
                     currentMessages = TransportToolCalls.textHistory(currentMessages)
                     onToolsRejected?()
                     let note = L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")
-                    StreamDiagnostics.log("[TOOLS] " + note)
+                    diagnostics.log("[TOOLS] " + note)
                     await MainActor.run { onNotice?(note) }
                     continue
                 }
@@ -352,7 +371,7 @@ package enum DirectChatStreamer {
                         activeParameters = reduced
                         let note = L.t("Request too big for the provider: retrying with max output tokens %@",
                                        String(reduced.maxTokens ?? 0))
-                        StreamDiagnostics.log("[REQUEST] " + note)
+                        diagnostics.log("[REQUEST] " + note)
                         await MainActor.run { onNotice?(note) }
                         continue
                     }
@@ -362,7 +381,7 @@ package enum DirectChatStreamer {
                         baseMessages = trimmed
                         currentMessages = trimmed
                         let note = L.t("Context is too large: trimmed earlier history and retrying")
-                        StreamDiagnostics.log("[REQUEST] " + note)
+                        diagnostics.log("[REQUEST] " + note)
                         await MainActor.run { onNotice?(note) }
                         continue
                     }
@@ -380,10 +399,22 @@ package enum DirectChatStreamer {
             }
 
             // A provider that ignored `stream: true` sent one JSON body.
-            let fallback = box.sawDataLine ? nil : box.fallbackResult(contextBytes: attemptContextBytes)
+            let observedFallback = box.sawDataLine ? nil : box.fallbackResult(contextBytes: attemptContextBytes)
+            let fallback = observedFallback.flatMap { part in
+                DirectStreamRecoveryPolicy.hasUsablePayload(part) ? part : nil
+            }
+            let part = fallback ?? box.result()
+            let terminal = fallback != nil || box.sawDone || box.finishReason != nil
+            if DirectStreamRecoveryPolicy.refusesEmptyToolRetry(
+                requiresValidToolStream: requireValidToolStream, part: observedFallback ?? part
+            ) {
+                throw DirectStreamContinuationRefused()
+            }
             // «Переподключить сейчас» при пустом ответе — не ошибка, а
             // немедленное переподключение (ниже, как нетерминальный конец).
-            guard fallback != nil || !box.isEmpty || box.reconnectRequested else {
+            let ordinaryUnterminated = requireValidToolStream && !terminal
+                && box.streamError == nil && part.reportedProviderError == nil
+            guard fallback != nil || !box.isEmpty || box.reconnectRequested || ordinaryUnterminated else {
                 // The provider reported an error inside the stream: surface its
                 // text (retryable like a gateway failure) instead of "empty".
                 if let streamError = box.streamError {
@@ -395,8 +426,8 @@ package enum DirectChatStreamer {
             }
 
             continuationFailures = 0
-            let part = fallback ?? box.result()
             allRawEvents.append(contentsOf: part.rawEvents)
+            combinedNativeToolProgressObserved = combinedNativeToolProgressObserved || part.nativeToolProgressObserved
             combinedUsage = part.usage ?? combinedUsage
             if !part.toolCalls.isEmpty { combinedToolCalls = part.toolCalls }
             let previousBytes = combinedContent.utf8.count
@@ -408,26 +439,42 @@ package enum DirectChatStreamer {
                 }
             }
 
-            // EOF без [DONE] и без finish_reason = прерванный стрим.
-            // Raw stream diagnostics retain partial frames. Executing adapters must
-            // reject a failed tool call before reconnect, repair or dispatch. Plain
-            // text retains the normal recovery and incomplete-answer warning below.
-            if requireValidToolStream, let error = box.streamError,
-               !combinedToolCalls.isEmpty || WebToolCallRepairLogic.looksLikeToolCallAttempt(combinedContent)
-                    || !WebToolProtocolEmulator.parseToolCalls(from: combinedContent).isEmpty {
-                throw DirectChatError.http(status: 503, body: error)
+            // A transport interruption is not an affirmative request for a new
+            // tool call. Refuse an unfinished tool response before redispatch,
+            // including native fragments without a complete function name.
+            // Empty reconnects and clean output-limit continuation stay intact.
+            if DirectStreamRecoveryPolicy.refusesToolContinuation(
+                requiresValidToolStream: requireValidToolStream,
+                observedNativeToolProgress: combinedNativeToolProgressObserved || !combinedToolCalls.isEmpty,
+                accumulatedText: combinedContent, terminal: terminal,
+                readCompletedNormally: readCompletedNormally, reconnectRequested: box.reconnectRequested,
+                reportedStreamError: box.streamError != nil || part.reportedProviderError != nil
+            ) {
+                throw DirectStreamContinuationRefused()
             }
-
-            let terminal = fallback != nil || box.sawDone || box.finishReason != nil
+            if DirectStreamRecoveryPolicy.refusesPartialReplyRetry(
+                requiresValidToolStream: requireValidToolStream, part: part, terminal: terminal,
+                readCompletedNormally: readCompletedNormally, reconnectRequested: box.reconnectRequested
+            ) {
+                // Keep the last (possibly throttled) partial reply; a new request
+                // could regenerate a different answer and cannot safely append to it.
+                try Task.checkCancellation()
+                let partial = DirectChatStreamUpdate(content: combinedContent, reasoning: combinedReasoning,
+                                                     usage: combinedUsage)
+                await MainActor.run { onUpdate(partial) }
+                try Task.checkCancellation()
+                throw DirectStreamPartialReplyInterrupted()
+            }
             if !terminal {
                 reconnectCount += 1
-                currentMessages = combinedContent.isEmpty
-                    ? baseMessages
-                    : StreamContinuationLogic.continuationMessages(
-                        baseMessages, assistantPartial: combinedContent)
+                // Agent: retry only the exact current request, never invent a new user turn.
+                if !requireValidToolStream {
+                    currentMessages = combinedContent.isEmpty ? baseMessages
+                        : StreamContinuationLogic.continuationMessages(baseMessages, assistantPartial: combinedContent)
+                }
                 if box.reconnectRequested {
                     let notice = L.t("Reconnecting to the provider now (requested)")
-                    StreamDiagnostics.log("[RECONNECT] " + notice)
+                    diagnostics.log("[RECONNECT] " + notice)
                     await MainActor.run { onNotice?(notice) }
                 } else {
                     let delay = RequestRetryPolicy.jittered(
@@ -437,7 +484,7 @@ package enum DirectChatStreamer {
                     let report: (TimeInterval) async -> Void = { remaining in
                         let notice = L.t("Connection dropped without [DONE] — reconnecting in %@ s (attempt %@)",
                                          String(Int(remaining.rounded(.up))), String(attempt))
-                        StreamDiagnostics.log("[RECONNECT] " + notice)
+                        diagnostics.log("[RECONNECT] " + notice)
                         await MainActor.run { onNotice?(notice) }
                     }
                     await report(delay)
@@ -472,8 +519,8 @@ package enum DirectChatStreamer {
                 await MainActor.run { onConsole?(line) }
                 let notice = StreamContinuationLogic.noticeText(
                     continuation: continuationCount, characters: combinedContent.count)
-                if StreamDiagnostics.isEnabled {
-                    StreamDiagnostics.log("[CONTINUE] \(notice)")
+                if diagnostics.isEnabled() {
+                    diagnostics.log("[CONTINUE] \(notice)")
                 }
                 await MainActor.run { onNotice?(notice) }
                 currentMessages = StreamContinuationLogic.continuationMessages(
@@ -519,7 +566,8 @@ package enum DirectChatStreamer {
                 wireEvidence: part.wireEvidence.retainingContribution(
                     readCompleted: readCompletedNormally && !box.reconnectRequested,
                     combined: combinedContent, previousBytes: previousBytes),
-                reportedProviderError: part.reportedProviderError
+                reportedProviderError: part.reportedProviderError,
+                nativeToolProgressObserved: combinedNativeToolProgressObserved
             )
         }
     }

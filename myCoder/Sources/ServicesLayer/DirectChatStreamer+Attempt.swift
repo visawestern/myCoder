@@ -17,6 +17,7 @@ struct StreamAttemptInput {
     let authorizeDispatch: DirectRequestDispatch.Authorization?
     let onDispatchStarted: (@Sendable () -> Void)?
     var usageRecorder: DirectAttemptUsageRecorder?
+    var diagnostics: StreamDiagnostics.Sink = .live
 }
 
 /// Настройки сторожа тишины одного запроса (книга, п. 1.3): порог карточки,
@@ -27,6 +28,7 @@ struct StreamSilenceWatch {
     let reconnectSignal: StreamReconnectSignal?
     let onSilence: (@MainActor (String?) -> Void)?
     let onSilenceCard: (@MainActor (String) -> Void)?
+    var diagnostics: StreamDiagnostics.Sink = .live
 }
 
 extension DirectChatStreamer {
@@ -59,10 +61,10 @@ extension DirectChatStreamer {
             }
             try Task.checkCancellation()
         } catch {
-            await logAttemptEnd(box, error: error, onConsole: onConsole)
+            await logAttemptEnd(box, error: error, onConsole: onConsole, diagnostics: input.diagnostics)
             throw error
         }
-        await logAttemptEnd(box, error: nil, onConsole: onConsole)
+        await logAttemptEnd(box, error: nil, onConsole: onConsole, diagnostics: input.diagnostics)
     }
 
     /// - Input: состояние завершившейся попытки, ошибка чтения и консоль чата.
@@ -71,7 +73,8 @@ extension DirectChatStreamer {
     ///   не выводит тело ошибки, адрес или заголовки авторизации.
     /// - Dependencies: StreamAttemptBox, StreamSilenceLogic, StreamDiagnostics.
     private static func logAttemptEnd(_ box: StreamAttemptBox, error: Error?,
-                                      onConsole: (@MainActor (String) -> Void)?) async {
+                                      onConsole: (@MainActor (String) -> Void)?,
+                                      diagnostics: StreamDiagnostics.Sink) async {
         let reason: String
         if Task.isCancelled || error is CancellationError {
             reason = L.t("Cancelled by user")
@@ -84,7 +87,8 @@ extension DirectChatStreamer {
         } else if let error {
             let code = (error as NSError).code
             reason = error is URLError ? "URLError \(code)" : L.t("Stream read error")
-        } else if !box.sawDataLine && box.fallbackResult(contextBytes: 0) != nil {
+        } else if !box.sawDataLine, let fallback = box.fallbackResult(contextBytes: 0),
+                  DirectStreamRecoveryPolicy.hasUsablePayload(fallback) {
             reason = "EOF (JSON)"
         } else {
             reason = StreamSilenceLogic.endReason(done: box.sawDone, finishReason: box.finishReason,
@@ -96,7 +100,7 @@ extension DirectChatStreamer {
         } else {
             line = L.t("Stream ended: %@ · no bytes received", reason)
         }
-        StreamDiagnostics.log("[STREAM] " + line)
+        diagnostics.log("[STREAM] " + line)
         await onConsole?(line)
     }
 
@@ -163,12 +167,12 @@ extension DirectChatStreamer {
         var sawTool = false
         for try await line in bytes.lines {
             if Task.isCancelled { throw CancellationError() }
-            if StreamDiagnostics.isEnabled {
-                StreamDiagnostics.log(StreamDiagnostics.directStreamLineMetadata(bytes: line.utf8.count))
+            if input.diagnostics.isEnabled() {
+                input.diagnostics.log(StreamDiagnostics.directStreamLineMetadata(bytes: line.utf8.count))
             }
             guard let update = box.ingest(line, contextBytes: input.contextBytes) else { continue }
-            if StreamDiagnostics.isEnabled {
-                StreamDiagnostics.log("[UPDATE] content+=\(update.content.count) reasoning+=\(update.reasoning.count) usage=\(update.usage.map { "\($0.totalTokens)" } ?? "nil")")
+            if input.diagnostics.isEnabled() {
+                input.diagnostics.log("[UPDATE] content+=\(update.content.count) reasoning+=\(update.reasoning.count) usage=\(update.usage.map { "\($0.totalTokens)" } ?? "nil")")
             }
             let now = Date()
             let firstTool = !sawTool && (!update.nativeCalls.isEmpty || update.content.contains("```tool"))
@@ -220,7 +224,7 @@ extension DirectChatStreamer {
             if snapshot.promptsReconnect, box.markPrompted() {
                 let message = L.t("The connection has been silent for %@: keep waiting or reconnect now?",
                                   StreamSilenceLogic.formatElapsed(snapshot.elapsed))
-                StreamDiagnostics.log("[SILENCE] " + message)
+                watch.diagnostics.log("[SILENCE] " + message)
                 await MainActor.run { watch.onSilenceCard?(message) }
             }
             if watch.reconnectSignal?.consume() == true {

@@ -201,7 +201,7 @@ package final class RotatingChatTransport: ChatTransport {
             }
             return result
         } catch {
-            if !Task.isCancelled, !(error is CancellationError), !(error is DirectRouteInvalidated),
+            if !Task.isCancelled, RequestRetryPolicy.isRetryable(error),
                let dispatchedAt = dispatch.withLock({ $0 }) {
                 await onProviderHealth?(ProviderHealthReport(
                     providerID: target.providerID,

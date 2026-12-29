@@ -92,6 +92,14 @@ package enum DirectChatClient {
     ///   иначе из `message` (Ollama); тот же разбор строки/блоков, что и в SSE.
     /// - Dependencies: `ChatCompletionChunk`, `ProviderResponseValidationLogic.hasVisibleContent`
     package static func parseResponse(_ data: Data, contextBytes: Int = 0) -> DirectChatResult? {
+        parseResponse(data, contextBytes: contextBytes, retainEmptyNativeEvidence: false)
+    }
+
+    /// - Input: body, context size and whether this is an SSE fallback diagnostic.
+    /// - Output: the previous completion payload or an evidence-only stream fallback.
+    /// - What: retain rejected native fragments for retry admission, never as a callable tool.
+    /// - Dependencies: ChatCompletionChunk, DirectStreamRecoveryPolicy.
+    static func parseResponse(_ data: Data, contextBytes: Int, retainEmptyNativeEvidence: Bool) -> DirectChatResult? {
         let chunk: ChatCompletionChunk
         do {
             chunk = try ChatCompletionChunk.decode(data)
@@ -118,7 +126,9 @@ package enum DirectChatClient {
             return NativeToolCall(id: call.id ?? UUID().uuidString, name: name,
                                   arguments: call.arguments ?? "")
         } ?? []
-        guard !nativeCalls.isEmpty || ProviderResponseValidationLogic.hasVisibleContent(content ?? "") else {
+        let observedNativeProgress = DirectStreamRecoveryPolicy.observedNativeToolProgress(in: chunk)
+        guard !nativeCalls.isEmpty || ProviderResponseValidationLogic.hasVisibleContent(content ?? "")
+                || (retainEmptyNativeEvidence && observedNativeProgress) else {
             return nil
         }
 
@@ -129,7 +139,8 @@ package enum DirectChatClient {
             finishReason: finishReason,
             toolCalls: nativeCalls,
             wireEvidence: chunk.error == nil ? .cleanTerminal : .unverified,
-            reportedProviderError: chunk.error
+            reportedProviderError: chunk.error,
+            nativeToolProgressObserved: observedNativeProgress
         )
     }
 

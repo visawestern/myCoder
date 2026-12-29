@@ -39,7 +39,8 @@ package enum RequestRetryPolicy {
     ///   повтором исправляет вызывающий (см. `ModelRotationLogic.isOversizedRequest`).
     /// - Dependencies: нет.
     package static func isRetryable(_ error: Error) -> Bool {
-        !(error is CancellationError || error is DirectRouteInvalidated)
+        !(error is CancellationError || error is DirectRouteInvalidated
+            || error is DirectStreamContinuationRefused || error is DirectStreamPartialReplyInterrupted)
     }
 
     /// - Input: число уже выполненных попыток, ошибка, потолок (nil — без потолка).
