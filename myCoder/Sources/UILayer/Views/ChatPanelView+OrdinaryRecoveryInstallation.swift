@@ -23,6 +23,15 @@ extension ChatPanelView {
     /// - Dependencies: AppState backend visit and catalog/routing revisions.
     @MainActor
     func captureOrdinaryRecoveryUIFence() -> OrdinaryRecoveryUIFence {
+        Self.captureOrdinaryRecoveryUIFence(state: appState)
+    }
+
+    /// - Input: exact backend state supplied by the installed panel.
+    /// - Output: immutable route and visit receipt for the ordinary helper.
+    /// - What: uses the same current state in every caller, including tests.
+    /// - Dependencies: AppState.
+    @MainActor
+    static func captureOrdinaryRecoveryUIFence(state appState: AppState) -> OrdinaryRecoveryUIFence {
         .init(visit: appState.workspaceSceneBackendVisit, visitID: UUID(),
             providerRevision: appState.providerCatalogRevision, routingRevision: appState.modelRoutingRevision,
             metadataRevision: appState.modelMetadataRevision,
@@ -37,9 +46,34 @@ extension ChatPanelView {
     ///   additionally checks visit/catalog/routing and provider identity.
     /// - Dependencies: OrdinaryDirectHistoryPhysicalLayout and H06 transport.
     @MainActor
-    func installedOrdinaryCompactionSession(prepared: PreparedOrdinaryDirectHistory,
+    func installedOrdinaryCompactionSession(admission: DirectOpenAIHistoryAdmission,
+                                            prepared: PreparedOrdinaryDirectHistory?,
                                             fence: OrdinaryRecoveryUIFence,
-                                            phases: TurnPhaseCenter) -> OrdinaryDirectCompactionSession {
+                                            phases: TurnPhaseCenter) -> OrdinaryDirectCompactionSession? {
+        Self.installedOrdinaryCompactionSession(admission: admission, prepared: prepared, fence: fence,
+            phases: phases, appState: appState, messageStore: messageStore)
+    }
+
+    /// - Input: captured admission, real H05 prepared history and its UI state.
+    /// - Output: ordinary compaction session only for captured ordinary direct.
+    /// - What: shares the production helper with synthetic owner-bound tests;
+    ///   no injected authorization, route, provider, capacity or archive flag.
+    /// - Dependencies: H05 dispatch and exact recovery visit validation.
+    @MainActor
+    static func installedOrdinaryCompactionSession(admission: DirectOpenAIHistoryAdmission,
+                                                   prepared: PreparedOrdinaryDirectHistory?,
+                                                   fence: OrdinaryRecoveryUIFence,
+                                                   phases: TurnPhaseCenter, appState: AppState,
+                                                   messageStore: MessageStore) -> OrdinaryDirectCompactionSession? {
+        guard case .ordinary(let input) = admission, let prepared,
+              appState.databaseBridge === prepared.binding.bridge,
+              appState.environment.turnPhases === phases,
+              prepared.matchesCapturedAdmission(input, store: messageStore, phases: phases)
+        else { return nil }
+        // A connection can have been reopened underneath the same bridge.
+        // A presentation binding alone cannot admit that storage generation.
+        do { try prepared.admitDispatch(store: messageStore, phases: phases) }
+        catch { return nil }
         let validator = OrdinaryDirectHistoryPhysicalLayout(projection: prepared.projection)
         return .init(chatID: Data(prepared.binding.owner.sessionID.utf8),
             turnID: prepared.binding.turn.ordinaryWireAttemptID, visitID: fence.visitID,
@@ -56,7 +90,40 @@ extension ChatPanelView {
                 else { throw DirectRouteInvalidated() }
                 try DirectRequestDispatch.validate(target, custom: appState.customProviders,
                     local: LocalProviderLogic.load(defaults: appState.defaults))
-            }, quotaProviders: appState.customProviders, quotaDefaults: appState.defaults)
+            }, quotaProviders: appState.customProviders, quotaDefaults: appState.defaults,
+            archive: OrdinaryCompactionArchiveSessionBinding(prepared: prepared))
+    }
+
+    /// - Input: refused admission, original attempt and current panel state.
+    /// - Output: retire only the captured phase; never write a generic body.
+    /// - What: recheck exact owner before unbinding; stale storage or observer
+    ///   reentrancy cannot send a failure row into a replacement database.
+    /// - Dependencies: H05 admission, exact presentation binding, phase center.
+    @MainActor
+    static func retireOrdinaryPreparationRefusal(admission: DirectOpenAIHistoryAdmission,
+                                                 prepared: PreparedOrdinaryDirectHistory?,
+                                                 turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
+                                                 appState: AppState, messageStore: MessageStore,
+                                                 reason: String) {
+        let ownerCurrent: Bool
+        if case .ordinary(let input) = admission, let prepared, prepared.binding.turn == turn,
+           appState.databaseBridge === prepared.binding.bridge, appState.environment.turnPhases === phases,
+           prepared.matchesCapturedAdmission(input, store: messageStore, phases: phases) {
+            do {
+                try prepared.admitDispatch(store: messageStore, phases: phases)
+                ownerCurrent = true
+            } catch { ownerCurrent = false }
+        } else { ownerCurrent = false }
+        if let prepared, prepared.binding.turn == turn {
+            messageStore.unbindOrdinaryWirePresentation(prepared.binding)
+        }
+        // No H05 terminal checkpoint exists. Even a current owner can change
+        // synchronously during unbinding, so never enter generic row delivery.
+        if ownerCurrent, appState.environment.turnPhases === phases {
+            _ = appState.endGeneration(turn, phase: .failed(reason: reason))
+        } else {
+            _ = phases.move(to: .failed(reason: reason), for: turn)
+        }
     }
 
     /// - Input: synchronous picker change and current exact visible chat.

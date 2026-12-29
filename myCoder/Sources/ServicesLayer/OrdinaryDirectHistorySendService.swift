@@ -54,6 +54,30 @@ package struct PreparedOrdinaryDirectHistory {
     package let authoredProof: OrdinaryWireAuthoredProof
     package let systemPrompt: String
     package let dialect: OrdinaryWireHistory.Dialect
+    let admittedInput: OrdinaryDirectHistoryInput
+
+    /// - Input: original composer admission and exact installed store/phase owner.
+    /// - Output: true only for the same admitted request and still-installed binding.
+    /// - What: denial-only check; raw human, directory, row ID and known notices
+    ///   compare byte-exactly rather than with Unicode-normalized equality.
+    /// - Dependencies: immutable H05 capture and ordinary presentation binding.
+    package func matchesCapturedAdmission(_ input: OrdinaryDirectHistoryInput,
+                                          store: MessageStore, phases: TurnPhaseCenter) -> Bool {
+        guard binding.phases === phases, phases.isActive(binding.turn),
+              !phases.isOrdinaryTerminalReserved(binding.turn),
+              store.hasOrdinaryWirePresentation(binding),
+              let user = input.userID, let admittedUser = admittedInput.userID,
+              user.utf8.elementsEqual(admittedUser.utf8),
+              let directory = input.directory, let admittedDirectory = admittedInput.directory,
+              directory.utf8.elementsEqual(binding.owner.storedDirectory.utf8),
+              directory.utf8.elementsEqual(admittedDirectory.utf8),
+              input.rawAuthoredText.utf8.elementsEqual(admittedInput.rawAuthoredText.utf8),
+              input.knownNotices.count == admittedInput.knownNotices.count else { return false }
+        return zip(input.knownNotices, admittedInput.knownNotices).allSatisfy { pair in
+            pair.0.rowID.utf8.elementsEqual(pair.1.rowID.utf8)
+                && pair.0.content.utf8.elementsEqual(pair.1.content.utf8)
+        }
+    }
 
     /// - Input: current dispatch caller's live store.
     /// - Output: throws on any owner, generation or active attempt change.
@@ -134,7 +158,8 @@ package enum OrdinaryDirectHistorySendService {
                                               store: store, authoredProof: projected.proof,
                                               diagnostics: diagnostics, beforeCheckpoint: beforeCheckpoint)
         return .init(projection: projected.projection, binding: binding, capture: capture,
-                     authoredProof: projected.proof, systemPrompt: system, dialect: dialect)
+                     authoredProof: projected.proof, systemPrompt: system, dialect: dialect,
+                     admittedInput: input)
     }
 
     /// - Input: immutable owner-validated snapshot and exact current wire body.

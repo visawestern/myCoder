@@ -43,8 +43,10 @@ extension ChatPanelView {
         rotationPresentation.capture(providerID: primary.providerID, modelID: primary.model, turn: turn, phases: phases)
         defer { rotationPresentation.release(turn: turn) }
         var ordinaryPresentation: OrdinaryWirePresentationBinding?
+        var ordinaryPreparationRefused = false
         defer {
-            if Task.isCancelled, phases.committedOrdinaryTerminalState(for: turn) == nil {
+            if !ordinaryPreparationRefused, Task.isCancelled,
+               phases.committedOrdinaryTerminalState(for: turn) == nil {
                 let buffer = currentAssistantTurn == turn ? streamingText : ""
                 _ = commitOpenAIDirectReply(for: turn, terminal: .cancelled) { row in
                     usageRecorder?.commit(into: &row, sessionID: turn.sessionID)
@@ -174,8 +176,18 @@ extension ChatPanelView {
         guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
         // Ротация, повторы и разбор стрима живут в Services; UI только
         // применяет события (книга, п. 2.2/3.1).
-        let ordinaryCompaction = preparedOrdinary.map { prepared in
-            installedOrdinaryCompactionSession(prepared: prepared, fence: recoveryFence, phases: phases)
+        let ordinaryCompaction = installedOrdinaryCompactionSession(admission: historyAdmission,
+            prepared: preparedOrdinary, fence: recoveryFence, phases: phases)
+        if case .ordinary = historyAdmission, ordinaryCompaction == nil {
+            // No physical request or H05 terminal exists. In particular a
+            // stale database cannot receive a generic failure or cancellation row.
+            ordinaryPreparationRefused = true
+            let reason = OrdinaryHistoryFailureCopy.preparationUnavailable(appState.appLanguage)
+            Self.retireOrdinaryPreparationRefusal(admission: historyAdmission,
+                prepared: preparedOrdinary, turn: turn, phases: phases,
+                appState: appState, messageStore: messageStore, reason: reason)
+            clearOpenAIDirectPresentation(for: turn)
+            return
         }
         let transport = RotatingChatTransport(
             targets: rotationTargets,
