@@ -16,6 +16,8 @@ extension DatabaseManager {
             );
             CREATE INDEX IF NOT EXISTS point_task_scope ON point_task_log(session_id, project_root, observed);
             CREATE INDEX IF NOT EXISTS point_task_reply ON point_task_log(session_id, assistant_id, kind);
+            CREATE INDEX IF NOT EXISTS point_task_request_user ON point_task_log(session_id,user_id,project_root)
+              WHERE kind='request';
             CREATE UNIQUE INDEX IF NOT EXISTS point_task_once ON point_task_log(session_id, request_id, kind)
               WHERE kind IN ('request','statement','interrupted');
             CREATE TRIGGER IF NOT EXISTS point_task_delete_chat AFTER DELETE ON sessions BEGIN

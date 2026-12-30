@@ -87,9 +87,13 @@ package enum PointMaterialPreparation {
             ledgerSummary: state, planStatus: nil, systemPrompt: systemPrompt, language: language)
     }
 
+    // PointRequestSnapshot persists the first 96 material references only.
+    private static let receiptCapacity = 96
+
     private struct Item: Sendable {
         let index: Int
         let section: ContextSection
+        let ordinal: Int
         let key: String
         let digest: String
     }
@@ -100,6 +104,8 @@ package enum PointMaterialPreparation {
     /// - Dependencies: existing renderer and measured, already-budgeted section contents.
     package static func prepare(_ input: SendContextPreparation, previous: [Material],
                                 workers: Int = 8) async -> Result {
+        let bounded = Array(previous.prefix(receiptCapacity))
+        let previous = Set(bounded.map(\.key)).count == bounded.count ? bounded : []
         guard let pack = input.pack else {
             var isolated = input
             isolated.onlyCurrentRequest = true
@@ -132,17 +138,18 @@ package enum PointMaterialPreparation {
     private static func fingerprint(_ sections: [ContextSection], workers: Int) async -> [Item] {
         guard !sections.isEmpty else { return [] }
         var counts: [Data: Int] = [:]
-        let keys = sections.map { section in
+        let ordinals = sections.map { section in
             let title = Data(section.title.utf8)
             counts[title, default: 0] += 1
-            return PointRequestSnapshot.digest(section.title + "\0" + String(counts[title, default: 0]))
+            return counts[title, default: 0]
         }
         let width = min(8, max(1, workers), sections.count)
         return await withTaskGroup(of: [Item].self) { group in
             for start in 0..<width {
                 group.addTask {
                     stride(from: start, to: sections.count, by: width).map { index in
-                        Item(index: index, section: sections[index], key: keys[index],
+                        Item(index: index, section: sections[index], ordinal: ordinals[index],
+                             key: materialKey(title: sections[index].title, ordinal: ordinals[index]),
                              digest: PointRequestSnapshot.digest(sections[index].body))
                     }
                 }
@@ -153,37 +160,127 @@ package enum PointMaterialPreparation {
         }
     }
 
+    /// - Input: exact current title and occurrence ordinal.
+    /// - Output: existing byte-exact material locator digest.
+    /// - What: preserve compatibility with persisted title/ordinal receipts.
+    /// - Dependencies: PointRequestSnapshot.digest.
+    private static func materialKey(title: String, ordinal: Int) -> String {
+        PointRequestSnapshot.digest(title + "\0" + String(ordinal))
+    }
+
+    /// - Input: current fingerprints and previous compact receipt, no prior bodies.
+    /// - Output: same current sections, with old keys retained for exact same-title/body material.
+    /// - What: a reordered repeated title does not turn unchanged bodies into changes.
+    ///   Reserve exact matches before reassigning new/changed material, within the
+    ///   existing persisted maximum of 96 ordinal references per prior receipt.
+    /// - Dependencies: exact title/ordinal and body digests; no label matching.
+    private static func stableKeys(_ items: [Item], previous: [Material]) -> ([Item], Set<Int>) {
+        guard !previous.isEmpty else { return (items, []) }
+        let live = previous.filter { $0.status != .missing }
+        let byKey = Dictionary(live.map { ($0.key, $0.fingerprint) }, uniquingKeysWith: { first, _ in first })
+        let byDigest = Dictionary(grouping: live, by: \.fingerprint)
+        var keys: [Int: String] = [:]
+        var used: Set<String> = []
+        for item in items where item.ordinal <= receiptCapacity && byKey[item.key] == item.digest {
+            if used.insert(item.key).inserted { keys[item.index] = item.key }
+        }
+        matchSameTitle(items, byDigest: byDigest, keys: &keys, used: &used)
+        let retained = Set(keys.keys)
+        let positions = Dictionary(uniqueKeysWithValues: live.enumerated().map { ($0.element.key, $0.offset) })
+        /// - Input: current item; Output: stable order rank.
+        /// - What: only explicit exact matches reuse a prior position.
+        /// - Dependencies: captured live receipt positions.
+        func rank(_ item: Item) -> Int {
+            if let key = keys[item.index], let old = positions[key] { return old }
+            return previous.count + item.index
+        }
+        let ordered = items.sorted { rank($0) < rank($1) }
+        // All retained matches fit into the receipt prefix. Allocate this
+        // prefix before the overflow so future matching can recover every
+        // persisted ordinal within the same bounded 96-key grammar.
+        guard assignUnmatched(ordered.prefix(receiptCapacity), maxOrdinal: receiptCapacity, keys: &keys, used: &used),
+              assignUnmatched(ordered.dropFirst(receiptCapacity), maxOrdinal: nil, keys: &keys, used: &used)
+        else { return (items, []) }
+        let resolved = ordered.map { item in
+            Item(index: item.index, section: item.section, ordinal: item.ordinal,
+                 key: keys[item.index] ?? item.key, digest: item.digest)
+        }
+        return (resolved, retained)
+    }
+
+    /// - Input: unmatched current body digests and prior live digest references.
+    /// - Output: exact old occurrence keys for same byte-exact title and body only.
+    /// - What: old label/basename and Unicode canonical aliases never prove title
+    ///   identity; compute at most 96 known-format keys lazily per affected title.
+    /// - Dependencies: existing material key format and one-use old references.
+    private static func matchSameTitle(_ items: [Item], byDigest: [String: [Material]],
+                                       keys: inout [Int: String], used: inout Set<String>) {
+        var possible: [Data: Set<String>] = [:]
+        for item in items where keys[item.index] == nil {
+            guard let candidates = byDigest[item.digest],
+                  candidates.contains(where: { !used.contains($0.key) }) else { continue }
+            let titleBytes = Data(item.section.title.utf8)
+            let allowed: Set<String>
+            if let cached = possible[titleBytes] {
+                allowed = cached
+            } else {
+                allowed = Set((1...receiptCapacity).map { materialKey(title: item.section.title, ordinal: $0) })
+                possible[titleBytes] = allowed
+            }
+            if let old = candidates.first(where: { allowed.contains($0.key) && !used.contains($0.key) }) {
+                keys[item.index] = old.key
+                used.insert(old.key)
+            }
+        }
+    }
+
+    /// - Input: one ordered receipt segment, assigned keys and optional persisted ordinal bound.
+    /// - Output: whether all unmatched sections received unique keys.
+    /// - What: reserve untouched natural keys before resolving collisions, without
+    ///   permitting an overflow section to displace the persisted prefix.
+    /// - Dependencies: existing title/ordinal digest and unusedKey.
+    private static func assignUnmatched(_ items: ArraySlice<Item>, maxOrdinal: Int?,
+                                        keys: inout [Int: String], used: inout Set<String>) -> Bool {
+        for item in items where keys[item.index] == nil {
+            guard maxOrdinal.map({ item.ordinal <= $0 }) != false else { continue }
+            if used.insert(item.key).inserted { keys[item.index] = item.key }
+        }
+        for item in items where keys[item.index] == nil {
+            guard let key = unusedKey(title: item.section.title, used: used, maxOrdinal: maxOrdinal) else { return false }
+            used.insert(key)
+            keys[item.index] = key
+        }
+        return true
+    }
+
+    /// - Input: exact title, used keys and optional maximum persisted ordinal.
+    /// - Output: lowest free occurrence key, or nil if no unique key can be made.
+    /// - What: after rematching, new material may not duplicate a retained key.
+    /// - Dependencies: bounded current key count and existing digest format.
+    private static func unusedKey(title: String, used: Set<String>, maxOrdinal: Int?) -> String? {
+        for ordinal in 1...(maxOrdinal ?? used.count + 1) {
+            let key = materialKey(title: title, ordinal: ordinal)
+            if !used.contains(key) { return key }
+        }
+        return nil
+    }
+
     /// - Input: compiled sections and the previous receipt.
     /// - Output: ordered sections and a material delta.
     /// - What: preserve the relative order of identical material before adding current changes.
     /// - Dependencies: section keys and body digests.
     private static func order(_ items: [Item], previous: [Material]) -> ([Item], [Material]) {
-        var prior: [String: (Int, String)] = [:]
-        for (index, item) in previous.enumerated() where item.status != .missing {
-            prior[item.key] = (index, item.fingerprint)
-        }
-        /// - Input: a current section.
-        /// - Output: its stable sort position.
-        /// - What: only unchanged sections inherit their previous position.
-        /// - Dependencies: prior keys, digests and original order.
-        func position(_ item: Item) -> Int {
-            if let old = prior[item.key], old.1 == item.digest { return old.0 }
-            return previous.count + item.index
-        }
-        let ordered = items.sorted { position($0) < position($1) }
+        let prior = Set(previous.filter { $0.status != .missing }.map(\.key))
+        let (ordered, retained) = stableKeys(items, previous: previous)
         let receipts = ordered.map { item in
-            let status: Material.Status
-            if let old = prior[item.key] {
-                status = old.1 == item.digest ? .unchanged : .changed
-            } else {
-                status = .added
-            }
+            let status: Material.Status = retained.contains(item.index) ? .unchanged
+                : (prior.contains(item.key) ? .changed : .added)
             let title = item.section.title
             let label = title.hasPrefix("/") ? URL(fileURLWithPath: title).lastPathComponent : title
             return Material(key: item.key, label: PointTaskEvent.excerpt(label),
                             fingerprint: item.digest, status: status)
         }
-        return (ordered, receipts + missing(previous, present: Set(items.map(\.key))))
+        return (ordered, receipts + missing(previous, present: Set(ordered.map(\.key))))
     }
 
     /// - Input: previous receipt and current keys.
