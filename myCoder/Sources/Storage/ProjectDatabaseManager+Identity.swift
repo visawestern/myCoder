@@ -74,16 +74,12 @@ extension ProjectDatabaseManager {
         return ProjectSpecStore(db: db, prefix: tablePrefix)
     }
 
-    /// Project memory lives in the same database as sessions and the spec
-    /// wizard. The table is created on first use, so an existing project
-    /// database gains it without a migration step.
-    /// - Input: нет
-    /// - Output: ProjectMemoryStore
-    /// - What: Project memory lives in the same database as sessions and the spec wizard. The table is created on first use, so an existing project database gains it without a migration step.
-    /// - Dependencies: `ProjectMemoryStore`, `ProjectMemoryStore.createSchema`
+    /// - Input: the opened project namespace.
+    /// - Output: its memory store.
+    /// - What: reuse the schema prepared before the first turn.
+    /// - Dependencies: ProjectDatabaseManager.createSchema.
     package func makeMemoryStore() throws -> ProjectMemoryStore {
         touch()
-        try ProjectMemoryStore.createSchema(db, prefix: tablePrefix)
         return ProjectMemoryStore(db: db, prefix: tablePrefix)
     }
 
@@ -91,10 +87,9 @@ extension ProjectDatabaseManager {
     /// - Input: нет
     /// - Output: TaskLedgerStore
     /// - What: The task ledger is one row per session in the same project database.
-    /// - Dependencies: `TaskLedgerStore`, `TaskLedgerStore.createSchema`
+    /// - Dependencies: `TaskLedgerStore`, `ProjectDatabaseManager.createSchema`
     package func makeLedgerStore() throws -> TaskLedgerStore {
         touch()
-        try TaskLedgerStore.createSchema(db, prefix: tablePrefix)
         return TaskLedgerStore(db: db, prefix: tablePrefix)
     }
 }

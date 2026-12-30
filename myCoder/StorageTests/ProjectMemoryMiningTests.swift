@@ -10,6 +10,17 @@ import MyCoderStorageTestSupport
 /// «20 вопросов уже есть, а в память ничего не записано»).
 @Suite("Память проекта — майнинг из переписки")
 struct ProjectMemoryMiningTests {
+    @Test func firstContextReadsPreserveHistorySchemaCookie() throws {
+        let project = try ProjectDatabaseManager.createInMemory(projectPath: "/test/first-turn")
+        let before = try #require(try project.db.scalar("PRAGMA schema_version") as? Int64)
+        let memory = try project.makeMemoryStore().all()
+        let ledger = try project.makeLedgerStore().load(sessionID: "first")
+        #expect(memory.isEmpty)
+        #expect(ledger == nil)
+        let after = try project.db.scalar("PRAGMA schema_version") as? Int64
+        #expect(after == before)
+    }
+
 
     private func source(_ id: String, role: String, _ text: String, finished: Bool = true) -> ProjectMemoryExtraction.SourceMessage {
         ProjectMemoryExtraction.SourceMessage(id: id, role: role, text: text, isFinished: finished)

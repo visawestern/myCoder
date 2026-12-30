@@ -134,6 +134,10 @@ extension ProjectDatabaseManager {
         try db.run(undoStack.createIndex([undoSessionId, undoCreatedAt], ifNotExists: true))
         try db.run(requestHistory.createIndex([requestHistorySessionId, requestHistoryCreatedAt], ifNotExists: true))
 
+        // First-turn context reads must not invalidate the schema cookie
+        // captured by ordinary history admission on the shared database.
+        try ProjectMemoryStore.createSchema(db, prefix: tablePrefix)
+        try TaskLedgerStore.createSchema(db, prefix: tablePrefix)
         try createFTS5Index()
     }
 
