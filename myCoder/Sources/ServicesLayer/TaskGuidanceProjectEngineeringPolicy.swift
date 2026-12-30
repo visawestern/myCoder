@@ -24,8 +24,8 @@ package struct TaskGuidanceProjectEngineeringPolicy: Sendable {
               let environment = existing.directProjectEnvironment,
               root == Data(environment.workingDirectory.utf8),
               (priorLineage.map { prior in
-                  TaskGuidanceLineageRecord.isExplicitBareContinuation(prompt)
-                      && TaskGuidanceLineagePlanEvidence(plan: plan, continuing: prior) != nil
+                  TaskGuidanceLineageRecord.isEligibleContinuationRequest(prompt)
+                      && TaskGuidanceLineagePlanEvidence(plan: plan, continuing: prior)?.matchesOriginalRequest(prompt) == true
               } ?? (receipt.stageContext == ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: prompt, mode: receipt.mode))),
               receipt.stageContext.scope != .none,
               !decision.isGeneral, decision.changesCode, !decision.usesPlannerInstructions,

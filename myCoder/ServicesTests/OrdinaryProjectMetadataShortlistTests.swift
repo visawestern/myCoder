@@ -71,6 +71,188 @@ struct OrdinaryProjectMetadataShortlistTests {
             rawPrompt: active.prompt, database: active.db) == nil)
     }
 
+    @Test("Pre-composer exact saved owner reads fixed live manifest proof without DDL and detects same-family change")
+    func ownedStackBeforeHuman() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) } // best-effort: isolated test directory only.
+        let manifest = root.appendingPathComponent("Package.swift")
+        let bytes = Data("// swift-tools-version: 6.0\nimport PackageDescription\n".utf8)
+        try bytes.write(to: manifest)
+        let database = DatabaseManager.createInMemory()
+        let session = UUID().uuidString
+        let foreignSession = UUID().uuidString
+        try database.insertProject(id: root.path, name: "Synthetic", path: root.path)
+        try database.insertSession(id: session, projectId: root.path, title: "Synthetic", directory: root.path)
+        try database.insertSession(id: foreignSession, projectId: root.path, title: "Other synthetic chat", directory: root.path)
+        let generation = try #require(database.startupReadReceipt)
+        let sql = try #require(database.db)
+        let cold = try database.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root.path,
+            expectedGeneration: generation)
+        let cookie = try sql.scalar("PRAGMA schema_version") as? Int64
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: cold,
+            prompt: "Fix Swift pagination", database: database) == nil)
+        #expect(try sql.scalar("PRAGMA schema_version") as? Int64 == cookie)
+        ProjectFileIndexStore.save(projectPath: root.path, records: [
+            .init(path: "Package.swift", hash: VersionedSkillCatalogIdentity.digest(bytes), size: bytes.count,
+                lastModified: 0, language: "swift", searchableText: "DO_NOT_READ_INDEXED_BODY")
+        ], database: database)
+        let live = try database.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root.path,
+            expectedGeneration: generation)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: cold,
+            prompt: "Fix Swift pagination", database: database) == nil)
+        let allowed = sqlite3_set_authorizer(sql.handle, { _, action, table, column, _, _ in
+            if action == SQLITE_READ, let table, let column,
+               String(cString: table).hasSuffix("_file_index"), String(cString: column) == "text" { return SQLITE_DENY }
+            return SQLITE_OK
+        }, nil)
+        try #require(allowed == SQLITE_OK)
+        defer { _ = sqlite3_set_authorizer(sql.handle, nil, nil) }
+        try sql.execute("PRAGMA query_only=ON")
+        let changes = sql.totalChanges
+        let before = try ProjectStackMetadataEvidence.observeOwned(scope: live, prompt: "Fix Swift pagination", database: database)
+        let first = try #require(before)
+        #expect(first.verifiedStack == "Swift" && first.belongs(toRoot: Data(root.path.utf8)))
+        let foreign = try database.readOrdinaryHistoryScope(sessionID: foreignSession, expectedDirectory: root.path,
+            expectedGeneration: generation)
+        #expect(first.matchesRegisteredOwner(live.owner, storage: live.storage, root: Data(root.path.utf8)))
+        #expect(!first.matchesRegisteredOwner(foreign.owner, storage: foreign.storage, root: Data(root.path.utf8)))
+        let rawRecords = try database.readTaskGuidanceOwnedStackManifestRecords(scope: live)
+        let records = try #require(rawRecords)
+        let raw = try #require(ProjectStackMetadataEvidence.observe(projectRoot: root.path, records: records,
+            prompt: "Fix Swift pagination"))
+        #expect(raw.matchesPhysicalManifest(first))
+        #expect(!raw.matchesRegisteredOwner(live.owner, storage: live.storage, root: Data(root.path.utf8)))
+        let route = try #require(Gate.RouteIdentity(route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1",
+            apiKey: nil, model: "fixture"), providerID: "fixture", modelID: "fixture"))
+        let bridge = DatabaseBridge(db: database, projectHomeDirectory: root)
+        let owner = TaskGuidanceProfileSelection.ContinuationOwner(sceneID: UUID(), sceneVisit: UUID(),
+            feedVisit: UUID(), databaseVisit: generation.guidanceVisitIdentity, sessionID: Data(session.utf8),
+            projectRoot: Data(root.path.utf8), taskID: UUID())
+        let makeScope: (ProjectStackMetadataEvidence) -> Gate.Scope? = { evidence in
+            .init(owner: owner, backendProjectEpoch: UUID(), backendChatEpoch: 1, bridge: ObjectIdentifier(bridge),
+                storedOwner: live.owner, storage: live.storage, contextMode: .normal, agentMode: .build,
+                route: route, stage: .init(scope: .existingChange), verifiedStack: "Swift", stackEvidence: evidence)
+        }
+        #expect(makeScope(first) != nil)
+        #expect(makeScope(raw) == nil)
+        let repeated = try ProjectStackMetadataEvidence.observeOwned(scope: live, prompt: "Fix Swift pagination", database: database)
+        #expect(repeated?.manifestIdentitySHA256 == first.manifestIdentitySHA256)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: live, prompt: "Fix Rust pagination", database: database) == nil)
+        try Data("// swift-tools-version: 6.1\nimport PackageDescription\n".utf8).write(to: manifest)
+        let after = try ProjectStackMetadataEvidence.observeOwned(scope: live, prompt: "Fix Swift pagination", database: database)
+        let changed = try #require(after)
+        #expect(changed.verifiedStack == first.verifiedStack)
+        #expect(changed != first && changed.manifestIdentitySHA256 != first.manifestIdentitySHA256)
+        #expect(sql.totalChanges == changes)
+        try sql.execute("PRAGMA query_only=OFF")
+        try sql.run("UPDATE main.sessions SET is_archived=1 WHERE id=? COLLATE BINARY", session)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: live,
+            prompt: "Fix Swift pagination", database: database) == nil)
+        try sql.run("UPDATE main.sessions SET is_archived=0,parent_session_id=? WHERE id=? COLLATE BINARY", foreignSession, session)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: live,
+            prompt: "Fix Swift pagination", database: database) == nil)
+        try sql.run("UPDATE main.sessions SET parent_session_id=NULL,subagent_status='completed' WHERE id=? COLLATE BINARY", session)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: live,
+            prompt: "Fix Swift pagination", database: database) == nil)
+        try sql.run("UPDATE main.sessions SET subagent_status=NULL WHERE id=? COLLATE BINARY", session)
+        try sql.run("UPDATE main.projects SET archived_at=1 WHERE id=? COLLATE BINARY", root.path)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: live,
+            prompt: "Fix Swift pagination", database: database) == nil)
+        try sql.run("UPDATE main.projects SET archived_at=NULL WHERE id=? COLLATE BINARY", root.path)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: live,
+            prompt: "Fix Swift pagination", database: database) != nil)
+        try database.setSessionRoute(sessionId: session, projectPath: "/foreign-test")
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: live,
+            prompt: "Fix Swift pagination", database: database) == nil)
+    }
+
+    @Test("Nested-only or multiple families do not infer active stack unless the human names one; inert metadata stays independent")
+    func ownedStackSpecificity() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let nested = root.appendingPathComponent("vendor", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) } // best-effort: isolated synthetic project only.
+        let swift = Data("// swift-tools-version: 6.0\nimport PackageDescription\n".utf8)
+        let rust = Data("[package]\nname = \"fixture\"\n".utf8)
+        try swift.write(to: nested.appendingPathComponent("Package.swift"))
+        let db = DatabaseManager.createInMemory()
+        let session = UUID().uuidString
+        try db.insertProject(id: root.path, name: "Synthetic", path: root.path)
+        try db.insertSession(id: session, projectId: root.path, title: "Synthetic", directory: root.path)
+        let generation = try #require(db.startupReadReceipt)
+        let swiftRecord = FileIndexRecord(path: "vendor/Package.swift", hash: VersionedSkillCatalogIdentity.digest(swift),
+            size: swift.count, lastModified: 0, language: "swift")
+        ProjectFileIndexStore.save(projectPath: root.path, records: [swiftRecord], database: db)
+        let first = try db.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root.path, expectedGeneration: generation)
+        #expect(ProjectStackMetadataEvidence.observe(projectRoot: root.path, records: [swiftRecord],
+            prompt: "Fix pagination")?.verifiedStack == "Swift")
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: first, prompt: "Fix pagination", database: db) == nil)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: first, prompt: "Fix Swift pagination",
+            database: db)?.verifiedStack == "Swift")
+        try rust.write(to: root.appendingPathComponent("Cargo.toml"))
+        let rustRecord = FileIndexRecord(path: "Cargo.toml", hash: VersionedSkillCatalogIdentity.digest(rust),
+            size: rust.count, lastModified: 0, language: "toml")
+        ProjectFileIndexStore.save(projectPath: root.path, records: [swiftRecord, rustRecord], database: db)
+        let mixed = try db.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root.path, expectedGeneration: generation)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: mixed, prompt: "Fix pagination", database: db) == nil)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: mixed, prompt: "Fix Swift Rust pagination", database: db) == nil)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: mixed, prompt: "Fix Rust pagination",
+            database: db)?.verifiedStack == "Rust")
+        ProjectFileIndexStore.save(projectPath: root.path, records: [rustRecord], database: db)
+        let rootOnly = try db.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root.path, expectedGeneration: generation)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: rootOnly, prompt: "Fix pagination",
+            database: db)?.verifiedStack == "Rust")
+    }
+
+    @Test("A common go verb cannot select nested Go or override another explicitly named active family")
+    func ownedStackGoSpecificity() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let nested = root.appendingPathComponent("vendor", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) } // best-effort: isolated synthetic project only.
+        let go = Data("module example.test/fixture\n".utf8)
+        let rust = Data("[package]\nname = \"fixture\"\n".utf8)
+        try go.write(to: nested.appendingPathComponent("go.mod"))
+        try rust.write(to: root.appendingPathComponent("Cargo.toml"))
+        let db = DatabaseManager.createInMemory()
+        let session = UUID().uuidString
+        try db.insertProject(id: root.path, name: "Synthetic", path: root.path)
+        try db.insertSession(id: session, projectId: root.path, title: "Synthetic", directory: root.path)
+        let generation = try #require(db.startupReadReceipt)
+        let goRecord = FileIndexRecord(path: "vendor/go.mod", hash: VersionedSkillCatalogIdentity.digest(go),
+            size: go.count, lastModified: 0, language: "go")
+        let rustRecord = FileIndexRecord(path: "Cargo.toml", hash: VersionedSkillCatalogIdentity.digest(rust),
+            size: rust.count, lastModified: 0, language: "toml")
+        ProjectFileIndexStore.save(projectPath: root.path, records: [goRecord], database: db)
+        let nestedOnly = try db.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root.path, expectedGeneration: generation)
+        #expect(ProjectStackMetadataEvidence.observe(projectRoot: root.path, records: [goRecord],
+            prompt: "Fix pagination and go over tests")?.verifiedStack == "Go")
+        for vague in ["Fix pagination and go over tests", "Go over tests", "Fix pagination and Go over tests"] {
+            #expect(try ProjectStackMetadataEvidence.observeOwned(scope: nestedOnly, prompt: vague, database: db) == nil)
+        }
+        for literal in ["Fix Go pagination", "Fix golang pagination", "Fix go module pagination"] {
+            #expect(try ProjectStackMetadataEvidence.observeOwned(scope: nestedOnly,
+                prompt: literal, database: db)?.verifiedStack == "Go")
+        }
+        ProjectFileIndexStore.save(projectPath: root.path, records: [goRecord, rustRecord], database: db)
+        let mixed = try db.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root.path, expectedGeneration: generation)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: mixed,
+            prompt: "Fix pagination and go over tests", database: db) == nil)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: mixed,
+            prompt: "Fix Rust pagination and go over tests", database: db)?.verifiedStack == "Rust")
+        try go.write(to: root.appendingPathComponent("go.mod"))
+        let rootGo = FileIndexRecord(path: "go.mod", hash: VersionedSkillCatalogIdentity.digest(go),
+            size: go.count, lastModified: 0, language: "go")
+        ProjectFileIndexStore.save(projectPath: root.path, records: [rootGo], database: db)
+        let soleRoot = try db.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root.path, expectedGeneration: generation)
+        #expect(try ProjectStackMetadataEvidence.observeOwned(scope: soleRoot,
+            prompt: "Fix pagination and go over tests", database: db)?.verifiedStack == "Go")
+    }
+
     @MainActor private final class Fixture {
         let db = DatabaseManager.createInMemory()
         let phases = TurnPhaseCenter()

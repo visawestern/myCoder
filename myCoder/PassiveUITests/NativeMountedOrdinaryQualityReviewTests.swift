@@ -6,7 +6,7 @@ import SQLite
 import SwiftUI
 import Testing
 import MyCoderCore
-import MyCoderServices
+@testable import MyCoderServices
 import MyCoderStorage
 import MyCoderTestSupport
 @testable import MyCoderUI
@@ -84,11 +84,320 @@ struct NativeMountedOrdinaryQualityReviewTests {
         #expect(NSApp.keyWindow === previousKey && !fixture.window.isKeyWindow && !state.serverConnected)
     }
 
+    @Test("Actual legacy terminal delivery admits only its own saved goal owner; missing and foreign selected routes never review",
+          arguments: [TurnPhase.finished, .cancelled, .failed(reason: "Synthetic failure")])
+    func actualLegacyGoalOwner(phase: TurnPhase) async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let previousLanguage = LocalizationRuntime.currentLanguage
+        defer { LocalizationRuntime.currentLanguage = previousLanguage }
+        let defaults = TestDefaults("mounted-exact-legacy-goal")
+        defer { defaults.removeDomain() }
+        let home = FileManager.default.temporaryDirectory.standardizedFileURL
+            .appendingPathComponent("mycoder-ordinary-partial-fixture-legacy-goal-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: home) }
+        let state = try await makeState(home: home, defaults: defaults)
+        let registry = state.registryHomeDirectory
+        try #require(registry.lastPathComponent.hasPrefix("mycoder-test-home-")
+            && registry.deletingLastPathComponent().standardizedFileURL == home.deletingLastPathComponent().standardizedFileURL)
+        defer { if FileManager.default.fileExists(atPath: registry.path) { try? FileManager.default.removeItem(at: registry) } }
+        let previousKey = NSApp.keyWindow
+        let f = try await mount(state: state, defaults: defaults, previousKey: previousKey)
+        defer {
+            f.probe.clear()
+            f.window.orderOut(nil)
+            f.window.contentView = nil
+            f.window.close()
+        }
+        try await checkLegacyGoalTerminal(f, phase: phase)
+        #expect(NSApp.keyWindow === previousKey && !f.window.isKeyWindow)
+    }
+
+    private func checkLegacyGoalTerminal(_ f: Fixture, phase: TurnPhase) async throws {
+        let saved = try f.panel.captureSettledOrdinaryPredecessor(sessionID: f.chat.id)
+        let predecessor = try #require(saved)
+        let mode = try #require(f.panel.captureLegacyQualityContextMode(predecessor: predecessor))
+        let bridge = ObjectIdentifier(f.state.databaseBridge)
+        let agent = f.state.agentMode
+        let candidate = ChatCompletionCandidate()
+        let noCandidate = f.panel.captureLegacyGoalReviewOwner(candidate, sessionID: f.chat.id, predecessor: predecessor,
+            contextMode: mode, agentMode: agent, bridge: bridge)
+        #expect(noCandidate == nil)
+        f.store.append(.init(id: "legacy-human-" + UUID().uuidString, role: .user, content: "Synthetic task", isFinished: true),
+            to: f.chat.id)
+        let turn = f.state.beginGeneration(sessionID: f.chat.id, assistantID: UUID().uuidString)
+        f.panel.beginAssistantMessage(turn: turn, retry: false, phase: .requesting, contextAssemblyReport: nil)
+        let delivered = ChatCompletionCandidate.$current.withValue(candidate) {
+            f.panel.commitOpenAIDirectReply(for: turn, terminal: phase) { row in
+                row.content = "Synthetic exact terminal"
+                row.parts = [.text("Synthetic exact terminal")]
+            }
+        }
+        try #require(delivered)
+        let actual = f.panel.captureLegacyGoalReviewOwner(candidate, sessionID: f.chat.id, predecessor: predecessor,
+            contextMode: mode, agentMode: agent, bridge: bridge)
+        let owner = try #require(actual)
+        let lifetime = f.panel.legacyGoalReviewLifetime(owner)
+        #expect(owner.terminal.turn == turn && owner.terminal.phase == phase && lifetime.check())
+        #expect(owner.contextMode.effectiveMode == .normal && owner.context.chatID == f.chat.id)
+        #expect(owner.context.projectPath == f.chat.directory)
+        #expect(owner.registryHomeDirectory == f.state.registryHomeDirectory)
+        #expect(f.panel.captureLegacyGoalReviewOwner(candidate, sessionID: f.foreign.id, predecessor: predecessor,
+            contextMode: mode, agentMode: agent, bridge: bridge) == nil)
+        let root = owner.registryHomeDirectory
+        let timestamp = Date(timeIntervalSince1970: 20)
+        let plan = [UserGoal.PlanItem(title: "Synthetic step", status: .todo)]
+        let ownGoal = UserGoal(title: "Synthetic original goal", plan: plan, state: .active, createdAt: timestamp,
+            updatedAt: timestamp, projectPath: f.chat.directory, chatID: f.chat.id)
+        let foreignGoal = UserGoal(title: "Synthetic foreign goal", plan: plan, state: .active, createdAt: timestamp,
+            updatedAt: timestamp, projectPath: f.foreign.directory, chatID: f.foreign.id)
+        try GoalStore.save([ownGoal, foreignGoal], homeDirectory: root)
+        let failures = GoalCyclePolicy.maxConsecutiveFailures - 1
+        if case .failed = phase {
+            // The actual failed owner reaches the existing failure-limit pause,
+            // never dispatches another provider request in this fixture.
+            await f.panel.runGoalVerification(owner: owner, lifetime: lifetime, noProgressCount: failures)
+            let stored = GoalStore.load(homeDirectory: root)
+            #expect(stored.first(where: { $0.id == ownGoal.id })?.state == .paused)
+            #expect(stored.first(where: { $0.id == ownGoal.id })?.lastError == GoalCyclePolicy.stallReason)
+            #expect(stored.first(where: { $0.id == foreignGoal.id }) == foreignGoal)
+            // Reset only synthetic goal data for the stale selection negative case.
+            try GoalStore.save([ownGoal, foreignGoal], homeDirectory: root)
+        }
+        f.state.selectedSession = f.foreign
+        f.store.currentSessionID = f.foreign.id
+        f.state.contextMode = .orchestrator
+        #expect(f.state.effectiveContextMode == .orchestrator && owner.contextMode.effectiveMode == .normal)
+        if phase == .cancelled {
+            // Actual same-owner cancelled terminal pauses only A, without model
+            // access or borrowing B's selected orchestrator mode.
+            try #require(lifetime.check())
+            await f.panel.runGoalVerification(owner: owner, lifetime: lifetime, noProgressCount: 0)
+            let stored = GoalStore.load(homeDirectory: root)
+            #expect(stored.first(where: { $0.id == ownGoal.id })?.state == .paused)
+            #expect(stored.first(where: { $0.id == ownGoal.id })?.lastError == GoalCyclePolicy.userStoppedReason)
+            #expect(stored.first(where: { $0.id == foreignGoal.id }) == foreignGoal)
+        } else {
+            #expect(!lifetime.check())
+            await f.panel.runGoalVerification(owner: owner, lifetime: lifetime, noProgressCount: failures)
+            let stored = GoalStore.load(homeDirectory: root)
+            #expect(stored.first(where: { $0.id == ownGoal.id }) == ownGoal)
+            #expect(stored.first(where: { $0.id == foreignGoal.id }) == foreignGoal)
+            f.state.selectedSession = f.chat
+            f.store.currentSessionID = f.chat.id
+            #expect(!lifetime.check()) // a measured lost legacy route is sticky even after A/B/A.
+        }
+    }
+
+    @Test("Actual Serve busy retry reuses the original request and refuses changed selected route without a human",
+          arguments: [false, true])
+    func actualBusyRetryOwner(changed: Bool) async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let previousLanguage = LocalizationRuntime.currentLanguage
+        defer { LocalizationRuntime.currentLanguage = previousLanguage }
+        let defaults = TestDefaults("mounted-exact-busy-retry")
+        defer { defaults.removeDomain() }
+        let home = FileManager.default.temporaryDirectory.standardizedFileURL
+            .appendingPathComponent("mycoder-ordinary-partial-fixture-busy-retry-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: home) }
+        let state = try await makeState(home: home, defaults: defaults)
+        let registry = state.registryHomeDirectory
+        try #require(registry.lastPathComponent.hasPrefix("mycoder-test-home-")
+            && registry.deletingLastPathComponent().standardizedFileURL == home.deletingLastPathComponent().standardizedFileURL)
+        defer { if FileManager.default.fileExists(atPath: registry.path) { try? FileManager.default.removeItem(at: registry) } }
+        let previousKey = NSApp.keyWindow
+        let f = try await mount(state: state, defaults: defaults, previousKey: previousKey)
+        defer {
+            f.probe.clear()
+            f.window.orderOut(nil)
+            f.window.contentView = nil
+            f.window.close()
+        }
+        let priorProvider = state.selectedProviderID
+        let priorModel = state.selectedModel
+        let provider = "synthetic-serve-" + UUID().uuidString
+        let model = "synthetic-serve-model"
+        state.serverProviders = [.init(id: provider, name: "Fixture", models: [model: .init(id: model)])]
+        state.serverConnected = true
+        state.selectedProviderID = provider
+        state.selectedModel = model
+        defer { state.serverConnected = false }
+        try await exerciseBusyRetry(f, changed: changed, alternativeProvider: priorProvider, alternativeModel: priorModel)
+        #expect(NSApp.keyWindow === previousKey && !f.window.isKeyWindow)
+    }
+
+    private func exerciseBusyRetry(_ f: Fixture, changed: Bool, alternativeProvider: String,
+                                   alternativeModel: String) async throws {
+        let text = "Synthetic exact original user"
+        let captured = try f.panel.captureSettledOrdinaryPredecessor(sessionID: f.chat.id)
+        let scope = try #require(captured)
+        let result = await f.panel.prepareDirectSendTurn(text: text, files: [], images: [], agentModeOverride: nil,
+            retryPlan: nil, existingUserMessageID: nil, explicitSessionID: f.chat.id, capturedPredecessor: scope)
+        let prepared = try #require(result)
+        try #require(prepared.capturedRoute.route == .mimoServe)
+        let source = try #require(prepared.legacyServeSource)
+        let turn = f.state.beginGeneration(sessionID: f.chat.id, assistantID: prepared.assistantID)
+        f.panel.beginAssistantMessage(turn: turn, retry: false, phase: .requesting, contextAssemblyReport: nil)
+        let owner = LegacyServeRetryOwner(source: source, scope: scope, turn: turn)
+        try #require(owner.selectionCurrent(f.panel, agentModeOverride: nil))
+        let sourceUser = try #require(prepared.appendedUserMessageID)
+        let candidate = ChatCompletionCandidate()
+        var aborts = 0
+        var waits = 0
+        var retries = 0
+        let foreign = Message(id: prepared.assistantID, role: .assistant, content: "Synthetic foreign same ID",
+                              isFinished: true)
+        let ports = LegacyServeRetryIO(abort: { client, id in
+            #expect(client === source.client && id == f.chat.id)
+            aborts += 1
+        }, wait: {
+            waits += 1
+            if changed {
+                f.state.selectedSession = f.foreign
+                f.store.currentSessionID = f.foreign.id
+                f.state.selectedProviderID = alternativeProvider
+                f.state.selectedModel = alternativeModel
+                var feed = f.store.feeds[f.foreign.id] ?? MessageStore.SessionFeed()
+                feed.messages = [foreign]
+                f.store.feeds[f.foreign.id] = feed
+            }
+        }, submit: { plan, retained in
+            retries += 1
+            #expect(!changed && retained === owner && LegacyServeRetryOwner.current === owner)
+            #expect(plan.retryCount == 1 && plan.sessionID == f.chat.id
+                && plan.assistantMessageID == prepared.assistantID && plan.messageID == prepared.messageID)
+            let retry = await f.panel.prepareDirectSendTurn(text: text, files: [], images: [], agentModeOverride: nil,
+                retryPlan: plan, existingUserMessageID: nil, explicitSessionID: f.chat.id, capturedPredecessor: scope)
+            guard let retry else { Issue.record("Same exact Serve retry did not reach production preparation"); return }
+            #expect(retry.capturedRoute.route == .mimoServe && retry.appendedUserMessageID == nil)
+            #expect(retry.assistantID == prepared.assistantID && retry.messageID == prepared.messageID)
+            #expect(retry.sendOptions == prepared.sendOptions && retry.capturedParameters == prepared.capturedParameters)
+            let successor = f.state.beginGeneration(sessionID: f.chat.id, assistantID: retry.assistantID, continuing: turn)
+            f.panel.beginAssistantMessage(turn: successor, retry: true, phase: .requesting, contextAssemblyReport: nil)
+            let delivered = f.panel.commitOpenAIDirectReply(for: successor, terminal: .finished) {
+                $0.content = "Synthetic same-owner retry completion"
+                $0.parts = [.text("Synthetic same-owner retry completion")]
+            }
+            #expect(delivered)
+        })
+        await ChatCompletionCandidate.$current.withValue(candidate) {
+            await f.panel.handleDirectSendError(MimoServeError.sessionBusy, assistantID: prepared.assistantID,
+                retryCount: 0, turn: turn, sendSessionID: f.chat.id, selectedID: f.chat.id, messageID: prepared.messageID,
+                text: text, files: [], images: [], agentModeOverride: nil, route: .mimoServe,
+                legacyServeOwner: owner, retryIO: ports)
+        }
+        #expect(aborts == 1 && waits == 1 && retries == (changed ? 0 : 1))
+        let snapshot = try f.state.databaseBridge.db.readOrdinaryStoredHistory(owner: scope.owner,
+            expectedStorage: scope.storage, includeOrdinaryWireLedger: true)
+        let humans = snapshot.entries.filter { $0.record.role == "user" }
+        #expect(humans.count == 1 && humans.first?.record.id == sourceUser && humans.first?.record.content == text)
+        #expect(snapshot.entries.filter { $0.record.role == "assistant" }.count == 1)
+        #expect(snapshot.recordedTurns.isEmpty && candidate.dispatchedGuidance == nil)
+        #expect(try f.state.databaseBridge.db.getMessagesBySession(sessionId: f.foreign.id).isEmpty)
+        if changed {
+            #expect(f.store.messages(in: f.foreign.id).map { $0.content } == [foreign.content])
+            #expect(candidate.goalSettlement == nil)
+            guard case .failed? = f.state.environment.turnPhases.phase(for: f.chat.id) else {
+                Issue.record("Retired background busy turn did not close"); return
+            }
+        } else {
+            #expect(f.state.environment.turnPhases.phase(for: f.chat.id) == .finished)
+        }
+    }
+
+    @Test("Actual legacy automatic goal follow-on is local host text, never a genuine guidance receipt")
+    func actualLegacyGoalFollowOnWithoutHumanReceipt() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let previousLanguage = LocalizationRuntime.currentLanguage
+        defer { LocalizationRuntime.currentLanguage = previousLanguage }
+        let defaults = TestDefaults("mounted-exact-goal-generated-follow-on")
+        defer { defaults.removeDomain() }
+        let home = FileManager.default.temporaryDirectory.standardizedFileURL
+            .appendingPathComponent("mycoder-ordinary-partial-fixture-goal-follow-on-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: home) }
+        let state = try await makeState(home: home, defaults: defaults)
+        let registry = state.registryHomeDirectory
+        try #require(registry.lastPathComponent.hasPrefix("mycoder-test-home-")
+            && registry.deletingLastPathComponent().standardizedFileURL == home.deletingLastPathComponent().standardizedFileURL)
+        defer { if FileManager.default.fileExists(atPath: registry.path) { try? FileManager.default.removeItem(at: registry) } }
+        let previousKey = NSApp.keyWindow
+        let f = try await mount(state: state, defaults: defaults, previousKey: previousKey)
+        defer {
+            f.probe.clear()
+            f.window.orderOut(nil)
+            f.window.contentView = nil
+            f.window.close()
+        }
+        // Explicitly remove every actual route before the follow-on. Its real
+        // sendDirectly path may record a local rejected legacy display row,
+        // but this fixture cannot make a physical provider request.
+        defaults.removeObject(forKey: LocalProviderLogic.storageKey)
+        state.selectedProviderID = "unavailable-fixture-" + UUID().uuidString
+        try #require(state.localProviderIDs.isEmpty && state.customProviders.isEmpty
+            && state.serverProviders.isEmpty && !state.serverConnected)
+        try #require(SendReadinessLogic.connectionValidationError(serverConnected: state.serverConnected,
+            selectedProviderID: state.selectedProviderID, customProviders: state.customProviders,
+            localProviderIDs: state.localProviderIDs, serverProviderIDs: []) != nil)
+        try await exerciseLegacyGoalFollowOn(f)
+        #expect(NSApp.keyWindow === previousKey && !f.window.isKeyWindow)
+    }
+
+    private func exerciseLegacyGoalFollowOn(_ f: Fixture) async throws {
+        let saved = try f.panel.captureSettledOrdinaryPredecessor(sessionID: f.chat.id)
+        let predecessor = try #require(saved)
+        let mode = try #require(f.panel.captureLegacyQualityContextMode(predecessor: predecessor))
+        let candidate = ChatCompletionCandidate()
+        let original = "Original synthetic human"
+        f.store.append(.init(id: UUID().uuidString, role: .user, content: original, isFinished: true), to: f.chat.id)
+        let turn = f.state.beginGeneration(sessionID: f.chat.id, assistantID: UUID().uuidString)
+        f.panel.beginAssistantMessage(turn: turn, retry: false, phase: .requesting, contextAssemblyReport: nil)
+        let delivered = ChatCompletionCandidate.$current.withValue(candidate) {
+            f.panel.commitOpenAIDirectReply(for: turn, terminal: .failed(reason: "Synthetic transport failure")) {
+                $0.content = "Synthetic transport failure"
+                $0.parts = [.text("Synthetic transport failure")]
+            }
+        }
+        try #require(delivered)
+        let owner = try #require(f.panel.captureLegacyGoalReviewOwner(candidate, sessionID: f.chat.id,
+            predecessor: predecessor, contextMode: mode, agentMode: f.state.agentMode,
+            bridge: ObjectIdentifier(f.state.databaseBridge)))
+        let lifetime = f.panel.legacyGoalReviewLifetime(owner)
+        let goal = UserGoal(title: "Synthetic goal", plan: [.init(title: "Next", status: .todo)], state: .active,
+            projectPath: f.chat.directory, chatID: f.chat.id)
+        try GoalStore.save([goal], homeDirectory: owner.registryHomeDirectory)
+        try #require(lifetime.check())
+        await f.panel.runGoalVerification(owner: owner, lifetime: lifetime, noProgressCount: 0)
+        let snapshot = try f.state.databaseBridge.db.readOrdinaryStoredHistory(owner: predecessor.owner,
+            expectedStorage: predecessor.storage, includeOrdinaryWireLedger: true)
+        let humans = snapshot.entries.filter { $0.record.role == "user" }
+        let expected = GoalVerificationPromptBuilder.continuationMessage(language: f.state.appLanguage)
+        // Legacy local compatibility still presents host-generated text as
+        // role=user. It is not a browser/composer/API human proof, no H05 or
+        // point receipt, no second physical request and no guidance lineage.
+        #expect(humans.map { $0.record.content } == [original, expected])
+        let followOn = try #require(humans.last)
+        #expect(MessageMetadataCodec.decode(followOn.record.metadata).sendInfo == nil)
+        #expect(f.store.messages(in: f.chat.id).last(where: { $0.id == followOn.record.id })?.sendInfo == nil)
+        #expect(snapshot.recordedTurns.isEmpty && snapshot.rejectedRecordedTurns.isEmpty)
+        #expect(candidate.dispatchedGuidance == nil && !lifetime.check())
+        #expect(try f.state.databaseBridge.db.getMessagesBySession(sessionId: f.foreign.id).isEmpty)
+        #expect(f.state.environment.turnPhases.turn(for: f.chat.id) == turn)
+    }
+
     private func makeState(home: URL, defaults: TestDefaults) async throws -> AppState {
         let database = DatabaseManager.createInMemory()
         try #require(database.isInMemory && database.dbPath == ":memory:")
         let bridge = DatabaseBridge(db: database, projectHomeDirectory: home)
-        let env = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridge,
+        let env = AppEnvironment(completionSound: CompletionSoundPlayer(playSound: {}),
+                                 internalModelDefaults: defaults, expectedTaskDatabase: bridge,
                                  workspaceServices: WorkspaceSharedServices(database: database))
         let state = AppState(defaults: defaults, databaseBridge: bridge, environment: env,
             uiServices: AppUIServices(ceo: CEOModeController(ports: .init(restore: { nil }))))

@@ -55,6 +55,33 @@ enum TaskGuidanceThaiIntent {
         return nil
     }
 
+    /// - Input: already normalized literal Thai request, possibly with no word spaces.
+    /// - Output: explicit create/design + new + SaaS start only.
+    /// - What: no generic architecture, question or authority inference; the caller applies its affirmative vetoes.
+    /// - Dependencies: fixed Thai courtesy and recognized subject-boundary connectors.
+    static func explicitNewSaaSStart(_ text: String) -> Bool {
+        let request = withoutCourtesy(text)
+        let bare = request.trimmingCharacters(in: CharacterSet(charactersIn: ".!"))
+        if ["สร้าง saas", "สร้างsaas", "สร้าง saasหน่อย", "สร้างsaasหน่อย"].contains(bare) { return true }
+        let phrases = ["สร้าง", "ออกแบบ", "สร้างระบบ", "ออกแบบระบบ"].flatMap { verb in
+            ["\(verb) saas ใหม่", "\(verb)saasใหม่", "\(verb) saasใหม่", "\(verb)saas ใหม่"]
+        }
+        let connectors = ["สำหรับ", "เพื่อ", "เกี่ยวกับ", "ให้", "หน่อย", "ด้วย", "ครับ", "ค่ะ", "คะ"]
+        return phrases.contains { phrase in
+            guard request.hasPrefix(phrase) else { return false }
+            let rest = request.dropFirst(phrase.count)
+            guard let first = rest.first else { return true }
+            let tail = rest.drop(while: { $0.isWhitespace })
+            let noun = tail.prefix(while: { $0.isLetter })
+            let components: Set<Substring> = ["module", "modules", "feature", "features", "endpoint", "endpoints",
+                "component", "components", "plugin", "plugins"]
+            guard !components.contains(noun), !["โมดูล", "ฟีเจอร์", "คอมโพเนนต์", "ปลั๊กอิน", "เอ็นด์พอยต์"]
+                .contains(where: { tail.hasPrefix($0) }) else { return false }
+            return first.isWhitespace || [".", "!", ",", ":", "?", "？"].contains(first)
+                || connectors.contains(where: { rest.hasPrefix($0) })
+        }
+    }
+
     /// - Input: a normalized request with an optional literal Thai courtesy prefix.
     /// - Output: only the suffix after one courtesy prefix, or unchanged text.
     /// - What: "ช่วยเขียนโค้ด..." can match without a space; a non-Thai

@@ -104,13 +104,15 @@ struct NativeMountedTaskGuidanceComposerTests {
     }
 
     private enum GuidedEngineering: CaseIterable, Equatable, Sendable {
-        case implementation, repair, testing, architecture, atomicPlan
+        case implementation, repair, testing, architecture, architectureRussian, architectureThai, atomicPlan
         var prompt: String {
             switch self {
             case .implementation: "Implement a Swift API"
             case .repair: "Fix the Swift parser defect"
             case .testing: "Add tests for the Swift API"
             case .architecture: "Create a new SaaS"
+            case .architectureRussian: "Создай новый SaaS"
+            case .architectureThai: "ช่วยสร้างSaaSใหม่"
             case .atomicPlan: "Plan the fix for the Swift code"
             }
         }
@@ -120,7 +122,7 @@ struct NativeMountedTaskGuidanceComposerTests {
             case .implementation: .implementation
             case .repair: .repair
             case .testing: .testing
-            case .architecture: .projectArchitecture
+            case .architecture, .architectureRussian, .architectureThai: .projectArchitecture
             case .atomicPlan: .atomicTaskPlanning
             }
         }
@@ -147,9 +149,30 @@ struct NativeMountedTaskGuidanceComposerTests {
                            guidedEngineering: .implementation, lineageExercise: true)
     }
 
+    @Test("Actual ordinary verified Swift stack is preserved across a genuine next human request")
+    func actualOwnedStackContinuationLineage() async throws {
+        try await exercise(standalone: false, mutation: .none, verifyFinalHost: true,
+                           guidedEngineering: .implementation, lineageExercise: true, ownedStackExercise: true)
+    }
+
+    @Test("Fresh Point and Orchestrator Swift stack reaches physical POST or changed manifest denies its very first POST",
+          arguments: [ContextMode.pointContext, .orchestrator], [false, true])
+    func actualPointOwnedStack(mode: ContextMode, stale: Bool) async throws {
+        try await exercise(standalone: false, mutation: .none, verifyFinalHost: true,
+                           contextMode: mode, guidedEngineering: .implementation, ownedStackExercise: true,
+                           pointStackStale: stale)
+    }
+
     @Test("Actual mounted ordinary metadata is local-only after the physical request starts")
     func actualOrdinaryOwnedMetadata() async throws {
         try await exercise(standalone: false, mutation: .none, ordinaryMetadataReview: true)
+    }
+
+    @Test("Actual ordinary requirements completion and a localized explicit human technical specification request select only the next read-only stage",
+          arguments: [GuidedEngineering.architecture, .architectureRussian, .architectureThai])
+    private func actualOrdinaryExplicitSpecificationStage(scenario: GuidedEngineering) async throws {
+        try await exercise(standalone: false, mutation: .none, verifyFinalHost: true,
+                           guidedEngineering: scenario, lineageExercise: true)
     }
 
     @Test("General build-mode tool capability alone does not suppress genuine discussion")
@@ -191,7 +214,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                           guidedEngineering: GuidedEngineering? = nil,
                           languageScenario: CanonicalGuidanceLanguageScenario? = nil,
                           editorialAccepted: Bool? = nil, lineageExercise: Bool = false,
-                          ordinaryMetadataReview: Bool = false) async throws {
+                          ordinaryMetadataReview: Bool = false, ownedStackExercise: Bool = false,
+                          pointStackStale: Bool = false) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         let oldLanguage = LocalizationRuntime.currentLanguage
@@ -217,6 +241,7 @@ struct NativeMountedTaskGuidanceComposerTests {
             #expect(captured?.utf8.elementsEqual(languageScenario.ownerRules.utf8) == true)
         }
         if editorialAccepted != nil { try seedEditorialFixture(database: state.databaseBridge.db) }
+        if ownedStackExercise { try seedOrdinaryMetadataFixture(state: state) }
         if ordinaryMetadataReview {
             state.agentMode = .build
             state.updateSettings { $0.language = AppLanguage.english.rawValue }
@@ -289,7 +314,8 @@ struct NativeMountedTaskGuidanceComposerTests {
             try await verifyPreparer(panel: panel, state: state, store: store, chat: chat, foreign: foreign,
                                      sessionVisit: visibility.livePresentationID, mutation: mutation,
                                      verifyFinalHost: verifyFinalHost, legacyEngineering: legacyEngineering,
-                                     guidedEngineering: guidedEngineering, languageScenario: languageScenario, lineageExercise: lineageExercise)
+                                     guidedEngineering: guidedEngineering, languageScenario: languageScenario,
+                                     lineageExercise: lineageExercise, ownedStackExercise: ownedStackExercise, pointStackStale: pointStackStale)
         }
         #expect(NSApp.keyWindow === previousKey && !window.isKeyWindow && !state.serverConnected)
     }
@@ -366,7 +392,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                                 foreign: ChatSession, sessionVisit: UUID?, mutation: Mutation,
                                 verifyFinalHost: Bool, legacyEngineering: LegacyEngineering?,
                                 guidedEngineering: GuidedEngineering?,
-                                languageScenario: CanonicalGuidanceLanguageScenario?, lineageExercise: Bool) async throws {
+                                languageScenario: CanonicalGuidanceLanguageScenario?, lineageExercise: Bool,
+                                ownedStackExercise: Bool, pointStackStale: Bool) async throws {
         let prompt = languageScenario?.prompt ?? guidedEngineering?.prompt ?? legacyEngineering?.prompt ?? "Brainstorm possibilities e\u{0301}"
         let predecessorCandidate = try panel.captureSettledOrdinaryPredecessor(sessionID: chat.id)
         let predecessor = try #require(predecessorCandidate)
@@ -377,6 +404,11 @@ struct NativeMountedTaskGuidanceComposerTests {
         #expect(capture.pending.scope.owner.projectRoot == (chat.directory == ChatSession.standaloneProjectKey
             ? nil : Data(chat.directory.utf8)))
         #expect(capture.pending.scope.bridge == ObjectIdentifier(state.databaseBridge))
+        if ownedStackExercise {
+            let stack = try #require(capture.pending.scope.stackEvidence)
+            #expect(stack.verifiedStack == "Swift" && capture.pending.scope.verifiedStackLabel == "Swift")
+            #expect(stack.manifestIdentitySHA256.count == 64)
+        }
         #expect(panel.captureComposerTaskGuidance(predecessor: nil, prompt: prompt, files: [], images: []) == nil)
         #expect(panel.captureComposerTaskGuidance(predecessor: predecessor, prompt: "/fixture", files: [], images: []) == nil)
         #expect(panel.captureComposerTaskGuidance(predecessor: predecessor, prompt: prompt,
@@ -442,8 +474,17 @@ struct NativeMountedTaskGuidanceComposerTests {
             let receipt = try #require(prepared.composerGuidance)
             #expect(savedID == capture.userID && receipt.authored.pending == capture.pending)
             #expect(receipt.plan.receipt.taskOwner == capture.pending.scope.owner)
+            if ownedStackExercise {
+                #expect(receipt.authored.pending.scope.stackEvidence == capture.pending.scope.stackEvidence)
+                #expect(receipt.plan.receipt.recommendation.catalogHint?.verifiedStack == "Swift")
+            }
             let expectedProfile = languageScenario?.expectedProfile ?? guidedEngineering?.profile ?? legacyEngineering?.profile ?? .brainstorm
             #expect(receipt.plan.receipt.recommendation.recommendedProfile == expectedProfile)
+            if let guidedEngineering, [.architecture, .architectureRussian, .architectureThai].contains(guidedEngineering) {
+                #expect(receipt.plan.receipt.stageContext.scope == .newProduct)
+                #expect(receipt.plan.receipt.stageContext.stage == .requirements)
+                #expect(receipt.plan.receipt.selectedCards == [.requirements])
+            }
             if legacyEngineering == .neutral { #expect(receipt.plan.receipt.recommendation.source == .neutralFallback) }
             if let languageScenario {
                 #expect(receipt.plan.receipt.selectedCards == languageScenario.expectedCards)
@@ -466,7 +507,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                                               lineageExercise: lineageExercise)
                 } else {
                     try await verifyPointBoundHost(panel: panel, state: state, store: store, prepared: prepared,
-                                                   prompt: prompt, expectedProfile: expectedProfile, languageScenario: languageScenario)
+                                                   prompt: prompt, expectedProfile: expectedProfile, languageScenario: languageScenario,
+                                                   pointStackStale: pointStackStale)
                 }
             }
         } else {

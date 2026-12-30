@@ -15,7 +15,7 @@ package enum TaskGuidanceContinuationLineage {
         let pending = authored.pending
         guard !Task.isCancelled, pending.human.origin == .human, current.contextMode == .normal,
               current.bridge == ObjectIdentifier(bridge),
-              TaskGuidanceLineageRecord.isExplicitBareContinuation(prompt),
+              TaskGuidanceLineageRecord.isEligibleContinuationRequest(prompt),
               let id = String(data: pending.human.rowID, encoding: .utf8),
               pending.matchesBeforeAdmission(scope: current, userID: id, prompt: prompt)
         else { return nil }

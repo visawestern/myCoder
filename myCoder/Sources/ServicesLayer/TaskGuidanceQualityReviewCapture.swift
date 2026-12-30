@@ -186,12 +186,14 @@ package struct DispatchedTaskGuidanceReviewReceipt: Sendable, Equatable {
               let evidence = TaskGuidanceLineagePlanEvidence(plan: plan, continuing: priorLineage),
               evidence.matchesOriginalRequest(original.human.record.content)
         else { return nil }
+        let stackDigest = evidence.verifiedStack == nil ? nil : scope.stackEvidence?.manifestIdentitySHA256
+        guard evidence.verifiedStack == nil || stackDigest != nil else { return nil }
         let candidate = TaskGuidanceLineageWriteCandidate(plan: evidence, originalUserID: original.human.record.id,
             assistantID: original.answer.record.id, attemptID: bound.attemptID,
             userRowID: original.human.rowID, assistantRowID: original.answer.rowID,
             userCreatedAt: original.human.createdAtSeconds, assistantCreatedAt: original.answer.createdAtSeconds,
             answerSHA256: TaskGuidanceLineagePlanEvidence.digest(original.answer.record.content),
-            appliedSystemSHA256: appliedSystemSHA256)
+            appliedSystemSHA256: appliedSystemSHA256, stackEvidenceSHA256: stackDigest)
         guard phases.turn(for: turn.sessionID) == turn, phases.phase(for: turn.sessionID) == .finished
         else { return nil }
         return try bridge.db.persistOrdinaryTaskGuidanceLineage(owner: scope.storedOwner,

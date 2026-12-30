@@ -3,8 +3,8 @@ import MyCoderCore
 import MyCoderStorage
 
 /// Separate local metadata guidance for an actually admitted ordinary turn.
-/// A derived stack-aware scope is never substituted into the active dispatch,
-/// original plan, selected skill, tool contract or system prompt.
+/// The scoped metadata lookup never substitutes a scope, selected skill,
+/// tool contract or system prompt into the active dispatch.
 package enum OrdinaryProjectMetadataShortlist {
     package struct Prepared: Sendable {
         fileprivate let bound: TaskGuidanceOwnerReceipt.Bound
@@ -25,12 +25,12 @@ package enum OrdinaryProjectMetadataShortlist {
         rawPrompt: String, database: DatabaseManager) throws -> Prepared? {
         let scope = bound.pending.scope
         guard !Task.isCancelled, scope.contextMode == .normal, scope.route.kind == .direct,
-              bound.pending.human.origin == .human, scope.verifiedStack == nil,
+              bound.pending.human.origin == .human,
               PointSkillRecommendationProjection.digest(rawPrompt) == bound.pending.human.promptSHA256,
               let indexedRecords = try records(bound: bound, proof: proof, rawPrompt: rawPrompt, database: database),
               let evidence = ProjectStackMetadataEvidence.observe(projectRoot: scope.storedOwner.storedDirectory,
                   records: indexedRecords, prompt: rawPrompt),
-              let metadataScope = typedMetadataScope(scope, stack: evidence.verifiedStack),
+              let metadataScope = typedMetadataScope(scope, evidence: evidence),
               let query = metadataQuery(scope: metadataScope, rawPrompt: rawPrompt),
               let page = try database.searchVersionedSkillsForTask(query, expectedGeneration: scope.storage.generation),
               page.query == query, !Task.isCancelled,
@@ -48,11 +48,16 @@ package enum OrdinaryProjectMetadataShortlist {
     /// - What: do not mutate or rebind the host's actual dispatch receipt.
     /// - Dependencies: TaskGuidanceOwnerReceipt.Scope.
     private static func typedMetadataScope(_ original: TaskGuidanceOwnerReceipt.Scope,
-                                            stack: String) -> TaskGuidanceOwnerReceipt.Scope? {
-        .init(owner: original.owner, backendProjectEpoch: original.backendProjectEpoch,
+        evidence: ProjectStackMetadataEvidence) -> TaskGuidanceOwnerReceipt.Scope? {
+        if original.verifiedStack != nil {
+            // Actual engineering scopes already carry their physical witness. A label alone is not proof.
+            return original.stackEvidence?.matchesPhysicalManifest(evidence) == true ? original : nil
+        }
+        return .init(owner: original.owner, backendProjectEpoch: original.backendProjectEpoch,
             backendChatEpoch: original.backendChatEpoch, bridge: original.bridge,
             storedOwner: original.storedOwner, storage: original.storage, contextMode: original.contextMode,
-            agentMode: original.agentMode, route: original.route, stage: original.stage, verifiedStack: stack)
+            agentMode: original.agentMode, route: original.route, stage: original.stage,
+            verifiedStack: evidence.verifiedStack)
     }
 
     /// - Input: metadata-local typed scope and exact original authored prompt.

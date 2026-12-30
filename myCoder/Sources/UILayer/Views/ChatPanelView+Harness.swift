@@ -34,7 +34,8 @@ extension ChatPanelView {
         contextMode: ContextMode? = nil,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil,
-        verifiedContinuationSubject: String? = nil
+        verifiedContinuationSubject: String? = nil,
+        verifiedStageTransition: TaskGuidanceExplicitStageTransition? = nil
     ) -> TurnDelivery.Instruction {
         TurnDelivery.build(
             route: route,
@@ -55,7 +56,8 @@ extension ChatPanelView {
             mcpTools: mcpTools,
             mcpUnavailable: mcpUnavailable,
             contextMode: contextMode,
-            capturedMCPBindings: capturedMCPBindings
+            capturedMCPBindings: capturedMCPBindings,
+            verifiedStageTransition: verifiedStageTransition
         )
     }
 
@@ -86,7 +88,8 @@ extension ChatPanelView {
             mcpUnavailable: mcpUnavailable,
             contextMode: prepared.collectionMode,
             capturedMCPBindings: capturedMCPBindings,
-            verifiedContinuationSubject: prepared.composerGuidance?.continuationLegacySubject
+            verifiedContinuationSubject: prepared.composerGuidance?.continuationLegacySubject,
+            verifiedStageTransition: prepared.composerGuidance?.plan.receipt.explicitStageTransition
         )
     }
 

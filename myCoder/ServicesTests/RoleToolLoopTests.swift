@@ -96,6 +96,53 @@ struct RoleToolLoopTests {
         #expect(executions == 1)
     }
 
+    @Test("Captured reader schemas and actual nested tool callbacks exclude unbound storage and other-role tools")
+    func capturedReaderDeniedBeforeBackend() async throws {
+        let excluded: Set<String> = ["todo_read", "task_list", "code_search", "read_symbol"]
+        let proposed = RoleToolAccess.readTools(for: .research).union(["write_file", "mcp__fixture__read"])
+        let planner = RoleToolAccess.capturedReaderTools(for: .planning, proposed: proposed)
+        let research = RoleToolAccess.capturedReaderTools(for: .research, proposed: proposed)
+        #expect(planner == ["read_file", "list_dir", "grep", "glob", "git_status", "git_diff", "git_log"])
+        #expect(research == planner.union(["web_fetch", "web_search"]))
+        let loop = RoleToolLoop(role: .planning, allowedTools: planner)
+        let wireContract = loop.contract()
+        for name in excluded.union(["web_fetch", "web_search", "write_file", "mcp__fixture__read"]) {
+            #expect(!wireContract.contains("### \(name)\n"))
+        }
+        let calls = [("todo_read", "{}"), ("task_list", "{}"),
+                     ("code_search", #"{"query":"fixture"}"#), ("read_symbol", #"{"id":"fixture"}"#),
+                     ("web_search", #"{"query":"fixture"}"#)]
+        let requested = calls.map { $0.0 }
+        let response = calls.map { name, arguments in
+            "```tool\n{\"name\":\"\(name)\",\"args\":\(arguments)}\n```"
+        }.joined(separator: "\n")
+        var requests: [String] = [], backendCalls: [String] = []
+        let result = try await loop.run(baseInput: "Read only") { input in
+            requests.append(input)
+            return reply(requests.count == 1 ? response : "Denied tools not used")
+        } execute: { call in
+            backendCalls.append(call.name)
+            return "Unexpected provider or storage backend"
+        }
+        #expect(result.text == "Denied tools not used")
+        #expect(backendCalls.isEmpty)
+        #expect(requests.count == 2)
+        for name in requested { #expect(requests.last?.contains("denied: \(name)") == true) }
+    }
+
+    @Test("Text-only reader cannot make a further provider request or tool call from an emitted unadvertised tool")
+    func textOnlyReaderEmittedTool() async {
+        let loop = RoleToolLoop(role: .planning, allowedTools: [])
+        var requests = 0, tools = 0
+        await #expect(throws: DirectChatError.self) {
+            _ = try await loop.run(baseInput: "No registered project") { _ in
+                requests += 1
+                return reply("```tool\n{\"name\":\"code_search\",\"args\":{\"query\":\"x\"}}\n```")
+            } execute: { _ in tools += 1; return "Never" }
+        }
+        #expect(requests == 1 && tools == 0)
+    }
+
     @Test("A role without tools sends one plain request")
     func noToolsOneRequest() async throws {
         var rounds = 0

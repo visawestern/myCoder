@@ -61,6 +61,9 @@ package enum SubagentRunner {
         /// Extra instructions appended to the sub-agent system prompt. Empty
         /// for legacy callers; the orchestrator fills them per task.
         package var directives: [String] = []
+        /// Only the actual parent tool host may attach captured guidance.
+        package var capturedGuidance: CapturedSubagentGuidance?
+        var capturedChild: CapturedGuidedSubagentChildWitness?
         /// Tools this child may run on its own. Defaults to the read-only set.
         package var allowedTools: Set<String> = SubagentRunner.readOnlyTools
         /// Isolated worktree this child works in. Nil = the project itself;
@@ -72,6 +75,8 @@ package enum SubagentRunner {
         package var approvalRequest: ((WebToolCall) async -> Bool)?
         /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
         package var quotaGate: QuotaGate?
+        package var requestDomain: RoleRequestDomain?
+        package var requestQuotaProviders: [CustomProvider]?
         package var console: ChatConsole?
         /// Сервисы инструментов приложения: фоновые команды субагента видны
         /// в панели терминала, память плана — общая с родителем.
@@ -145,23 +150,31 @@ package enum SubagentRunner {
     ///   или лимита итераций; статус сессии обновляется done/failed.
     /// - Dependencies: `callModel`, `ProjectWebToolExecutor`, `DatabaseBridge`.
     package static func runChild(_ child: ChatSession, description: String, prompt: String, context: Context) async -> (text: String, failed: Bool) {
-        let basePrompt = HarnessPromptQuality.subagentSystem(description: description)
+        guard await guidedChildCurrent(child.id, context: context) else {
+            _ = await settleChild(child.id, context: context, failed: true)
+            return (CapturedSubagentGuidance.unavailable, true)
+        }
+        let basePrompt = context.capturedGuidance?.systemText
+            ?? HarnessPromptQuality.subagentSystem(description: description)
         // Инструменты субагента обязаны быть описаны в его контексте: без
         // контракта модель отвечала «инструментов нет» (живой отчёт 17.12).
-        let toolList = WebEmulatedTool.allCases.filter { context.allowedTools.contains($0.rawValue) }
+        let allowedTools = context.capturedGuidance.map { $0.allowedTools.intersection(context.allowedTools) }
+            ?? context.allowedTools
+        let toolList = WebEmulatedTool.allCases.filter { allowedTools.contains($0.rawValue) }
         let toolContract = toolList.isEmpty ? "" : """
 
         ## Your tools
         Call these tools with a ```tool JSON block; the host executes them and returns a tool_result:
-        \(ToolInstructionGuide.build(tools: toolList, agentMode: .build))
+        \(ToolInstructionGuide.build(tools: toolList, agentMode: context.capturedGuidance?.mode ?? .build))
         """
         // Контракт подагента виден в консоли его чата, как у обычного хода (п. 2.3).
         for line in contractLines(toolList) {
             await context.console?.record(child.id, line)
         }
-        let systemPrompt = (context.directives.isEmpty
+        let systemPrompt = (context.directives.isEmpty || context.capturedGuidance != nil
             ? basePrompt
             : basePrompt + "\n\n" + context.directives.joined(separator: "\n")) + toolContract
+        let assignedText = context.capturedGuidance?.userText(description: description, prompt: prompt) ?? prompt
 
         let boundaryRoot = context.workingRoot ?? context.projectRoot
         // Своя сессия субагента: его чек-лист, подтверждения работы и строки
@@ -170,7 +183,7 @@ package enum SubagentRunner {
         var executor = ProjectWebToolExecutor(
             projectRoot: boundaryRoot,
             sessionId: child.id,
-            accessLevel: .fullAccess,
+            accessLevel: context.capturedGuidance == nil ? .fullAccess : .askBeforeChanges,
             console: context.console,
             services: context.toolServices
         )
@@ -186,9 +199,10 @@ package enum SubagentRunner {
             transport: transport,
             executor: SubagentToolExecutor(
                 boundaryRoot: boundaryRoot,
-                allowedTools: context.allowedTools,
+                allowedTools: allowedTools,
                 executor: executor,
-                approvalRequest: context.approvalRequest),
+                approvalRequest: context.approvalRequest,
+                guidance: context.capturedGuidance, capturedChild: context.capturedChild, childID: child.id),
             approvals: SubagentAutoApproval()
         )
         let outcome: (text: String, failed: Bool)
@@ -196,20 +210,22 @@ package enum SubagentRunner {
             let completion = try await engine.run(
                 TurnRequest(messages: [
                     DirectChatMessage(role: "system", content: systemPrompt),
-                    DirectChatMessage(role: "user", content: prompt)
+                    DirectChatMessage(role: "user", content: assignedText)
                 ], model: "subagent"),
                 maxIterations: maxToolIterations
             ) { _ in }
+            guard await guidedChildCurrent(child.id, context: context) else { throw CancellationError() }
             outcome = (try await transport.response.completedText(completion), false)
         } catch {
-            outcome = ("error: \(error.localizedDescription)", true)
+            if context.capturedGuidance != nil, !(await guidedChildCurrent(child.id, context: context)) {
+                outcome = (CapturedSubagentGuidance.unavailable, true)
+            } else {
+                outcome = ("error: \(error.localizedDescription)", true)
+            }
         }
-
-        DatabaseBridge.shared.setSubagentStatus(
-            sessionID: child.id,
-            status: outcome.failed ? SubagentRunner.statusFailed : SubagentRunner.statusDone
-        )
-        NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
+        guard await settleChild(child.id, context: context, failed: outcome.failed) else {
+            return (CapturedSubagentGuidance.unavailable, true)
+        }
         return outcome
     }
 
@@ -219,6 +235,11 @@ package enum SubagentRunner {
     ///   для существующих вызывающих не меняется.
     /// - Dependencies: `makeChild`, `runChild`.
     package static func launch(description: String, prompt: String, context: Context) async -> String {
+        if context.capturedGuidance != nil {
+            guard let (child, capturedContext) = await makeGuidedChild(description: description, prompt: prompt, context: context)
+            else { return CapturedSubagentGuidance.unavailable }
+            return await runChild(child, description: description, prompt: prompt, context: capturedContext).text
+        }
         let child = makeChild(description: description, prompt: prompt, context: context)
         return await runChild(child, description: description, prompt: prompt, context: context).text
     }
@@ -239,19 +260,30 @@ package enum SubagentRunner {
     /// - Output: ответ модели с причиной завершения, включая обрыв по лимиту.
     /// - What: по типу транспорта шлёт запрос (OpenAI-совместимый и др.).
     /// - Dependencies: `DirectChatClient.send`, `Context`, `Message`.
-    fileprivate static func callModel(conversation: [Message], context: Context) async throws -> DirectChatResult {
+    fileprivate static func callModel(conversation: [Message], context: Context, childID: String) async throws -> DirectChatResult {
         switch context.transport {
         case .openAICompatible(let baseURL, let apiKey, let model):
+            let authorization: DirectRequestDispatch.Authorization?
+            if let guidance = context.capturedGuidance {
+                guard let witness = context.capturedChild, guidance.matchesTransport(context.transport) else { throw CancellationError() }
+                authorization = {
+                    guard guidance.childCurrent(childID, witness: witness) else { throw CancellationError() }
+                }
+            } else { authorization = nil }
             return try await DirectChatClient.send(
                 baseURL: baseURL.absoluteString,
                 apiKey: apiKey,
+                providerID: context.capturedGuidance?.providerID,
                 model: model,
                 messages: conversation.map { message in
                     DirectChatMessage(role: SubagentRunner.roleName(message.role), content: message.content)
                 },
                 parameters: ModelCallParameters(),
                 transport: context.directTransport,
-                quotaGate: context.quotaGate
+                quotaGate: context.quotaGate,
+                quotaProviders: context.requestQuotaProviders,
+                quotaDefaults: context.requestDomain?.defaults ?? .standard,
+                authorizeDispatch: authorization, diagnostics: context.requestDomain?.diagnostics ?? .live
             )
         case .unsupported(let reason):
             return DirectChatResult(content: "error: \(reason)")
@@ -276,6 +308,9 @@ private struct SubagentToolExecutor: TurnToolExecuting {
     let executor: ProjectWebToolExecutor
     /// Запрос одобрения у родителя для не-read-only вызовов (nil — без карточки).
     let approvalRequest: ((WebToolCall) async -> Bool)?
+    let guidance: CapturedSubagentGuidance?
+    let capturedChild: CapturedGuidedSubagentChildWitness?
+    let childID: String
 
     /// - Input: вызов инструмента.
     /// - Output: результат или отказ текстом.
@@ -291,6 +326,22 @@ private struct SubagentToolExecutor: TurnToolExecuting {
         }
         if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: boundaryRoot) {
             return "denied: \(outside) is outside the project. A sub-agent may only read inside the project; ask the parent agent."
+        }
+        if let guidance {
+            guard let witness = capturedChild, await guidance.childCurrent(childID, witness: witness) else {
+                return ToolCallSkipReason.cancelled.text
+            }
+            guard SubagentRunner.isReadOnly(call), guidance.allowedTools.contains(canonicalName),
+                  case .matchedBuiltIn = guidance.boundary.decision(for: call, liveMCP: .absent)
+            else { return CapturedTurnToolAdmission.Refusal.notAdvertised.modelText }
+            var scoped = executor
+            scoped.mcpRuntime = nil
+            let child = childID
+            scoped.capturedExecutionFence = CapturedToolExecutionFence(boundary: guidance.boundary, mode: guidance.mode,
+                isCurrent: { guidance.childCurrent(child, witness: witness) })
+            let result = await scoped.execute(call)
+            guard await guidance.childCurrent(childID, witness: witness) else { return ToolCallSkipReason.cancelled.text }
+            return result
         }
         if let approvalRequest, WebToolAccessGate.isMutating(call) {
             let allowed = await approvalRequest(call)
@@ -334,11 +385,13 @@ private actor SubagentPromptTransport: ChatTransport {
                 : message.content
             return Message(role: role, content: content)
         }
-        let result = try await SubagentRunner.callModel(conversation: conversation, context: context)
-        DatabaseBridge.shared.saveMessage(
-            Message(role: .assistant, content: result.content),
-            sessionId: childID
-        )
+        guard await SubagentRunner.guidedChildCurrent(childID, context: context) else { throw CancellationError() }
+        let result = try await SubagentRunner.callModel(conversation: conversation, context: context, childID: childID)
+        if context.capturedGuidance != nil {
+            try await SubagentRunner.persistGuidedChildReply(result.content, childID: childID, context: context)
+        } else {
+            DatabaseBridge.shared.saveMessage(Message(role: .assistant, content: result.content), sessionId: childID)
+        }
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
         let events = response.events(content: result.content, finishReason: result.finishReason)
         return AsyncThrowingStream { continuation in

@@ -69,7 +69,8 @@ package enum TaskInstructionCatalog {
         // (тест раньше кода), а не «поведение не меняется» как у рефакторинга.
         if has(["добав", "сделай новый", "новая функци", "реализуй", "внедри",
                 "add ", "implement", "create a", "создай",
-                "измени", "поменяй", "change the", "update the"]) {
+                "измени", "поменяй", "change the", "update the"])
+            || TaskGuidanceProfileSelection.isExplicitNewSaaS(message) {
             return .add
         }
         if has(["исследуй", "исследов", "research", "investigate", "сравни",
@@ -198,15 +199,18 @@ package enum TaskInstructionCatalog {
     package static func harness(message: String,
                         localPlan: LocalQueryPlanResult? = nil,
                         previousRequest: String? = nil,
-                        isMyCoderProject: Bool = false) -> HarnessDecision {
+                        isMyCoderProject: Bool = false,
+                        verifiedStageTransition: TaskGuidanceExplicitStageTransition? = nil) -> HarnessDecision {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let plan = localPlan?.plan
+        let previous = previousRequest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let explicitStage = !previous.isEmpty && verifiedStageTransition != nil
+            && TaskGuidanceExplicitStageTransition.recognize(text) == verifiedStageTransition
+        let plan = explicitStage ? nil : localPlan?.plan
         guard !text.isEmpty || plan != nil else {
             return general(isMyCoderProject: isMyCoderProject, reason:
                 "no request text and no planner plan: nothing to classify, so the full rule set is sent")
         }
-        let previous = previousRequest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let continuation = TaskHarnessCues.isContinuation(text) && !previous.isEmpty
+        let continuation = (TaskHarnessCues.isContinuation(text) || explicitStage) && !previous.isEmpty
         let subject = continuation ? previous : text
         let intent = plan?.intent ?? Self.intent(for: subject)
         guard intent != .other else {

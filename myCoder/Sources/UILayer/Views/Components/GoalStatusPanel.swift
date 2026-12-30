@@ -15,11 +15,12 @@ package struct GoalStatusPanel: View {
     /// ответе в чате, owner report 2026-12-06).
     package var lastAssistantReply: GoalPanelReply? = nil
     @Environment(AppEnvironment.self) private var environment: AppEnvironment?
+    @EnvironmentObject private var appState: AppState
     @State private var snapshot: GoalPanelSnapshot?
     @State private var isExpanded = false
     @State private var confirmingDelete = false
 
-    private var home: URL { FileManager.default.homeDirectoryForCurrentUser }
+    private var home: URL { appState.registryHomeDirectory }
     private var goal: UserGoal? { snapshot?.goal(in: context) }
 
     package var body: some View {

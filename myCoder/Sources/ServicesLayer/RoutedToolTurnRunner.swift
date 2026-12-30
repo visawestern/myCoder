@@ -18,6 +18,17 @@ package struct RoutedToolTurnInput {
     package let isProjectlessTurn: Bool
     package let ordinaryPredecessorScope: OrdinaryStoredHistoryScope?
     package let capturedWriterAuthorization: CapturedRoutedWriterAuthorization?
+    package let capturedReaderRegistry: CapturedRoutedProjectRegistryWitness?
+    package let capturedRoleRoutes: CapturedRoutedWriterRoutes?
+    package let roleGuidance: RoutedRolePromptGuidance?
+    package let guidanceOwner: RoutedGuidanceDispatchOwner?
+
+    var writerModelText: String { roleGuidance?.writerText(evidence: modelText) ?? modelText }
+
+    package var readerScope: CapturedRoutedReaderScope? {
+        .init(registry: capturedReaderRegistry, predecessor: ordinaryPredecessorScope,
+              sessionID: sendSessionID, isProjectless: isProjectlessTurn)
+    }
     package static let capturedOwnerRefusal = "Local model error: The captured routed tool owner is unavailable."
     package static let capturedRouteRefusal = "Local model error: The captured routed writer route changed."
 
@@ -55,7 +66,11 @@ package struct RoutedToolTurnInput {
                  files: [FileInfo], images: [ClipboardImage], preparation: SendContextPreparation,
                  instruction: TurnDelivery.Instruction, agentMode: AgentMode, isProjectlessTurn: Bool,
                  ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil,
-                 capturedWriterAuthorization: CapturedRoutedWriterAuthorization? = nil) {
+                 capturedWriterAuthorization: CapturedRoutedWriterAuthorization? = nil,
+                 capturedReaderRegistry: CapturedRoutedProjectRegistryWitness? = nil,
+                 capturedRoleRoutes: CapturedRoutedWriterRoutes? = nil,
+                 roleGuidance: RoutedRolePromptGuidance? = nil,
+                 guidanceOwner: RoutedGuidanceDispatchOwner? = nil) {
         self.assistantID = assistantID
         self.sendSessionID = sendSessionID
         self.request = request
@@ -68,6 +83,10 @@ package struct RoutedToolTurnInput {
         self.isProjectlessTurn = isProjectlessTurn
         self.ordinaryPredecessorScope = ordinaryPredecessorScope
         self.capturedWriterAuthorization = capturedWriterAuthorization
+        self.capturedReaderRegistry = capturedReaderRegistry
+        self.capturedRoleRoutes = capturedRoleRoutes
+        self.roleGuidance = roleGuidance
+        self.guidanceOwner = guidanceOwner
     }
 }
 
@@ -96,7 +115,7 @@ package struct RoutedToolTurnState {
 /// новые ответы исправления, итог; исполнитель-писатель идёт обычным ходом
 /// чата. Решения графа и запросы ролей — в `RoutedToolTurnRunner`.
 @MainActor
-package protocol RoutedTurnPresenter {
+package protocol RoutedTurnPresenter: AnyObject, Sendable {
     /// - Input: роль, модель, id ответа (nil — не трогать текст ответа).
     /// - Output: нет.
     /// - What: строка «⚙️ роль → провайдер/модель…», пока роль думает.
@@ -132,10 +151,17 @@ package protocol RoutedTurnPresenter {
     func finish(_ input: RoutedToolTurnInput, messageID: String, entries: [TurnRouteJournalEntry],
                 text: String?, writerAnswered: Bool)
 
-    /// - Input: чат. - Output: рабочая папка инструментов.
-    /// - What: корень проекта для читающих ролей.
-    /// - Dependencies: нет.
-    func toolWorkingDirectory(sessionID: String?) -> String
+    /// - Input: the actual original captured reader scope.
+    /// - Output: true only while its current live turn and registry remain valid.
+    /// - What: prevents stale automatic reads; never consult the visible chat.
+    /// - Dependencies: exact owner and phase.
+    func isCapturedReaderCurrent(_ scope: CapturedRoutedReaderScope) -> Bool
+
+    /// - Input: original exact direct reader target.
+    /// - Output: true only while its actual provider still owns the captured endpoint.
+    /// - What: no visible-route substitution before physical POST or retained reader evidence use.
+    /// - Dependencies: live provider catalog, exact captured target.
+    func isCapturedReaderDirectRouteCurrent(_ target: RotationTarget) -> Bool
 }
 
 /// Router turn WITH tools (owner 2026-12-13), вне вью (книга, п. 3.1):
@@ -181,9 +207,9 @@ package struct RoutedToolTurnRunner {
         do { admitted = try graphAdmission() }
         catch { return finish(messageID: input.assistantID, entries: [], text: error.localizedDescription) }
         let (graph, resolver, carriers) = admitted
-        let execute = RoleToolExecutorFactory.make(
-            projectRoot: input.capturedWriterToolRoot ?? presenter.toolWorkingDirectory(sessionID: input.sendSessionID),
-            sessionID: input.sendSessionID, console: console, services: toolServices)
+        if input.roleGuidance?.plan != nil, snapshot.guidanceFence?.routes.matches(snapshot) != true {
+            return finish(messageID: input.assistantID, entries: [], text: RoutedToolTurnInput.capturedOwnerRefusal)
+        }
         let hasWriter = graph.initialRoles.contains { RoleToolAccess.writes($0) }
         var state = RoutedToolTurnState(assistantID: input.assistantID)
 
@@ -196,18 +222,19 @@ package struct RoutedToolTurnRunner {
             case .reader(let tools):
                 let ok = await runReaderRole(role, assignment: assignment, tools: tools,
                                              images: carriers.contains(role) ? snapshot.images : [],
-                                             execute: execute, state: &state)
+                                             state: &state)
                 if !ok { return finish(messageID: state.assistantID, entries: state.entries, text: state.failure) }
             case .writer:
                 let ok = await runWriterRole(
                     role, assignment: assignment,
-                    text: RoutedToolTurnLogic.executorText(modelText: input.modelText, artifacts: state.artifacts),
+                    text: RoutedToolTurnLogic.executorText(modelText: input.writerModelText, artifacts: state.artifacts,
+                        guided: input.roleGuidance != nil),
                     state: &state)
                 if !ok {
                     return finish(messageID: state.assistantID, entries: state.entries, text: state.writerRefusal)
                 }
             case .reviewCycle:
-                await runReviewCycles(graph: graph, resolver: resolver, execute: execute, state: &state)
+                await runReviewCycles(graph: graph, resolver: resolver, state: &state)
                 if let refusal = state.writerRefusal {
                     return finish(messageID: state.assistantID, entries: state.entries, text: refusal)
                 }
@@ -248,20 +275,46 @@ package struct RoutedToolTurnRunner {
     /// - What: запрещённый инструмент не выполняется (`RoleToolLoop`).
     /// - Dependencies: `RoleToolLoop`, `RoleRequestExecutor`, `TurnRoutePrompts`.
     func runReaderRole(_ role: ModelRole, assignment: ModelAssignment, tools: Set<String>,
-                       images: [ClipboardImage], execute: @escaping RoleToolLoop.Execute,
-                       progressInMessage: Bool = true, state: inout RoutedToolTurnState) async -> Bool {
+                       images: [ClipboardImage], progressInMessage: Bool = true,
+                       state: inout RoutedToolTurnState) async -> Bool {
         presenter.showRouteProgress(role: role, assignment: assignment,
                                     messageID: progressInMessage ? state.assistantID : nil)
-        let prompt = TurnRoutePrompts.input(role: role, request: input.request, artifacts: state.artifacts)
         let startedAt = Date()
         let inputs = Array(state.artifacts.keys)
         let context = snapshot.context
+        let scope = input.readerScope
+        let roleTools = scope == nil ? [] : RoleToolAccess.capturedReaderTools(for: role, proposed: tools)
+        var scopedGuidance = input.roleGuidance
+        if let rules = scopedGuidance?.ownerRules, !rules.isEmpty {
+            scopedGuidance?.ownerRules = TurnRulePrompt.scoped(rules, allowed: roleTools.sorted())
+        }
+        let roleGuidance = scopedGuidance
+        let prompt = TurnRoutePrompts.input(role: role, request: input.request, artifacts: state.artifacts, guidance: roleGuidance)
+        let boundary: ReaderDispatchBoundary
+        do { boundary = try readerDispatchBoundary(role: role, assignment: assignment, scope: scope, context: context) }
+        catch {
+            state.entries.append(RoutedToolTurnLogic.journalEntry(role: role, assignment: assignment,
+                sessionID: input.sendSessionID, startedAt: startedAt, inputs: inputs, result: nil, error: error.localizedDescription))
+            state.failure = RoutedToolTurnInput.capturedRouteRefusal
+            return false
+        }
+        let capturedDirect = boundary.target
+        let current = boundary.current
+        let execute = RoleToolExecutorFactory.make(scope: scope, role: role, allowedTools: roleTools,
+            current: current, console: console, services: toolServices)
         do {
-            let result = try await RoleToolLoop(role: role, allowedTools: tools).run(
+            let actualKind = RoleTransportResolver.kind(for: assignment, context: context)
+            if scope != nil, case .openAICompatible = actualKind, capturedDirect == nil { throw DirectRouteInvalidated() }
+            let authorization = boundary.authorization
+            let result = try await RoleToolLoop(role: role, allowedTools: roleTools).run(
                 baseInput: prompt,
                 send: { text in
-                    try await RoleRequestExecutor(context: context)
-                        .send(role: role, assignment: assignment, input: text, images: images)
+                    if boundary.required, !current() { throw CancellationError() }
+                    let reply = try await RoleRequestExecutor(context: context)
+                        .send(role: role, assignment: assignment, input: text, images: images,
+                            capturedDirectTarget: capturedDirect, authorizeDispatch: authorization, roleGuidance: roleGuidance)
+                    if boundary.required, !current() { throw CancellationError() }
+                    return reply
                 },
                 execute: execute)
             state.artifacts[role] = result.text
@@ -299,13 +352,16 @@ package struct RoutedToolTurnRunner {
             return false
         }
         let answer: String
-        if input.instruction.contract.capturedAdmission != nil,
-           input.capturedWriterAuthorization?.routes.permits(role: role, writer: target) != true {
+        if (input.instruction.contract.capturedAdmission != nil
+            && input.capturedWriterAuthorization?.routes.permits(role: role, writer: target) != true)
+            || (input.roleGuidance?.plan != nil
+                && snapshot.guidanceFence?.routes.permits(role: role, writer: target) != true) {
             answer = RoutedToolTurnInput.capturedRouteRefusal
         } else {
             answer = await presenter.runWriter(target: target, text: text, messageID: state.assistantID, input: input)
         }
-        if input.instruction.contract.capturedAdmission != nil, RoutedToolTurnInput.isCapturedWriterRefusal(answer) {
+        if (input.instruction.contract.capturedAdmission != nil || input.roleGuidance?.plan != nil),
+           RoutedToolTurnInput.isCapturedWriterRefusal(answer) {
             state.writerRefusal = answer
         }
         let failed = RoutedToolTurnLogic.writerFailed(messageText: answer) || Task.isCancelled
@@ -326,7 +382,7 @@ package struct RoutedToolTurnRunner {
     ///   замечаний показывается честно, без «всё готово».
     /// - Dependencies: `runReaderRole`, `runWriterRole`, `ReviewResponseParser`.
     func runReviewCycles(graph: TurnRouteGraph, resolver: ModelRouteResolver,
-                         execute: @escaping RoleToolLoop.Execute, state: inout RoutedToolTurnState) async {
+                         state: inout RoutedToolTurnState) async {
         guard state.artifacts[.execution] != nil else { return }
         let reviewAssignment = resolver.assignment(for: .review) ?? snapshot.primary
         let correctionAssignment = resolver.assignment(for: .correction) ?? snapshot.primary
@@ -334,7 +390,7 @@ package struct RoutedToolTurnRunner {
         while !Task.isCancelled {
             let ok = await runReaderRole(.review, assignment: reviewAssignment,
                                          tools: RoleToolAccess.readTools(for: .review), images: [],
-                                         execute: execute, progressInMessage: false, state: &state)
+                                         progressInMessage: false, state: &state)
             guard ok else { return }
             let findings = ReviewResponseParser.issues(from: state.artifacts[.review] ?? "")
             if findings.isEmpty { return }
@@ -352,9 +408,9 @@ package struct RoutedToolTurnRunner {
                 sessionID: input.sendSessionID)
             state.assistantID = presenter.startCorrectionMessage(sessionID: input.sendSessionID)
             let text = RoutedToolTurnLogic.correctionText(
-                modelText: input.modelText,
+                modelText: input.writerModelText,
                 executionReport: state.artifacts[.correction] ?? state.artifacts[.execution] ?? "",
-                findings: findings)
+                findings: findings, guided: input.roleGuidance != nil)
             guard await runWriterRole(.correction, assignment: correctionAssignment, text: text, state: &state) else {
                 return
             }

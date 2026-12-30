@@ -276,11 +276,13 @@ extension ChatPanelView {
         let taskGuidance = !wasLoading && isPlainComposerRequest
             ? captureComposerTaskGuidance(predecessor: predecessor, prompt: text, files: files, images: images)
             : nil
+        let routedGuidance = !wasLoading && isPlainComposerRequest
+            ? captureRoutedComposerGuidance(predecessor: predecessor, prompt: text, files: files, images: images, sessionID: targetSessionID) : nil
         messageText = ""
         clearDraft()
         attachmentStore.clear()
         restoreStashedDraftIfNeeded()
-        
+
         if wasLoading {
             let sessionID = messageStore.currentSessionID ?? appState.selectedSession?.id ?? ""
             if ExpectedTaskIntakeLogic.shouldCreateExpectedTask(
@@ -320,10 +322,12 @@ extension ChatPanelView {
                                           taskGuidance: taskGuidance)
         currentTask = Task.detached(priority: .userInitiated) {
             await handoff.deliver { captured in
-                await sendDirectly(text: captured.text, files: captured.files, images: captured.images,
-                                   sessionID: captured.sessionID, includeGuide: captured.includeGuide,
-                                   capturedPredecessor: predecessor, predecessorWasCaptured: true,
-                                   composerGuidance: captured.taskGuidance)
+                await RoutedComposerGuidanceSlot.$current.withValue(routedGuidance) {
+                    await sendDirectly(text: captured.text, files: captured.files, images: captured.images,
+                                       sessionID: captured.sessionID, includeGuide: captured.includeGuide,
+                                       capturedPredecessor: predecessor, predecessorWasCaptured: true,
+                                       composerGuidance: captured.taskGuidance)
+                }
             }
             await environment.workspaceActivity.release(targetSessionID, token: reservation)
             await MainActor.run {

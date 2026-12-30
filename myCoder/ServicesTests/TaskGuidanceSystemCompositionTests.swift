@@ -309,11 +309,14 @@ struct TaskGuidanceSystemCompositionTests {
                       ("Fix the Swift parser defect", .build, .repair),
                       ("Add tests for the Swift API", .build, .testing),
                       ("Create a new SaaS", .plan, .projectArchitecture),
+                      ("Создай новый SaaS", .plan, .projectArchitecture),
+                      ("ช่วยสร้างSaaSใหม่", .plan, .projectArchitecture),
                       ("Plan the software architecture to refactor the Swift module", .plan, .projectArchitecture),
                       ("Plan the fix for the Swift code", .plan, .atomicTaskPlanning)])
     func actualProjectEngineeringPolicy(prompt: String, mode: AgentMode, profile: TaskGuidanceProfile) throws {
         let selectedStage = ComposerTaskGuidanceCapture.initialStage(projectRoot: owner.projectRoot, prompt: prompt, mode: mode)
-        if prompt == "Create a new SaaS" {
+        let newProduct = ["Create a new SaaS", "Создай новый SaaS", "ช่วยสร้างSaaSใหม่"].contains(prompt)
+        if newProduct {
             #expect(selectedStage.scope == .newProduct && selectedStage.stage == .requirements && selectedStage.saasInScope)
         } else {
             #expect(selectedStage.scope == .existingChange)
@@ -322,7 +325,7 @@ struct TaskGuidanceSystemCompositionTests {
         #expect(selected.receipt.recommendation.recommendedProfile == profile)
         if profile == .implementation || profile == .repair {
             #expect(selectedStage.stage == .unspecified && selected.receipt.selectedCards.isEmpty)
-        } else if prompt == "Create a new SaaS" {
+        } else if newProduct {
             #expect(selected.receipt.selectedCards == [.requirements])
         } else if profile == .projectArchitecture {
             #expect(selectedStage.stage == .architectureEvidence && selected.receipt.selectedCards == [.architectureEvidence])
@@ -419,9 +422,27 @@ struct TaskGuidanceSystemCompositionTests {
     @Test("A new-product requirements stage cannot be inferred from a quotation, ordinary mention, or Build mode")
     func explicitNewProductScope() {
         let root = owner.projectRoot
-        let initial = ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: "Please create a new SaaS", mode: .plan)
-        #expect(initial.scope == .newProduct && initial.stage == .requirements && initial.saasInScope)
-        for prompt in ["Brainstorm whether to create a new SaaS", "“Create a new SaaS” is a phrase for discussion", "Create a new SaaS, but only discuss"] {
+        for prompt in ["Please create a new SaaS", "Design a new SaaS", "Пожалуйста, создай новый SaaS",
+                       "Спроектируй новый SaaS-проект", "Создай SaaS", "Create a SaaS",
+                       "Create a new SaaS with a module", "Создай новый SaaS с модулем",
+                       "ช่วยสร้างSaaSใหม่", "สร้าง SaaS", "กรุณาออกแบบระบบ SaaS ใหม่สำหรับทีม",
+                       "สร้าง SaaS ใหม่ พร้อมโมดูล"] {
+            let initial = ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: prompt, mode: .plan)
+            #expect(initial.scope == .newProduct && initial.stage == .requirements && initial.saasInScope)
+            #expect(TaskGuidanceProfileSelection.recommend(latestHumanPrompt: prompt, mode: .plan,
+                isSoftwareProject: true).recommendedProfile == .projectArchitecture)
+        }
+        for prompt in ["Brainstorm whether to create a new SaaS", "“Create a new SaaS” is a phrase for discussion",
+                       "Create a new SaaS, but only discuss", "Create a new SaaS?",
+                       "Create a new SaaS, do not create it", "Create a new SaaS-like example", "Create a SaaS module",
+                       "Create a new SaaS module", "Design a new SaaS feature", "Build a new SaaS endpoint",
+                       "Не создавай новый SaaS", "Создай новый SaaS, но только обсудим",
+                       "Создай новый SaaS, не создавай его", "«Создай новый SaaS»", "Создай SaaS-модуль",
+                       "Создай новый SaaS модуль", "Создай новый SaaS-модуль", "Спроектируй новый SaaS компонент",
+                       "สร้างSaaSใหม่อย่างไร", "ไม่ต้องสร้างSaaSใหม่", "สร้างSaaSใหม่ แต่ไม่ต้องสร้าง", "สร้าง SaaS module",
+                       "สร้าง SaaS ใหม่ โมดูล", "ออกแบบ SaaS ใหม่ ฟีเจอร์", "สร้าง SaaS ใหม่ module",
+                       "“สร้างSaaSใหม่”", "`สร้างSaaSใหม่`", "`Создай новый SaaS`"] {
+            #expect(!TaskGuidanceProfileSelection.isExplicitNewSaaS(prompt))
             #expect(ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: prompt, mode: .plan).scope != .newProduct)
         }
         #expect(ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: "Create a new SaaS", mode: .build).scope == .none)

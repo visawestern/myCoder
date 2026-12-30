@@ -21,6 +21,8 @@ extension ChatPanelView {
         queuedAdmission: QueuedDirectUserAdmission? = nil,
         composerGuidance: ComposerTaskGuidanceCapture? = nil
     ) async {
+        let slot = RoutedComposerGuidanceSlot.current
+        let routedCapture = slot?.reserve(prompt: text, sessionID: explicitSessionID) == true ? slot : nil
         let promptLanguage = appState.appLanguage
         let directTimeline = retryTimeline ?? TurnTimeline(queuedSince: queuedSince)
         directTimeline.beginPreparation()
@@ -39,6 +41,7 @@ extension ChatPanelView {
             }
             return
         }
+        let routedAdmission = routedCapture?.admit(panel: self, prepared: prepared)
         let assistantID = prepared.assistantID
         let selectedID = prepared.selectedID
         let messageID = prepared.messageID
@@ -118,7 +121,8 @@ extension ChatPanelView {
             && files.isEmpty && images.isEmpty
         let pointGuidance = makePointTaskGuidancePreflight(prepared: prepared, prompt: text,
             instruction: legacyInstruction, initialPlainComposer: initialPlain, capturedDate: Date(), timeZone: .current)
-        let instruction = pointGuidance?.instruction ?? legacyInstruction
+        let routedGuidance = makeRoutedGuidedInstruction(routedAdmission, prepared: prepared, existing: legacyInstruction)
+        let instruction = pointGuidance?.instruction ?? routedGuidance?.instruction ?? legacyInstruction
         let sysPrompt = instruction.text
         await announceContract(instruction.contract, sessionID: sendSessionID ?? turnSessionID)
         // Prior turns were captured before the project scan; do not recompute.
@@ -189,7 +193,7 @@ extension ChatPanelView {
             fullWindowTokens: fullWindowTokens,
             lspSection: lspSection, attachedFiles: files,
             priorAttachedFiles: prepared.priorAttachedFiles, focusFiles: prepared.focusFiles,
-            language: pointGuidance?.wireLanguage ?? promptLanguage
+            language: pointGuidance?.wireLanguage ?? (routedAdmission == nil ? promptLanguage : .english)
         )
         let ordered: PointMaterialPreparation.Result?
         if prepared.collectionMode != .normal {
@@ -220,7 +224,7 @@ extension ChatPanelView {
             initialPlainComposer: initialPlain,
             capturedDate: Date(), timeZone: .current, finishReport: finishReport)
         let contextAssemblyReport = ordinaryGuidance == nil
-            ? finishReport(instruction, pointGuidance?.provisional.plan.receipt) : nil
+            ? finishReport(instruction, pointGuidance?.provisional.plan.receipt ?? routedGuidance?.receipt) : nil
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {
                 await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
@@ -298,8 +302,10 @@ extension ChatPanelView {
             }
             // Keep the row for a busy retry, but invalidate all callbacks
             // registered by the failed attempt before resuming it.
-            if retryPlan != nil {
-                guard let retryTurn, retryTurn.assistantID == assistantID, retryTurn.sessionID == sendSessionID,
+            if let retryPlan {
+                guard let owner = LegacyServeRetryOwner.current,
+                      owner.admits(retryPlan, panel: self, agentModeOverride: agentModeOverride),
+                      let retryTurn, retryTurn.assistantID == assistantID, retryTurn.sessionID == sendSessionID,
                       center.isActive(retryTurn),
                       case .retrying = center.phase(for: sendSessionID) else { return nil }
             }
@@ -340,14 +346,20 @@ extension ChatPanelView {
             retireUnsentPointGuidance(turn, input: pointDispatch)
             return
         }
+        if retryPlan != nil, LegacyServeRetryOwner.current?.selectionCurrent(self,
+                agentModeOverride: agentModeOverride) != true {
+            retireLegacyBusyOwner(turn)
+            return
+        }
         // M1: per-role routing executes the whole role graph locally. It runs
         // BEFORE the route guard: a routed send never uses the composer's
         // nominal provider branch, and each node fails honestly on its own.
-        if (prepared.capturedRoutingMode != .perRole || instruction.contract.capturedAdmission == nil) && appState.modelRoutingConfiguration.mode != prepared.capturedRoutingMode {
+        if (prepared.capturedRoutingMode != .perRole || prepared.capturedRoutedRoleRoutes == nil) && appState.modelRoutingConfiguration.mode != prepared.capturedRoutingMode {
             rejectChangedDirectRoute(for: turn)
             return
         }
         if prepared.capturedRoutingMode == .perRole {
+            guard routedAdmission?.current(panel: self) != false else { return failUnsettledOrdinaryDispatch(turn) }
             if prepared.projectContinuationHandoff != nil {
                 failProjectContinuationDispatch(turn)
                 return
@@ -355,15 +367,10 @@ extension ChatPanelView {
             await MainActor.run { self.observeUserTurnTiming(directTimeline, for: turn) }
             directTimeline.beginRoutedWork()
             // 2026-12-13: readers read the project, writers keep files and commands.
-            await runPerRoleTurn(RoutedToolTurnInput(
-                assistantID: assistantID, sendSessionID: sendSessionID,
-                request: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText, language: promptLanguage),
-                modelText: preparation.modelText, files: files, images: images,
-                preparation: preparation, instruction: instruction, agentMode: agentMode,
-                isProjectlessTurn: prepared.capturedProjectRoot.isEmpty,
-                ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
-                capturedWriterAuthorization: prepared.capturedRoutedWriterAuthorization
-            ), turn: turn)
+            await runPreparedPerRoleTurn(prepared, instruction: instruction, preparation: preparation,
+                request: routedAdmission != nil ? preparation.modelText : TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText, language: promptLanguage),
+                files: files, images: images, turn: turn, roleGuidance: routedGuidance?.roleGuidance,
+                guidanceOwner: routedAdmission?.dispatchOwner(state: appState))
             return
         }
         // Route was resolved before the first append, so every branch uses
@@ -428,43 +435,22 @@ extension ChatPanelView {
             }
 
             // ── Standard MiMo Serve branch ───────────────────────
-            await MainActor.run {
-                self.observeUserTurnTiming(directTimeline, for: turn)
-                self.messageStore.setServeThinkingPlaceholder(
-                    modelID: self.appState.effectiveSelectedModel(), for: turn,
-                    phases: self.appState.environment.turnPhases)
-            }
-            guard let sessionID = sendSessionID
-                    ?? messageStore.currentSessionID
-                    ?? appState.selectedSession?.id
-                    ?? selectedID else {
-                throw MimoServeError.httpError(statusCode: 0)
-            }
-            await appState.environment.console.record(sessionID, "send start model=\(appState.effectiveSelectedModel())")
-
-            // Do not re-pin the visible chat: the user may have opened another
-            // one while this turn was being prepared.
-            
-            let mayStart = await MainActor.run {
-                guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return false }
-                if let url = URL(string: "http://127.0.0.1:\(appState.serverPort)/global/event") {
-                    sseClient.connect(url: url) { type, payload in
-                        self.handleSSEEvent(type: type, payload: payload, turn: turn, userTimeline: directTimeline)
-                    }
+            guard route == .mimoServe, let source = prepared.legacyServeSource,
+                  let sessionID = turn.sessionID, sessionID == sendSessionID,
+                  await prepareLegacyServePhysicalAttempt(source: source, turn: turn, timeline: directTimeline,
+                      requiresRetryOwner: retryPlan != nil, agentModeOverride: agentModeOverride) else {
+                if retryPlan != nil {
+                    retireLegacyBusyOwner(turn)
+                    return
                 }
-                return true
+                throw DirectRouteInvalidated()
             }
-            guard mayStart else {
-                await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
-                return
-            }
-
             let serverTurn = SessionModelTurn(sessionID: sessionID, options: sendOptions)
             directTimeline.beginServerWait()
             var responseMessages = try await serverTurn.start(
-                client: appState.mimoClient,
+                client: source.client,
                 parts: parts,
-                parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
+                parameters: source.parameters
             )
             appState.scheduleGitRefresh(sessionID: sessionID)
 
@@ -472,8 +458,8 @@ extension ChatPanelView {
                 // Тот же движок хода, что у прямого пути (книга, п. 2.2): сервер
                 // помнит историю, результаты уходят одним сообщением сессии.
                 let send = serverTurn.replyTransport(
-                    client: appState.mimoClient, console: appState.environment.console,
-                    parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
+                    client: source.client, console: appState.environment.console,
+                    parameters: source.parameters
                 )
                 let loopResult = try await runSessionToolLoop(
                     firstText: firstText, sessionID: sessionID, assistantID: assistantID, turn: turn,
@@ -592,7 +578,9 @@ extension ChatPanelView {
                 images: images,
                 agentModeOverride: agentModeOverride,
                 route: route,
-                userTimeline: retryTiming
+                userTimeline: retryTiming, legacyServeOwner: prepared.legacyServeSource.flatMap { source in
+                    prepared.ordinaryPredecessorScope.map { LegacyServeRetryOwner(source: source, scope: $0, turn: turn) }
+                }
             )
         }
     }

@@ -7,6 +7,23 @@ import MyCoderServices
 final class ChatCompletionCandidate {
     @TaskLocal static var current: ChatCompletionCandidate?
     var turn: TurnPhaseCenter.Turn?
+    private(set) var goalSettlement: GoalReviewTerminalReceipt?
+
+    /// - Input: this actual delivered terminal and its retained phase center.
+    /// - Output: exact terminal marker for legacy goal logic, including genuine Stop/error.
+    /// - What: never infer a missing outcome from the selected chat; same-candidate conflicting terminal retires.
+    /// - Dependencies: GoalReviewTerminalReceipt and the actual committed delivery callback.
+    func observeGoalSettlement(_ turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter) {
+        guard let current = GoalReviewTerminalReceipt.capture(turn, phases: phases) else { return }
+        if let earlier = goalSettlement, earlier != current {
+            goalSettlement = nil
+            goalSettlementRetired = true
+        } else if !goalSettlementRetired {
+            goalSettlement = current
+        }
+    }
+
+    private var goalSettlementRetired = false
     enum DispatchedGuidance {
         case retained(RetainedTaskGuidanceReviewReceipt)
         case unavailable
@@ -69,6 +86,7 @@ extension ChatPanelView {
     package func recordCompletion(_ turn: TurnPhaseCenter.Turn) {
         if let candidate = ChatCompletionCandidate.current {
             candidate.turn = turn
+            candidate.observeGoalSettlement(turn, phases: appState.environment.turnPhases)
         } else {
             announceCompletion(sessionID: turn.sessionID)
         }
@@ -85,7 +103,7 @@ extension ChatPanelView {
               appState.environment.approvals.pendingApprovals(in: sessionID).isEmpty,
               !messageQueue.pendingMessages.contains(where: { $0.sessionID == sessionID }) else { return }
         let goals = GoalContextLogic.visibleGoals(
-            GoalStore.load(homeDirectory: FileManager.default.homeDirectoryForCurrentUser),
+            GoalStore.load(homeDirectory: appState.registryHomeDirectory),
             context: appState.goalContext(for: sessionID))
         guard CompletionSoundLogic.canAnnounce(goals, terminalID: terminalID) else { return }
         appState.environment.completionSound.playIfNeeded(sessionID: sessionID)

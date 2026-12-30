@@ -128,7 +128,7 @@ package enum TaskGuidanceFinalComposition {
                   snapshot: snapshot, turn: turn, phases: phases)
         else { return .refused(.authoredRowUnavailable) }
         guard bound.identifies(plan), projectPolicy.map({ $0.matches(existing: existing, plan: plan) }) != false,
-              (plan.receipt.recommendation.source == .continuationReceipt) == (priorLineage != nil)
+              (plan.receipt.recommendation.source == .continuationReceipt || plan.receipt.explicitStageTransition != nil) == (priorLineage != nil)
         else { return .refused(.planMismatch) }
         if let priorLineage {
             guard let evidence = TaskGuidanceLineagePlanEvidence(plan: plan, continuing: priorLineage),

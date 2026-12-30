@@ -347,6 +347,18 @@ package final class ProjectDatabaseManager {
         return manager
     }
 
+    /// - Input: exact registered project root, the already owned connection and its descriptive URL.
+    /// - Output: complete project namespace on that connection, without opening another file or pool.
+    /// - What: the caller retains the active owner and immediate transaction before pinning the outgoing schema cookie.
+    /// - Dependencies: the same schema/identity preparation as actual ProjectUndoManager's later project open.
+    static func prepareOwnedDirectNamespace(projectPath: String, on connection: Connection,
+                                            databaseFileURL: URL) throws {
+        let manager = ProjectDatabaseManager(projectPath: projectPath, databaseFileURL: databaseFileURL,
+            db: connection, tablePrefix: resolveNamespacePrefix(projectPath: projectPath))
+        try manager.createSchema(callerOwnsTransaction: true)
+        try manager.ensureStableProjectId()
+    }
+
     /// Creates an isolated in-memory database for unit tests that don't need
     /// real disk persistence but still want a valid, schema-complete instance.
     /// - Input: `projectPath` — String

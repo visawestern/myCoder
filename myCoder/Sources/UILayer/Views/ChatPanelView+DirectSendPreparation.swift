@@ -3,65 +3,6 @@ import AppKit
 import MyCoderStorage
 import MyCoderServices
 
-/// Everything the send coordinator needs after validation, session selection
-/// and the optimistic user bubble. A nil result means the send was rejected
-/// and already reported to the user.
-package struct DirectSendPreparationResult {
-    package var assistantID: String
-    package var selectedID: String?
-    package var messageID: String
-    package var agentMode: AgentMode
-    package var sendOptions: MessageSendOptions
-    package var localProviders: [LocalProviderConfig]
-    package let capturedRoute: CapturedDirectRoute
-    package var turnSessionID: String?
-    package var capturedProjectRoot: String
-    package var capturedToolRoot: String
-    package var capturedModelID: String
-    package var capturedParameters: ModelCallParameters
-    package var priorTurnsForContext: [ChatHistoryBuilder.Turn]
-    package var earlyPreparedSessionID: String?
-    package var sendSessionID: String?
-    package var appendedUserMessageID: String?
-    package var earlySendInfo: MessageSendInfo
-    package var collectionMode: ContextMode = .normal
-    package var projectContinuationHandoff: ProjectContinuationHandoff? = nil
-    package var capturedRoutingMode: ModelRoutingMode = .single
-    package var capturedRoutedWriterAuthorization: CapturedRoutedWriterAuthorization?
-    /// Exact directory captured for the selected ordinary direct chat (not today's workspace).
-    package var ordinaryHistoryDirectory: String?
-    package var ordinaryPredecessorScope: OrdinaryStoredHistoryScope?
-    package var collectionRecordingOwner: ContextCollectionRecordingOwner? = nil
-    /// Provisional saved composer proof. Not an active prompt/route/phase grant.
-    package var composerGuidance: ComposerTaskGuidanceCapture.Prepared? = nil
-    /// Файлы, приложенные в прошлых сообщениях чата: перечитываются с диска
-    /// каждый ход (модель видит текущую версию, а не снимок в истории).
-    package var priorAttachedFiles: [FileInfo] = []
-    /// Пути из прошлых вызовов инструментов (читал/правил), самые свежие
-    /// первыми: кандидаты точечного контекста на «продолжай».
-    package var focusFiles: [String] = []
-
-    package init(assistantID: String, selectedID: String? = nil, messageID: String, agentMode: AgentMode, sendOptions: MessageSendOptions, localProviders: [LocalProviderConfig], capturedRoute: CapturedDirectRoute, turnSessionID: String? = nil, capturedProjectRoot: String, capturedToolRoot: String, capturedModelID: String, capturedParameters: ModelCallParameters, priorTurnsForContext: [ChatHistoryBuilder.Turn], earlyPreparedSessionID: String? = nil, sendSessionID: String? = nil, appendedUserMessageID: String? = nil, earlySendInfo: MessageSendInfo) {
-        self.assistantID = assistantID
-        self.selectedID = selectedID
-        self.messageID = messageID
-        self.agentMode = agentMode
-        self.sendOptions = sendOptions
-        self.localProviders = localProviders
-        self.capturedRoute = capturedRoute
-        self.turnSessionID = turnSessionID
-        self.capturedProjectRoot = capturedProjectRoot
-        self.capturedToolRoot = capturedToolRoot
-        self.capturedModelID = capturedModelID
-        self.capturedParameters = capturedParameters
-        self.priorTurnsForContext = priorTurnsForContext
-        self.earlyPreparedSessionID = earlyPreparedSessionID
-        self.sendSessionID = sendSessionID
-        self.appendedUserMessageID = appendedUserMessageID
-        self.earlySendInfo = earlySendInfo
-    }
-}
-
 extension ChatPanelView {
     /// Validates the turn, resolves its route, creates/selects the chat and
     /// appends the optimistic user bubble. Returns nil after reporting a
@@ -81,6 +22,10 @@ extension ChatPanelView {
         queuedAdmission: QueuedDirectUserAdmission? = nil,
         composerGuidance: ComposerTaskGuidanceCapture? = nil
     ) async -> DirectSendPreparationResult? {
+        if let retryPlan {
+            guard let retryOwner = LegacyServeRetryOwner.current,
+                  retryOwner.admits(retryPlan, panel: self, agentModeOverride: agentModeOverride) else { return nil }
+        }
         let collectionMode = appState.effectiveContextMode
         let capturedRouting = appState.modelRoutingConfiguration
         let capturedRoutingMode = capturedRouting.mode
@@ -93,6 +38,7 @@ extension ChatPanelView {
             localProviderIDs: appState.localProviderIDs,
             serverProviderIDs: appState.serverProviders.map(\.id)
         ) {
+            if retryPlan != nil { return nil }
             if queuedAdmission != nil {
                 appState.shellActionNotice = error
                 appState.shellActionNoticeTone = .warning
@@ -130,6 +76,7 @@ extension ChatPanelView {
             providerID: sendOptions.providerID,
             effectiveModelID: capturedModelID
         ) {
+            if retryPlan != nil { return nil }
             if queuedAdmission != nil {
                 appState.shellActionNotice = error
                 appState.shellActionNoticeTone = .warning
@@ -159,11 +106,14 @@ extension ChatPanelView {
             serverProviderIDs: appState.serverProviders.map(\.id)
         )
         let capturedRoute = CapturedDirectRoute(providerID: capturedProviderID, route: route)
-        let routedWriterRoutes = capturedRoutingMode == .perRole && capturedRouting.rolesUseTools
-            && capturedRoute.primary != nil && agentMode != .plan
-            ? CapturedRoutedWriterRoutes(configuration: capturedRouting,
-                primary: appState.primaryModelAssignment(),
-                context: appState.roleTransportContext(agentMode: agentMode)) : nil
+        let capturedParameters = ModelParameterResolver.parameters(for: capturedModelID, defaults: appState.defaults)
+        let legacyServeSource: LegacyServeRetrySource? = route == .mimoServe
+            ? .init(client: appState.mimoClient, bridge: ObjectIdentifier(appState.databaseBridge),
+                provider: capturedProviderID, model: capturedModelID, contextMode: collectionMode,
+                agentMode: agentMode, routing: capturedRouting, options: sendOptions, parameters: capturedParameters,
+                selectionEpoch: appState.sessionRecords.selectionEpoch,
+                workspaceVisit: appState.tabs.workspaceSelectionGeneration) : nil
+        let routedRoleRoutes = capturePerRoleRoutes(capturedRouting, agentMode: agentMode)
         // A turn belongs to the chat it was started in. Every `await` below
         // can span a chat switch (background generation), so the turn must
         // capture its session now and never read the visible one again.
@@ -192,7 +142,6 @@ extension ChatPanelView {
         )
         // C2: папка инструментов — чата хода, не видимого чата.
         let capturedToolRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: turnSessionID) }
-        let capturedParameters = ModelParameterResolver.parameters(for: capturedModelID, defaults: appState.defaults)
         // The context-assembly log opens with the user's own request; every
         // later action is recorded against it (user directive 2026-11-07).
         // It belongs to the chat that started the turn (C1), so it opens only
@@ -277,10 +226,8 @@ extension ChatPanelView {
             reportHeldOrdinaryPredecessor(error)
             return nil
         }
-        let routedRegistry: CapturedRoutedProjectRegistryWitness? = predecessorScope.flatMap { scope in
-            routedWriterRoutes?.hasExecutionWriter == true
-                ? (try? appState.databaseBridge.db.captureRoutedProjectRegistry(scope)) : nil // best-effort: missing exact registry produces captured writer refusal
-        }
+        let routedRegistry = captureRoutedReaderRegistry(routes: routedRoleRoutes, predecessor: predecessorScope,
+            projectRoot: capturedProjectRoot, toolRoot: capturedToolRoot)
         // The context-assembly journal belongs to the chat that started the
         // turn (C1): open it only now that the session id is known, then close
         // the request stage with the real history/project facts.
@@ -316,6 +263,10 @@ extension ChatPanelView {
         let appended = await MainActor.run { () -> Bool in
             guard !Task.isCancelled,
                   isSettledOrdinaryPredecessorCurrent(predecessorScope, sessionID: sendSessionID) else { return false }
+            if let retryPlan {
+                guard let owner = LegacyServeRetryOwner.current,
+                      owner.admits(retryPlan, panel: self, agentModeOverride: agentModeOverride) else { return false }
+            }
             // Queued intake commits the exact new saved-chat human row before
             // acknowledgement. Force-send's existing row was committed by the
             // same admission path earlier; never append it again.
@@ -415,8 +366,11 @@ extension ChatPanelView {
         result.projectContinuationHandoff = handoff
         result.ordinaryPredecessorScope = predecessorScope
         result.capturedRoutingMode = capturedRoutingMode
-        if let routedWriterRoutes, routedWriterRoutes.hasExecutionWriter {
-            result.capturedRoutedWriterAuthorization = .init(registry: routedRegistry, routes: routedWriterRoutes)
+        result.legacyServeSource = legacyServeSource
+        result.capturedRoutedReaderRegistry = routedRegistry
+        result.capturedRoutedRoleRoutes = routedRoleRoutes
+        if let routedRoleRoutes, routedRoleRoutes.hasExecutionWriter, capturedRoute.primary != nil, agentMode != .plan {
+            result.capturedRoutedWriterAuthorization = .init(registry: routedRegistry, routes: routedRoleRoutes)
         }
         result.collectionRecordingOwner = collectionRecordingOwner
         result.composerGuidance = observedComposerGuidance

@@ -75,9 +75,18 @@ extension ChatPanelView {
         let activity = appState.environment.workspaceActivity
         let settled = try OrdinarySuccessorAdmission.capture(sessionID: sessionID, directory: directory,
             bridge: bridge, store: messageStore, phases: phases, activity: activity)
-        guard prepareProjectMemory, ContextModeLogic.collectsPointContext(appState.effectiveContextMode),
-              let settled, settled.owner.storedDirectory.hasPrefix("/") else { return settled }
-        let prepared = try bridge.db.prepareDirectProjectMemory(before: settled)
+        guard prepareProjectMemory, let settled, settled.owner.storedDirectory.hasPrefix("/") else { return settled }
+        let route = SendRouteResolver.route(selectedProviderID: appState.selectedProviderID,
+            selectedModel: appState.effectiveSelectedModel(), serverConnected: appState.serverConnected,
+            isACP: appState.isSelectedACPProvider, customProviders: appState.customProviders,
+            localProviders: LocalProviderLogic.load(defaults: appState.defaults),
+            serverProviderIDs: appState.serverProviders.map(\.id), credentialLookup: nil)
+        let prepared: OrdinaryStoredHistoryScope
+        if case .openAICompatible = route {
+            prepared = try bridge.db.prepareDirectProjectNamespace(before: settled)
+        } else if ContextModeLogic.collectsPointContext(appState.effectiveContextMode) {
+            prepared = try bridge.db.prepareDirectProjectMemory(before: settled)
+        } else { return settled }
         try OrdinarySuccessorAdmission.recheck(prepared, sessionID: sessionID, bridge: bridge,
             store: messageStore, phases: phases, activity: activity)
         return prepared

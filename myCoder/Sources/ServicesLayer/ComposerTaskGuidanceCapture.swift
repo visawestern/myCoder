@@ -78,7 +78,7 @@ package struct ComposerTaskGuidanceCapture: Sendable {
                                                                       mode: mode, isSoftwareProject: true)
         switch (mode, recommendation.recommendedProfile) {
         case (.plan, .projectArchitecture):
-            if explicitlyNewSaaS(prompt) {
+            if TaskGuidanceProfileSelection.isExplicitNewSaaS(prompt) {
                 return .init(scope: .newProduct, stage: .requirements, saasInScope: true)
             }
             return .init(scope: .existingChange, stage: .architectureEvidence)
@@ -92,22 +92,6 @@ package struct ComposerTaskGuidanceCapture: Sendable {
         }
     }
 
-    /// - Input: a prompt already positively classified as architecture in read-only Plan.
-    /// - Output: true only for explicit new-SaaS wording at the beginning of that request.
-    /// - What: a new product starts at requirements; existing project design begins with evidence.
-    ///   Do not infer a new product from a repository name, a quoted example or a SaaS mention alone.
-    /// - Dependencies: exact lexical boundary and the prior positive profile selector.
-    private static func explicitlyNewSaaS(_ prompt: String) -> Bool {
-        var text = prompt.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        for prefix in ["please ", "пожалуйста, ", "пожалуйста "] where text.hasPrefix(prefix) {
-            text = String(text.dropFirst(prefix.count))
-            break
-        }
-        let marker = "create a new saas"
-        guard text.hasPrefix(marker) else { return false }
-        return text.dropFirst(marker.count).first.map { $0.isWhitespace || $0.isPunctuation } ?? true
-    }
-
     /// - Input: actual pre-suspension host scope and unchanged plain human text.
     /// - Output: pending capture with preassigned user row ID, or none.
     /// - What: only this initial direct composer; no unverified stage or stack.
@@ -116,7 +100,7 @@ package struct ComposerTaskGuidanceCapture: Sendable {
         guard scope.route.kind == .direct,
               scope.owner.databaseVisit == scope.storage.generation.guidanceVisitIdentity,
               scope.stage == initialStage(projectRoot: scope.owner.projectRoot, prompt: prompt, mode: scope.agentMode),
-              scope.verifiedStack == nil,
+              scope.verifiedStack == nil || scope.stackEvidence != nil,
               !prompt.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/"),
               let pending = TaskGuidanceOwnerReceipt.capture(scope: scope, origin: .human,
                   userID: scope.owner.taskID.uuidString, prompt: prompt)
@@ -148,30 +132,66 @@ package struct ComposerTaskGuidanceCapture: Sendable {
         guard !Task.isCancelled,
               let authored = TaskGuidanceOwnerReceipt.observePersistedHuman(pending, scope: current,
                   observation: observation) else { return nil }
-        if current.contextMode == .normal, TaskGuidanceLineageRecord.isExplicitBareContinuation(prompt),
+        let explicitTransition = TaskGuidanceExplicitStageTransition.recognize(prompt)
+        if current.contextMode == .normal, TaskGuidanceLineageRecord.isEligibleContinuationRequest(prompt),
            let prior = try bridge.db.readOrdinaryTaskGuidanceLineageBeforeHuman(observation, prompt: prompt),
            prior.plan.modeRaw == current.agentMode.rawValue,
            let legacySubject = try bridge.db.ordinaryTaskGuidanceRootRequest(owner: current.storedOwner,
                expectedStorage: current.storage, prior: prior),
            let profile = TaskGuidanceProfile(rawValue: prior.plan.profileRaw),
+           let inheritedStage = proposedStage(prior: prior, mode: current.agentMode, profile: profile,
+                                             explicitTransition: explicitTransition),
+           sameVerifiedPredecessorStack(prior: prior, current: current, profile: profile, stage: inheritedStage),
            let inherited = TaskGuidanceOwnerReceipt.Scope(owner: current.owner,
                backendProjectEpoch: current.backendProjectEpoch, backendChatEpoch: current.backendChatEpoch,
                bridge: current.bridge, storedOwner: current.storedOwner, storage: current.storage,
                contextMode: current.contextMode, agentMode: current.agentMode, route: current.route,
-               stage: prior.plan.stageContext, verifiedStack: nil),
+               stage: inheritedStage, verifiedStack: inheritedStage.scope == .newProduct ? nil : current.verifiedStackLabel,
+               stackEvidence: inheritedStage.scope == .newProduct ? nil : current.stackEvidence),
            let nextPending = TaskGuidanceOwnerReceipt.capture(scope: inherited, origin: .human,
                userID: userID, prompt: prompt),
            let nextAuthored = TaskGuidanceOwnerReceipt.observePersistedHuman(nextPending, scope: inherited, observation: observation) {
             let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: current.agentMode,
-                taskOwner: current.owner, context: inherited.stage,
-                continuation: .init(owner: current.owner, priorProfile: profile))
+                taskOwner: current.owner, context: inherited.stage, verifiedStack: inherited.verifiedStackLabel,
+                continuation: explicitTransition == nil ? .init(owner: current.owner, priorProfile: profile) : nil,
+                approvedStageTransition: explicitTransition)
             if !Task.isCancelled, TaskGuidanceLineagePlanEvidence(plan: plan, continuing: prior) != nil {
                 return .init(authored: nextAuthored, plan: plan, priorLineage: prior, continuationHuman: observation,
                     continuationLegacySubject: legacySubject)
             }
         }
+        // An unsupported or unproven explicit next-stage request must not
+        // masquerade as a new neutral guided task in ordinary or Point modes.
+        if explicitTransition != nil { return nil }
         let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: current.agentMode,
-            taskOwner: current.owner, context: current.stage)
+            taskOwner: current.owner, context: current.stage, verifiedStack: current.verifiedStackLabel)
         return .init(authored: authored, plan: plan)
+    }
+
+    /// - Input: exact persisted predecessor, newly verified live scope and relevant profile.
+    /// - Output: whether the same software stack and exact manifest contents remain supported.
+    /// - What: ignore project stack for nonsoftware/new product profiles; changed or unknown evidence cannot inherit older guidance.
+    /// - Dependencies: owner-bound manifest fingerprint and canonical lineage.
+    private func sameVerifiedPredecessorStack(prior: TaskGuidanceLineageRecord, current: TaskGuidanceOwnerReceipt.Scope,
+        profile: TaskGuidanceProfile, stage: TaskGuidanceStageContext) -> Bool {
+        let label: String?
+        switch profile {
+        case .conversation, .brainstorm, .research, .deepResearch: label = nil
+        default: label = stage.scope == .newProduct ? nil : current.verifiedStackLabel
+        }
+        guard prior.plan.verifiedStack.map({ Data($0.utf8) }) == label.map({ Data($0.utf8) })
+        else { return false }
+        let digest = label == nil ? nil : current.stackEvidence?.manifestIdentitySHA256
+        return prior.stackEvidenceSHA256 == digest && (label == nil || digest != nil)
+    }
+
+    /// - Input: independently reobserved predecessor and literal newly authored stage command.
+    /// - Output: same previous stage for bare continuation, otherwise only its explicitly requested next stage.
+    /// - What: no model-authored completion, change of mode or guessed stack makes a new stage.
+    /// - Dependencies: verified local lineage and narrow explicit stage policy.
+    private func proposedStage(prior: TaskGuidanceLineageRecord, mode: AgentMode, profile: TaskGuidanceProfile,
+        explicitTransition: TaskGuidanceExplicitStageTransition?) -> TaskGuidanceStageContext? {
+        guard let explicitTransition else { return prior.plan.stageContext }
+        return explicitTransition.destination(from: prior.plan.stageContext, mode: mode, priorProfile: profile)
     }
 }

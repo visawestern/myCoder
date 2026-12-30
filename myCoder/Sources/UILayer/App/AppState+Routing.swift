@@ -19,14 +19,18 @@ extension AppState {
     /// - What: Snapshot of every provider catalog the role resolver needs. Values only — no credentials are copied out of their secure stores.
     /// - Dependencies: `AgentMode`, `RoleTransportContext`, `LocalProviderLogic.load`
     package func roleTransportContext(agentMode: AgentMode? = nil) -> RoleTransportContext {
-        RoleTransportContext(
+        let bridge = databaseBridge
+        let domain = RoleRequestDomain(defaults: defaults, credentialLookup: { provider in
+            bridge.getProviderAPIKey(providerId: provider.id) ?? (provider.apiKey.isEmpty ? nil : provider.apiKey)
+        })
+        return RoleTransportContext(
             customProviders: customProviders,
             localProviders: LocalProviderLogic.load(defaults: defaults),
             serverProviders: serverProviders,
             serverConnected: serverConnected,
             serverPort: serverPort,
             agentMode: agentMode ?? self.agentMode,
-            quotaGate: environment.quotaGate
+            quotaGate: environment.quotaGate, requestDomain: domain
         )
     }
 
@@ -44,7 +48,7 @@ extension AppState {
         return ModelAssignment(
             providerID: selectedProviderID,
             modelID: model,
-            parameters: ModelParameterResolver.parameters(for: model)
+            parameters: ModelParameterResolver.parameters(for: model, defaults: defaults, providers: customProviders)
         )
     }
 

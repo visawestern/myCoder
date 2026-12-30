@@ -59,9 +59,9 @@ package struct TaskGuidanceStageContext: Equatable, Sendable {
 package enum TaskGuidanceCardPlan {
     package static let policyVersion = "host-guidance/canonical@3"
     package static let selectorSourceSHA256 =
-        "bb80fe18c9535e4817179bbfd560d7b5f5e48add84e806f287ad074f1e890cfd"
+        "deb8542634637bd8492c73deac5a49f980be4dc8ef2cb77bb39bed77e38ccbdc"
     package static let thaiMatcherSourceSHA256 =
-        "f339085408e59f3d982a40147fe7ee65459c075bac5c294d0ef6c3f587340ab3"
+        "dfc6daba5e7ca8eddb3f6c23a4d9ba7206c50611aaa56183ff228c3ce501345f"
     package static let originalDraftSHA256 =
         "8f757c75663d790300f45541ec9750c93713721d82adabb1bcb6acbbf024334e"
     package static let publishedPlanSHA256 =
@@ -105,6 +105,7 @@ package enum TaskGuidanceCardPlan {
         package let stageContext: TaskGuidanceStageContext
         package let selectedCards: [TaskGuidanceCardID]
         package let orderedBlocks: [BlockReceipt]
+        package var explicitStageTransition: TaskGuidanceExplicitStageTransition? = nil
     }
 
     package struct Plan: Equatable, Sendable {
@@ -236,11 +237,24 @@ package enum TaskGuidanceCardPlan {
                                 context: TaskGuidanceStageContext = TaskGuidanceStageContext(),
                                 verifiedStack: String? = nil,
                                 explicitChoice: TaskGuidanceProfile? = nil,
-                                continuation: TaskGuidanceProfileSelection.ContinuationReceipt? = nil) -> Plan {
-        let recommendation = TaskGuidanceProfileSelection.recommend(
-            latestHumanPrompt: latestHumanPrompt, mode: mode, isSoftwareProject: context.scope != .none,
-            verifiedStack: verifiedStack, explicitChoice: explicitChoice,
-            continuation: continuation, currentContinuationOwner: taskOwner)
+                                continuation: TaskGuidanceProfileSelection.ContinuationReceipt? = nil,
+                                approvedStageTransition: TaskGuidanceExplicitStageTransition? = nil) -> Plan {
+        let recognizedTransition: TaskGuidanceExplicitStageTransition? = approvedStageTransition.flatMap { transition in
+            transition.permitsDestination(context, mode: mode, prompt: latestHumanPrompt)
+                && taskOwner.projectRoot != nil && verifiedStack == nil && continuation == nil ? transition : nil
+        }
+        let recommendation: TaskGuidanceProfileSelection.Recommendation
+        if recognizedTransition != nil {
+            // Pure applicability only; actual prior lineage and fresh human are separately
+            // verified by the ordinary host. No guessed stack/catalog or execution grant.
+            recommendation = .init(requestedProfile: .projectArchitecture, recommendedProfile: .projectArchitecture,
+                source: .explicitChoice, blockedByReadOnlyMode: false, blockedByLatestRequest: false, catalogHint: nil)
+        } else {
+            recommendation = TaskGuidanceProfileSelection.recommend(
+                latestHumanPrompt: latestHumanPrompt, mode: mode, isSoftwareProject: context.scope != .none,
+                verifiedStack: verifiedStack, explicitChoice: explicitChoice,
+                continuation: continuation, currentContinuationOwner: taskOwner)
+        }
         let profile = recommendation.recommendedProfile
         let requested = selectedIDs(profile: profile, context: context)
         // Catalog order, not caller order, governs selection and serialization.
@@ -252,7 +266,8 @@ package enum TaskGuidanceCardPlan {
             thaiMatcherSourceSHA256: thaiMatcherSourceSHA256, taskOwner: taskOwner,
             currentRequestSHA256: digest(latestHumanPrompt), mode: mode,
             recommendation: recommendation, stageContext: context,
-            selectedCards: selected.map(\.id), orderedBlocks: blocks.map(\.receipt))
+            selectedCards: selected.map(\.id), orderedBlocks: blocks.map(\.receipt),
+            explicitStageTransition: recognizedTransition)
         return Plan(receipt: receipt, blocks: blocks)
     }
 

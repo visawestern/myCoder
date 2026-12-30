@@ -141,11 +141,56 @@ package enum TaskGuidanceProfileSelection {
             catalogHint: catalogHint(for: recommended, stack: stack))
     }
 
+    /// - Input: the original latest human request, never an assistant/tool result.
+    /// - Output: a clearly affirmative new-product SaaS planning request in English, Russian or Thai.
+    /// - What: use the same quote/negative filtering as profile selection without guessing from a repository.
+    /// - Dependencies: exact language-specific action/subject prefix and normal engineering qualifiers.
+    package static func isExplicitNewSaaS(_ prompt: String) -> Bool {
+        guard let text = normalizedRequest(prompt), newSaaSStart(text) else { return false }
+        return newSaaSAffirmative(text)
+    }
+
+    /// - Input: normalized unquoted literal human text.
+    /// - Output: exact new-SaaS action/subject start only.
+    /// - What: bare create-SaaS commands are a product start, not module work.
+    /// - Dependencies: fixed multilingual phrases and explicit boundary characters.
+    private static func newSaaSStart(_ text: String) -> Bool {
+        let bare = text.trimmingCharacters(in: CharacterSet(charactersIn: ".!"))
+        if ["create a saas", "create saas", "создай saas"].contains(bare) { return true }
+        let phrases = ["create a new saas", "create new saas", "design a new saas", "build a new saas",
+            "создай новый saas-проект", "спроектируй новый saas-проект", "разработай новый saas-проект",
+            "создай новый saas", "спроектируй новый saas", "разработай новый saas"]
+        return TaskGuidanceThaiIntent.explicitNewSaaSStart(text) || phrases.contains { phrase in
+            guard text.hasPrefix(phrase) else { return false }
+            let tail = text.dropFirst(phrase.count)
+            let noun = tail.drop(while: { $0.isWhitespace }).prefix(while: { $0.isLetter })
+            let components: Set<Substring> = ["module", "modules", "feature", "features", "endpoint", "endpoints",
+                "component", "components", "plugin", "plugins", "модуль", "модули", "компонент", "функцию", "эндпоинт", "плагин"]
+            guard !components.contains(noun) else { return false }
+            return tail.first.map {
+                $0.isWhitespace || [".", "!", ",", ":", "?", "？"].contains($0)
+            } ?? true
+        }
+    }
+
+    /// - Input: exact recognized new-SaaS request candidate.
+    /// - Output: affirmative only, not discussion, a question or a retracted request.
+    /// - What: reject explicitly uncertain or negated forms without changing other profile routes.
+    /// - Dependencies: shared engineering redirects and literal multilingual vetoes.
+    private static func newSaaSAffirmative(_ text: String) -> Bool {
+        let veto = ["?", "？", "only an example", "just an example", "do not create", "don't create",
+            "not a real request", "только пример", "не создавай", "не нужно создавать", "не надо создавать",
+            "ไม่ต้องสร้าง", "อย่าสร้าง", "ห้ามสร้าง"]
+        return !veto.contains(where: { text.contains($0) }) && !hasReadOnlyEngineeringRedirect(text)
+            && !hasNonSoftwareQualifier(text)
+    }
+
     /// - Input: the latest bounded literal human prompt and an exhibited software scope.
     /// - Output: narrowly recognized task prefix or nil for uncertainty.
     /// - What: prioritize conversation/planning/research and avoid classifying quoted or negated code mentions as execution.
     /// - Dependencies: stable prefix vocabulary, whitespace/punctuation boundary and explicit software scope.
     private static func classify(_ text: String, softwareScope: Bool) -> TaskGuidanceProfile? {
+        if newSaaSStart(text) { return newSaaSAffirmative(text) ? .projectArchitecture : nil }
         if let thai = TaskGuidanceThaiIntent.classify(text, softwareScope: softwareScope,
             planningAllowed: !hasReadOnlyEngineeringRedirect(text) && !hasNonSoftwareQualifier(text),
             executionAllowed: !hasReadOnlyQualifier(text) && !hasNonSoftwareQualifier(text)) {
@@ -157,7 +202,7 @@ package enum TaskGuidanceProfileSelection {
                           "глубоко исследуй", "глубокое исследование"]) { return .deepResearch }
         let readOnlySoftware = !hasReadOnlyEngineeringRedirect(text) && !hasNonSoftwareQualifier(text)
         if readOnlySoftware, matches(text, ["design a saas", "design the software architecture", "plan the software architecture",
-                          "create a new saas", "спроектируй saas", "создай saas", "проектирование saas",
+                          "спроектируй saas", "создай saas", "проектирование saas",
                           "спроектируй архитектуру программы"]) { return .projectArchitecture }
         if readOnlySoftware, matches(text, ["design the system architecture", "plan the architecture", "составь тз",
                           "подготовь тз", "составь техническое задание", "подбери стек", "выбери стек"]),

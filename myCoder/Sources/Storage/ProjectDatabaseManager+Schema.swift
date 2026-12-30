@@ -9,7 +9,7 @@ extension ProjectDatabaseManager {
     /// - Output: нет.
     /// - What: создаёт таблицы ProjectDatabaseManager, если их нет.
     /// - Dependencies: `db`, определения таблиц.
-    package func createSchema() throws {
+    package func createSchema(callerOwnsTransaction: Bool = false) throws {
         try db.run(sessions.create(ifNotExists: true) { t in
             t.column(sessionId, primaryKey: true)
             t.column(sessionTitle)
@@ -141,7 +141,7 @@ extension ProjectDatabaseManager {
         // Snapshot capture happens between planning and model dispatch.
         // Prepare all auxiliary tables before the turn pins schema_version.
         try ProjectSideTableSchema.createAll(db: db, tablePrefix: tablePrefix)
-        try createFTS5Index()
+        try createFTS5Index(callerOwnsTransaction: callerOwnsTransaction)
     }
 
     /// Specification wizard storage. Every table lives in the project's
@@ -381,7 +381,7 @@ extension ProjectDatabaseManager {
     /// - Output: нет.
     /// - What: создаёт FTS5-таблицу messages_fts для таблицы сообщений.
     /// - Dependencies: `tableName`, `db` (FTS5).
-    package func createFTS5Index() throws {
+    package func createFTS5Index(callerOwnsTransaction: Bool = false) throws {
         let messagesTable = tableName(base: "messages")
         let ftsTable = tableName(base: "messages_fts")
         try db.execute("""
@@ -404,7 +404,8 @@ extension ProjectDatabaseManager {
             END;
         """)
         try MessageSearchUpdateTrigger.install(
-            on: db, name: tableName(base: "messages_au"), messagesTable: messagesTable, searchTable: ftsTable
+            on: db, name: tableName(base: "messages_au"), messagesTable: messagesTable, searchTable: ftsTable,
+            callerOwnsTransaction: callerOwnsTransaction
         )
     }
 }

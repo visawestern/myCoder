@@ -3,6 +3,43 @@ import SQLite
 import MyCoderCore
 
 extension DatabaseManager {
+    /// - Input: actual already saved composer scope before the new human row exists.
+    /// - Output: bounded existing manifest index metadata from exactly that registered owner.
+    /// - What: read only fixed markers, reject owner/route/generation changes; never provision a cold index.
+    /// - Dependencies: existing exact owner, read-only stamp and manifest metadata projection.
+    package func readTaskGuidanceOwnedStackManifestRecords(scope: OrdinaryStoredHistoryScope) throws -> [FileIndexRecord]? {
+        let owner = scope.owner
+        let root = owner.storedDirectory
+        guard !Task.isCancelled, root.hasPrefix("/"), root != "/",
+              owner.storedProjectID.utf8.elementsEqual(root.utf8),
+              ProjectFileIndexStore.owner(projectPath: root).utf8.elementsEqual(owner.storedProjectID.utf8) else { return nil }
+        return try lifecycleLock.withLock {
+            guard let connection = db else { return nil }
+            var candidates: [FileIndexRecord]?
+            var observed: PassiveVisualHistoryReadStamp?
+            try connection.transaction(.deferred) {
+                guard localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation) == scope.storage,
+                      let stamp = try PassiveVisualHistorySQL.readStamp(connection),
+                      try PassiveVisualHistorySQL.ownsSession(connection, sessionID: owner.sessionID,
+                        projectRoot: root, directory: root),
+                      try connection.scalar("SELECT 1 FROM main.sessions s JOIN main.projects p "
+                        + "ON p.id=s.project_id COLLATE BINARY WHERE s.id=? COLLATE BINARY "
+                        + "AND s.project_id=? COLLATE BINARY AND s.directory=? COLLATE BINARY "
+                        + "AND p.path=? COLLATE BINARY AND p.archived_at IS NULL "
+                        + "AND typeof(s.is_archived)='integer' AND s.is_archived=0 "
+                        + "AND s.parent_session_id IS NULL AND s.subagent_status IS NULL LIMIT 1",
+                        owner.sessionID, owner.storedProjectID, root, root) as? Int64 == 1 else { return }
+                candidates = try Self.existingOrdinaryManifestIndex(connection, root: root)
+                observed = stamp
+            }
+            guard !Task.isCancelled, let observed,
+                  try PassiveVisualHistorySQL.readStamp(connection) == observed,
+                  localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation) == scope.storage
+            else { return nil }
+            return candidates
+        }
+    }
+
     /// - Input: the actual pre-POST H05 authored proof, captured ordinary owner and exact human text.
     /// - Output: bounded metadata-only manifest index candidates for that still-current project.
     /// - What: read exact existing registered root/route and initial human/shell pair, then only

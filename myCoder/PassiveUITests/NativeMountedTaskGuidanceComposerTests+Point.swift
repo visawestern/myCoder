@@ -12,7 +12,8 @@ extension NativeMountedTaskGuidanceComposerTests {
     func verifyPointBoundHost(panel: ChatPanelView, state: AppState, store: MessageStore,
                                       prepared: DirectSendPreparationResult, prompt: String,
                                       expectedProfile: TaskGuidanceProfile,
-                                      languageScenario: CanonicalGuidanceLanguageScenario? = nil) async throws {
+                                      languageScenario: CanonicalGuidanceLanguageScenario? = nil,
+                                      pointStackStale: Bool = false) async throws {
         let primary = try #require(prepared.capturedRoute.primary)
         let predecessor = try #require(prepared.ordinaryPredecessorScope)
         let session = try #require(prepared.sendSessionID)
@@ -30,6 +31,13 @@ extension NativeMountedTaskGuidanceComposerTests {
         let actual = preflight.instruction
         #expect(actual.text.contains(TaskGuidanceProfileSelection.responseLanguageInvariant))
         #expect(preflight.provisional.plan.receipt.recommendation.recommendedProfile == expectedProfile)
+        let ownedStack = preflight.provisional.authored.pending.scope.stackEvidence
+        if let ownedStack {
+            #expect(ownedStack.verifiedStack == "Swift")
+            #expect(preflight.provisional.plan.receipt.recommendation.catalogHint?.verifiedStack == ownedStack.verifiedStack)
+            #expect(preflight.provisional.authored.pending.scope.stackEvidence == prepared.composerGuidance?.authored.pending.scope.stackEvidence)
+            #expect(actual.contract.matchesCapturedExecutionSnapshot(legacy.contract))
+        }
         if expectedProfile == .brainstorm { #expect(!actual.text.contains("TDD")) }
         else { #expect(actual.text.contains(TurnDelivery.projectWorkflow)) }
         if prepared.agentMode == .build && expectedProfile.isExecutionOriented {
@@ -43,6 +51,9 @@ extension NativeMountedTaskGuidanceComposerTests {
         if let languageScenario {
             #expect(state.appLanguage == languageScenario.uiLanguage)
             records = [try languageScenario.sourceRecord(in: prepared.capturedProjectRoot)]
+        } else if ownedStack != nil {
+            let currentRecords = try state.databaseBridge.db.readTaskGuidanceOwnedStackManifestRecords(scope: predecessor)
+            records = try #require(currentRecords)
         } else { records = [] }
         // Use the exact same language policy as production guided DirectSend.
         #expect(preflight.wireLanguage == .english)
@@ -51,7 +62,8 @@ extension NativeMountedTaskGuidanceComposerTests {
             isPlanMode: languageScenario != nil && prepared.agentMode == .plan, systemPrompt: actual.text,
             hasTaskInstructions: languageScenario != nil, toolNames: languageScenario == nil ? nil : actual.contract.names,
             skillsDirectory: languageScenario == nil ? nil : state.registryHomeDirectory.appendingPathComponent("skills"),
-            graphRead: languageScenario == nil ? .maintenance : .owned(database: state.databaseBridge.db, scope: predecessor),
+            graphRead: languageScenario == nil && ownedStack == nil ? .maintenance
+                : .owned(database: state.databaseBridge.db, scope: predecessor),
             language: preflight.wireLanguage)
         let ordered = await PointMaterialPreparation.prepare(compiled, previous: [])
         let context = ordered.preparation
@@ -89,6 +101,15 @@ extension NativeMountedTaskGuidanceComposerTests {
             userText: context.modelText, parts: MessagePartsBuilder.build(text: context.modelText, files: [], images: []))
         #expect(wire.map(\.role) == ["system", "user"])
         #expect(wire.last?.content.utf8.elementsEqual(context.modelText.utf8) == true)
+        if pointStackStale {
+            try #require(ownedStack != nil)
+            // This parameterized fixture has never attempted a physical POST.
+            try await verifyChangedStackRefusesPointDispatch(preflight: preflight, input: input, panel: panel,
+                state: state, primary: primary, turn: turn, wire: wire, context: context)
+            panel.retireUnsentPointGuidance(turn, input: input)
+            try verifyRetiredPointShell(state: state, store: store, turn: turn, persisted: true)
+            return
+        }
         let fence = PointTaskGuidanceDispatchFence()
         try fence.authorize(input, panel: panel, turn: turn, primary: primary, target: primary,
             instruction: actual, nativeTools: preflight.nativeTools, modelText: context.modelText)
@@ -112,6 +133,7 @@ extension NativeMountedTaskGuidanceComposerTests {
                 })
         }
         #expect(store.streamingSessionIDs.contains(session))
+        if ownedStack != nil { return }
         store.update(id: human, in: session) { $0.parts.append(.text("foreign compiled part")) }
         #expect(throws: DirectRouteInvalidated.self) {
             try fence.authorize(input, panel: panel, turn: turn, primary: primary, target: primary,
@@ -145,6 +167,29 @@ extension NativeMountedTaskGuidanceComposerTests {
         // Changed picker, unchanged exact persisted owner: this refusal can safely commit that shell.
         panel.retireUnsentPointGuidance(turn, input: input)
         try verifyRetiredPointShell(state: state, store: store, turn: turn, persisted: true)
+    }
+
+    /// Same owner, same stack family, different live manifest bytes: neither
+    /// the prepared compiler nor a fresh first-POST fence may reuse the guidance.
+    private func verifyChangedStackRefusesPointDispatch(preflight: PointTaskGuidancePreflight,
+        input: PointTaskGuidanceDispatchInput, panel: ChatPanelView, state: AppState, primary: RotationTarget,
+        turn: TurnPhaseCenter.Turn, wire: [DirectChatMessage], context: SendContextPreparation) async throws {
+        let manifest = URL(fileURLWithPath: preflight.predecessor.owner.storedDirectory).appendingPathComponent("Package.swift")
+        try Data("// swift-tools-version: 6.1\nimport PackageDescription\n".utf8).write(to: manifest)
+        let changed = try #require(panel.composerTaskGuidanceScope(predecessor: preflight.predecessor,
+            taskID: preflight.provisional.authored.pending.scope.owner.taskID, prompt: preflight.rawPrompt))
+        #expect(changed.verifiedStackLabel == "Swift")
+        #expect(changed.stackEvidence?.manifestIdentitySHA256 != preflight.provisional.authored.pending.scope.stackEvidence?.manifestIdentitySHA256)
+        #expect(!preflight.current(panel: panel))
+        let fence = PointTaskGuidanceDispatchFence()
+        try await MountedGuidancePhysicalEvidence.denied(target: primary, messages: wire,
+            tools: preflight.nativeTools, defaults: state.defaults, authorize: { target in
+                let local = LocalProviderLogic.load(defaults: state.defaults)
+                try DirectRequestDispatch.validate(primary, custom: state.customProviders, local: local)
+                try DirectRequestDispatch.validate(target, custom: state.customProviders, local: local)
+                try fence.authorize(input, panel: panel, turn: turn, primary: primary, target: target,
+                    instruction: preflight.instruction, nativeTools: preflight.nativeTools, modelText: context.modelText)
+            })
     }
 
     private func verifyRetiredPointShell(state: AppState, store: MessageStore, turn: TurnPhaseCenter.Turn,

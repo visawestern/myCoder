@@ -57,7 +57,8 @@ extension ChatPanelView {
         agentMode: AgentMode,
         files: [FileInfo],
         images: [ClipboardImage],
-        capturedWriterRoutes: CapturedRoutedWriterRoutes? = nil
+        capturedWriterRoutes: CapturedRoutedWriterRoutes? = nil,
+        roleGuidance: RoutedRolePromptGuidance? = nil, guidanceFence: RoutedGuidancePhysicalFence? = nil
     ) -> RoutedTurnSnapshot {
         let configuration = capturedWriterRoutes?.configuration ?? appState.modelRoutingConfiguration
         let primary = capturedWriterRoutes?.primary ?? appState.primaryModelAssignment()
@@ -83,7 +84,7 @@ extension ChatPanelView {
             agentMode: agentMode,
             sessionID: sessionID,
             request: request,
-            images: allImages
+            images: allImages, roleGuidance: roleGuidance, guidanceFence: guidanceFence
         )
     }
 

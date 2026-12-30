@@ -44,10 +44,29 @@ extension NativeMountedTaskGuidanceComposerTests {
                                         chat: ChatSession) async throws {
         let prompt = "Fix Swift cursor pagination"
         let database = state.databaseBridge.db
+        let archive = state.environment.promptArchive
+        try #require(database.isInMemory && archive.hasExplicitDatabaseOwner(database))
+        archive.preloadIfNeeded()
+        try #require(archive.isReady)
         let rawPredecessor = try panel.captureSettledOrdinaryPredecessor(sessionID: chat.id)
         let predecessor = try #require(rawPredecessor)
+        let originalCapture = try #require(panel.captureComposerTaskGuidance(predecessor: predecessor,
+            prompt: prompt, files: [], images: []))
+        #expect(originalCapture.pending.scope.verifiedStackLabel == "Swift")
+        #expect(originalCapture.pending.scope.stackEvidence != nil)
+        let casual = try #require(panel.captureComposerTaskGuidance(predecessor: predecessor,
+            prompt: "Hello, let's chat", files: [], images: []))
+        #expect(casual.pending.scope.verifiedStack == nil)
+        let manifest = URL(fileURLWithPath: predecessor.owner.storedDirectory).appendingPathComponent("Package.swift")
+        try Data("// swift-tools-version: 6.1\nimport PackageDescription\n".utf8).write(to: manifest)
+        let refreshed = try #require(panel.composerTaskGuidanceScope(predecessor: predecessor,
+            taskID: originalCapture.pending.scope.owner.taskID, prompt: prompt))
+        #expect(refreshed.verifiedStackLabel == "Swift")
+        #expect(refreshed.stackEvidence != originalCapture.pending.scope.stackEvidence)
+        #expect(!originalCapture.pending.matchesBeforeAdmission(scope: refreshed, userID: originalCapture.userID, prompt: prompt))
         let capture = try #require(panel.captureComposerTaskGuidance(predecessor: predecessor,
             prompt: prompt, files: [], images: []))
+        #expect(capture.pending.scope.stackEvidence == refreshed.stackEvidence)
         let handoff = ComposerTurnHandoff(text: prompt, files: [], images: [], sessionID: chat.id,
             includeGuide: nil, taskGuidance: capture)
         var actual: DirectSendPreparationResult?
@@ -61,10 +80,8 @@ extension NativeMountedTaskGuidanceComposerTests {
         let primary = try #require(prepared.capturedRoute.primary)
         let session = try #require(prepared.sendSessionID)
         let human = try #require(prepared.appendedUserMessageID)
-        let instruction = TurnDelivery.build(route: prepared.capturedRoute.route, userRules: "",
-            projectRoot: prepared.capturedToolRoot, isProject: true, agentMode: prepared.agentMode,
-            homeDirectory: state.registryHomeDirectory, message: prompt, archive: .disabled,
-            contextMode: .normal, capturedMCPBindings: prepared.capturedMCPBindingsForDirectTurn([]))
+        let (instruction, pinnedReference) = try verifiedArchiveInstruction(prepared: prepared, prompt: prompt,
+            state: state, archive: archive)
         let context = SendContextPreparationLogic.prepare(message: prompt, records: [], projectPath: prepared.capturedProjectRoot,
             isEnabled: false)
         let utc = try #require(TimeZone(secondsFromGMT: 0))
@@ -102,6 +119,11 @@ extension NativeMountedTaskGuidanceComposerTests {
             })
         defer { store.unbindOrdinaryWirePresentation(bound.binding) }
         let final = try #require(bound.taskGuidance)
+        #expect(final.bound.pending.scope.stackEvidence == capture.pending.scope.stackEvidence)
+        #expect(final.guidance.recommendation.catalogHint?.verifiedStack == "Swift")
+        #expect(final.instruction.blocks.filter { $0.title == "project-legacy-Reference guidance" }.map(\.text)
+            == [pinnedReference])
+        #expect(bound.systemPrompt.components(separatedBy: pinnedReference).count == 2)
         let original = bound.messages.map { $0.openAIWireJSON() }
         let report = try await captureOwnedMetadataReport(host: host, final: final, bound: bound, panel: panel,
             primary: primary, phases: phases, database: database)
@@ -142,6 +164,43 @@ extension NativeMountedTaskGuidanceComposerTests {
             return nil
         }
         #expect(localReport == [report])
+    }
+
+    /// - Input: actual prepared ordinary host and its explicitly owned synthetic workspace archive.
+    /// - Output: production turnInstruction plus the independently pinned reviewed reference block.
+    /// - What: prove actual automatic selection, reviewed edition and exact scoped block; archive cannot add tools.
+    /// - Dependencies: bundled reviewed snapshot, live owned archive selection and actual host contract.
+    private func verifiedArchiveInstruction(prepared: DirectSendPreparationResult, prompt: String, state: AppState,
+        archive: PromptArchiveService) throws -> (TurnDelivery.Instruction, String) {
+        let bindings = prepared.capturedMCPBindingsForDirectTurn([])
+        let instruction = ChatPanelView.turnInstruction(route: prepared.capturedRoute.route, userRules: "",
+            toolRoot: prepared.capturedToolRoot, isProject: true, agentMode: prepared.agentMode, message: prompt,
+            localPlan: nil, priorTurns: prepared.priorTurnsForContext, archive: archive, contextLimitTokens: 32_768,
+            contextMode: .normal, homeDirectory: state.registryHomeDirectory, capturedMCPBindings: bindings)
+        let without = TurnDelivery.build(route: prepared.capturedRoute.route, userRules: "",
+            projectRoot: prepared.capturedToolRoot, isProject: true, agentMode: prepared.agentMode,
+            contextLimitTokens: 32_768, homeDirectory: state.registryHomeDirectory, message: prompt,
+            archive: .disabled, contextMode: .normal, capturedMCPBindings: bindings)
+        #expect(instruction.contract.names == without.contract.names)
+        #expect(instruction.contract.nativeTools(supported: true) == without.contract.nativeTools(supported: true))
+        #expect(!without.blocks.contains { $0.title == "Reference guidance" })
+        let bundle = try PromptArchiveBundle.load()
+        let pin = try #require(bundle.fragments.first { $0.id == "system-prompt-doing-tasks-security" })
+        let selection = try #require(archive.selection(decision: instruction.decision, message: prompt,
+            isContinuation: false, isGoalTurn: false, plannerPicks: []))
+        try #require(PromptArchiveReview.isAllowed(id: pin.id, fragment: pin))
+        #expect(selection.fragments.count <= PromptArchiveSelector.maxFragments)
+        #expect(selection.fragments.allSatisfy { fragment in
+            PromptArchiveReview.isAllowed(id: fragment.id, fragment: fragment)
+        })
+        let selectedPin = try #require(selection.fragments.first { $0.id == pin.id })
+        #expect(selectedPin.ccVersion == pin.ccVersion && selectedPin.body.utf8.elementsEqual(pin.body.utf8))
+        let scoped = try #require(instruction.contract.consistentBlocks([
+            .init(title: "Reference guidance", text: PromptArchiveSelector.render(selection))
+        ]).first)
+        try #require(!scoped.text.isEmpty && scoped.text.contains(pin.id))
+        #expect(instruction.blocks.filter { $0.title == "Reference guidance" } == [scoped])
+        return (instruction, scoped.text)
     }
 
     /// Deny imported/notes/index-body reads and any writes throughout the

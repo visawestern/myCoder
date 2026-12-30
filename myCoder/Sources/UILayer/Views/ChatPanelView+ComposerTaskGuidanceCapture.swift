@@ -38,14 +38,39 @@ extension ChatPanelView {
             sceneVisit: presentation.attachmentID, feedVisit: presentation.feedVisitID,
             databaseVisit: presentation.storage.generation.guidanceVisitIdentity,
             sessionID: Data(predecessor.owner.sessionID.utf8), projectRoot: root.value, taskID: taskID)
+        let stage = inheritedStage ?? ComposerTaskGuidanceCapture.initialStage(
+            projectRoot: root.value, prompt: prompt, mode: appState.agentMode)
+        let stack = composerOwnedStack(predecessor: predecessor, root: root, prompt: prompt,
+                                      stage: stage, inheritedStage: inheritedStage)
         return TaskGuidanceOwnerReceipt.Scope(owner: owner,
             backendProjectEpoch: presentation.backendVisit.projectOwnershipEpoch,
             backendChatEpoch: presentation.backendVisit.chatOwnershipEpoch,
             bridge: presentation.bridgeIdentity, storedOwner: predecessor.owner,
             storage: presentation.storage, contextMode: appState.effectiveContextMode,
             agentMode: appState.agentMode, route: route,
-            stage: inheritedStage ?? ComposerTaskGuidanceCapture.initialStage(projectRoot: root.value, prompt: prompt, mode: appState.agentMode),
-            verifiedStack: nil)
+            stage: stage, verifiedStack: stack?.verifiedStack, stackEvidence: stack)
+    }
+
+    /// - Input: current exact saved project, literal authored request and existing phase applicability.
+    /// - Output: an opaque same-owner stack witness, or none without a filesystem lookup for casual discussion.
+    /// - What: only engineering requests and exact typed continuation candidates inspect fixed existing manifests.
+    /// - Dependencies: bounded read-only owner/index evidence; no body selection, permissions or tool use.
+    @MainActor private func composerOwnedStack(predecessor: OrdinaryStoredHistoryScope,
+        root: ComposerTaskGuidanceCapture.SavedRoot, prompt: String, stage: TaskGuidanceStageContext,
+        inheritedStage: TaskGuidanceStageContext?) -> ProjectStackMetadataEvidence? {
+        guard root.value != nil, stage.scope != .newProduct else { return nil }
+        let profile = TaskGuidanceProfileSelection.recommend(latestHumanPrompt: prompt,
+            mode: appState.agentMode, isSoftwareProject: true).recommendedProfile
+        switch profile {
+        case .conversation, .brainstorm, .research, .deepResearch:
+            guard stage.scope != .none || inheritedStage != nil
+                    || TaskGuidanceLineageRecord.isEligibleContinuationRequest(prompt) else { return nil }
+        default: break
+        }
+        // A bare phrase such as "go on" must not become a Go technology hint.
+        let stackPrompt = TaskGuidanceLineageRecord.isEligibleContinuationRequest(prompt) ? "continue task" : prompt
+        return try? ProjectStackMetadataEvidence.observeOwned(scope: predecessor, prompt: stackPrompt, // best-effort: unknown stack remains unknown, not a send requirement.
+            database: appState.databaseBridge.db)
     }
 
     /// - Input: original capture and actual preparation identity before the existing append.

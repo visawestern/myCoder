@@ -34,6 +34,43 @@ struct MessageContextDestinationTests {
         #expect(MessageContextDestination(assistant) == .absent)
     }
 
+    @Test("Known context stage and title copy is localized for every installed language; literal suffix is unchanged")
+    func exactStageProjection() {
+        let detail = " /tmp/ไทย_Читаю индекс проекта_e\u{0301} "
+        for language in AppLanguage.allCases {
+            let titles = ContextStageLogLogic.Stage.allCases.map { ContextAssemblyLogLogic.title(for: $0) }
+            let generated = ContextStageLogLogic.Stage.allCases.map { ContextStageLogLogic.line(for: $0) }
+            let localTitles = titles.map { ContextInterfaceCopy.stageTitle($0, language: language) }
+            let localStages = generated.map { ContextInterfaceCopy.stage($0, language: language) }
+            for (raw, label) in zip(generated, localStages) {
+                let rawLine = raw + " · " + detail
+                let projected = ContextInterfaceCopy.stage(rawLine, language: language)
+                let expected = label + " · " + detail
+                #expect(Data(projected.utf8) == Data(expected.utf8))
+            }
+            if language == .russian {
+                #expect(localTitles == titles && localStages == generated)
+            } else {
+                #expect((localTitles + localStages).joined().range(of: "[А-ЯЁа-яё]", options: .regularExpression) == nil)
+            }
+        }
+        #expect(ContextInterfaceCopy.summary("Читаю индекс проекта", language: .english) == "Читаю индекс проекта")
+        #expect(ContextInterfaceCopy.stage("Чтение файлов", language: .english) == "Чтение файлов")
+        #expect(ContextInterfaceCopy.stageTitle("Читаю индекс проекта", language: .english) == "Читаю индекс проекта")
+        #expect(ContextInterfaceCopy.stageTitle("Чтение файлов", language: .english) == "Reading files")
+        #expect(ContextInterfaceCopy.stage("Читаю индекс проекта", language: .english) == "Reading project index")
+        let unknown = "Error: Читаю индекс проекта · ไทย e\u{0301}"
+        #expect(Data(ContextInterfaceCopy.stage(unknown, language: .english).utf8) == Data(unknown.utf8))
+        let completion = ContextStageLogLogic.doneLine(fileCount: 4, memoryCount: 2, hasGraph: true, hasImpact: true)
+        #expect(ContextInterfaceCopy.stage(completion, language: .english)
+            == "Context assembled: Files: 4, Memory: 2, Graph: yes, Relationships: yes")
+        let invalid = "Контекст собран: файлов: user"
+        #expect(ContextInterfaceCopy.stage(invalid, language: .english) == invalid)
+        let entry = ContextAssemblyLogLogic.begin(message: "ไทย", projectRoot: detail).entries[0]
+        let expected = "Recording request, chat history and project scope: " + detail
+        #expect(Data(ContextInterfaceCopy.stage(entry.processing, language: .english).utf8) == Data(expected.utf8))
+    }
+
     @Test("Tabs and archived automatic summaries follow the interface language")
     func labels() {
         let keys = ["Итоговый промпт", "Инструкции", "Задача", "Диалог", "Память", "Навыки",

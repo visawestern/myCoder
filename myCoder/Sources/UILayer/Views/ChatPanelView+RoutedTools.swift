@@ -10,6 +10,47 @@ import MyCoderServices
 /// (книга, п. 3.1); вью показывает прогресс, заметки и итог.
 extension ChatPanelView {
 
+    /// - Input: original selected routing configuration and agent mode.
+    /// - Output: exact configured role assignments, or nil for the existing non-role route.
+    /// - What: freeze the tool-enabled role configuration before the context compiler can suspend.
+    /// - Dependencies: original route and existing provider catalog.
+    @MainActor func capturePerRoleRoutes(_ configuration: ModelRoutingConfiguration,
+                                         agentMode: AgentMode) -> CapturedRoutedWriterRoutes? {
+        guard configuration.mode == .perRole,
+              configuration.rolesUseTools || RoutedComposerGuidanceSlot.current != nil else { return nil }
+        return .init(configuration: configuration, primary: appState.primaryModelAssignment(),
+            context: appState.roleTransportContext(agentMode: agentMode))
+    }
+
+    /// - Input: original per-role selection, saved predecessor and both captured physical roots.
+    /// - Output: exact registered project receipt, or nil when any original owner/root cannot be proven.
+    /// - What: never authorize an automatic reader from a mutable visible workspace or HOME.
+    /// - Dependencies: typed saved registry, before the tool discovery callback.
+    @MainActor func captureRoutedReaderRegistry(routes: CapturedRoutedWriterRoutes?, predecessor: OrdinaryStoredHistoryScope?,
+                                               projectRoot: String, toolRoot: String) -> CapturedRoutedProjectRegistryWitness? {
+        guard routes != nil, let predecessor, projectRoot.utf8.elementsEqual(predecessor.owner.storedDirectory.utf8),
+              toolRoot.utf8.elementsEqual(projectRoot.utf8) else { return nil }
+        return try? appState.databaseBridge.db.captureRoutedProjectRegistry(predecessor) // best-effort: missing registry denies automatic reads
+    }
+
+    /// - Input: original captured send, already assembled request and exact turn.
+    /// - Output: routed graph invocation using that same saved registry and role snapshot.
+    /// - What: keep reader and writer scope together without a mutable visible-project fallback.
+    /// - Dependencies: RoutedToolTurnInput and existing per-role runner.
+    package func runPreparedPerRoleTurn(_ prepared: DirectSendPreparationResult, instruction: TurnDelivery.Instruction,
+        preparation: SendContextPreparation, request: String, files: [FileInfo], images: [ClipboardImage],
+        turn: TurnPhaseCenter.Turn, roleGuidance: RoutedRolePromptGuidance? = nil,
+        guidanceOwner: RoutedGuidanceDispatchOwner? = nil) async {
+        await runPerRoleTurn(RoutedToolTurnInput(assistantID: prepared.assistantID, sendSessionID: prepared.sendSessionID,
+            request: request, modelText: preparation.modelText, files: files, images: images,
+            preparation: preparation, instruction: instruction, agentMode: prepared.agentMode,
+            isProjectlessTurn: prepared.capturedProjectRoot.isEmpty, ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
+            capturedWriterAuthorization: prepared.capturedRoutedWriterAuthorization,
+            capturedReaderRegistry: prepared.capturedRoutedReaderRegistry, capturedRoleRoutes: prepared.capturedRoutedRoleRoutes,
+            roleGuidance: roleGuidance, guidanceOwner: guidanceOwner),
+            turn: turn)
+    }
+
     /// Runs one per-role send. Chooses the tool turn or the old text-only
     /// chain (with a visible note when the executor cannot use tools).
     ///
@@ -23,6 +64,7 @@ extension ChatPanelView {
             appState.environment.console.store.log(
                 sessionID: sid, "routed turn start (per-role tools)")
         }
+        let presenter = await MainActor.run { ChatRoutedTurnPresenter(view: self, turn: turn) }
         let snapshot = await MainActor.run {
             buildRoutedTurnSnapshot(
                 sessionID: input.sendSessionID,
@@ -30,8 +72,8 @@ extension ChatPanelView {
                 agentMode: input.agentMode,
                 files: input.files,
                 images: input.images,
-                capturedWriterRoutes: input.instruction.contract.capturedAdmission == nil
-                    ? nil : input.capturedWriterAuthorization?.routes
+                capturedWriterRoutes: input.capturedRoleRoutes ?? input.capturedWriterAuthorization?.routes,
+                roleGuidance: input.roleGuidance, guidanceFence: presenter.guidanceFence(input)
             )
         }
         guard isSettledOrdinaryPredecessorCurrent(input.ordinaryPredecessorScope, sessionID: input.sendSessionID) else {
@@ -45,21 +87,13 @@ extension ChatPanelView {
         if let refusal = capturedRoutedPreflightRefusal(input, snapshot: snapshot, resolver: resolver,
                                                         executionKind: executionKind) {
             await MainActor.run {
-                ChatRoutedTurnPresenter(view: self, turn: turn).finish(input, messageID: input.assistantID,
+                presenter.finish(input, messageID: input.assistantID,
                     entries: [], text: refusal, writerAnswered: false)
             }
             return
         }
         guard RoutedToolTurnLogic.toolsEnabled(snapshot.configuration), reason == nil else {
-            await runRoutedTurn(
-                assistantID: input.assistantID,
-                sendSessionID: input.sendSessionID,
-                turn: turn,
-                request: input.request,
-                files: input.files,
-                images: input.images,
-                agentMode: input.agentMode
-            )
+            await runRoutedTurn(assistantID: input.assistantID, turn: turn, snapshot: snapshot)
             if let reason, RoutedToolTurnLogic.toolsEnabled(snapshot.configuration) {
                 await MainActor.run {
                     messageStore.append(TurnNoticeBuilder.warningNotice(L.t(reason)), to: input.sendSessionID)
@@ -68,7 +102,7 @@ extension ChatPanelView {
             return
         }
         await RoutedToolTurnRunner(input: input, snapshot: snapshot,
-                                   presenter: ChatRoutedTurnPresenter(view: self, turn: turn),
+                                   presenter: presenter,
                                    console: appState.environment.console,
                                    toolServices: appState.environment.toolServices).run()
     }
@@ -180,6 +214,9 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
         let authorization = input.instruction.contract.capturedAdmission == nil ? nil : input.capturedWriterAuthorization
         let registry = authorization?.registry
         let targets = authorization?.routes.directTargets(for: target)
+            ?? (input.guidanceOwner == nil ? nil : input.capturedRoleRoutes?.directTargets(for: target))
+        let guidanceAuthorization = writerGuidanceAuthorization(input, targets: targets)
+        if input.roleGuidance?.plan != nil, guidanceAuthorization == nil { return RoutedToolTurnInput.capturedOwnerRefusal }
         if input.instruction.contract.capturedAdmission != nil {
             // No mutable root/registry or provider fallback on the first writer
             // or a correction. The runner carries the exact refusal to terminal delivery.
@@ -199,7 +236,7 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             agentMode: input.agentMode, isProjectlessTurn: input.isProjectlessTurn,
             historyAdmission: .routed, ordinaryPredecessorScope: input.ordinaryPredecessorScope,
             capturedToolRoot: capturedRoot,
-            capturedRoutedRegistry: registry, capturedRoutedTargets: targets)
+            capturedRoutedRegistry: registry, capturedRoutedTargets: targets, routedGuidanceAuthorize: guidanceAuthorization)
         let answer = view.messageStore.messages(in: input.sendSessionID).first {
             $0.role == .assistant && $0.id.utf8.elementsEqual(messageID.utf8)
         }?.content
@@ -248,10 +285,77 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
         view.appState.isLoading = false
     }
 
-    /// - Input: чат. - Output: рабочая папка инструментов.
-    /// - What: корень проекта для читающих ролей.
-    /// - Dependencies: `AppState.toolWorkingDirectory`.
-    package func toolWorkingDirectory(sessionID: String?) -> String {
-        view.appState.toolWorkingDirectory(forSession: sessionID)
+    /// - Input: the original captured registered-project reader scope.
+    /// - Output: true only while the exact routed phase and saved registry are alive.
+    /// - What: no unrelated selected chat or HOME fallback can supply automatic reader authority.
+    /// - Dependencies: TurnPhaseCenter, exact registered-project receipt, predecessor admission.
+    package func isCapturedReaderCurrent(_ scope: CapturedRoutedReaderScope) -> Bool {
+        let phases = view.appState.environment.turnPhases
+        return !Task.isCancelled && phases.isActive(turn) && !phases.isOrdinaryTerminalReserved(turn)
+            && turn.sessionID?.utf8.elementsEqual(scope.registry.owner.sessionID.utf8) == true
+            && ((try? view.appState.databaseBridge.db.isRoutedProjectRegistryCurrent(scope.registry)) == true) // best-effort: stale registry denies read
+            && view.isSettledOrdinaryPredecessorCurrent(scope.predecessor, sessionID: turn.sessionID)
+    }
+
+    /// - Input: actual receipt and this presenter's retained current attempt (including correction attempts).
+    /// - Output: exact active owned human/phase or refusal.
+    /// - What: no current visible scene is consulted after the original composer admission.
+    /// - Dependencies: retained phase center and immutable physical human callback.
+    private func guidanceOwnerCurrent(_ owner: RoutedGuidanceDispatchOwner) -> Bool {
+        let phases = view.appState.environment.turnPhases
+        return !Task.isCancelled && phases.isActive(turn) && !phases.isOrdinaryTerminalReserved(turn)
+            && turn.sessionID?.utf8.elementsEqual(owner.sessionID.utf8) == true && owner.current()
+    }
+
+    /// - Input: exact initial guided role routes and actual saved human witness.
+    /// - Output: physical role fence shared across readers and text-only nodes.
+    /// - What: compare live direct provider identity as well as the retained owner on each POST.
+    /// - Dependencies: original configuration, actual presenter phase and live route resolver.
+    func guidanceFence(_ input: RoutedToolTurnInput) -> RoutedGuidancePhysicalFence? {
+        guard let owner = input.guidanceOwner, let routes = input.capturedRoleRoutes else { return nil }
+        let mode = input.agentMode
+        return .init(routes: routes, current: { target in
+            self.guidanceOwnerCurrent(owner) && self.guidedDirectRouteCurrent(target, agentMode: mode)
+        })
+    }
+
+    /// - Input: exact writer route and originally captured rotation candidates.
+    /// - Output: physical authorization for the same active writer/correction and saved human.
+    /// - What: do not use a later visible rotation or mutable account.
+    /// - Dependencies: captured route bytes, current presenter and existing direct authorization hook.
+    private func writerGuidanceAuthorization(_ input: RoutedToolTurnInput, targets: [RotationTarget]?)
+        -> (@MainActor @Sendable (RotationTarget) throws -> Void)? {
+        guard let owner = input.guidanceOwner, let targets, !targets.isEmpty else { return nil }
+        let mode = input.agentMode
+        let writerTurn = turn
+        return { target in
+            guard self.turn == writerTurn, self.guidanceOwnerCurrent(owner),
+                  targets.contains(where: { CapturedRoutedWriterRoutes.same($0, target) }),
+                  self.guidedDirectRouteCurrent(target, agentMode: mode) else { throw DirectRouteInvalidated() }
+        }
+    }
+
+    /// - Input: exact captured provider/model/endpoint/key and actual agent mode.
+    /// - Output: whether the provider catalog still resolves this same direct target.
+    /// - What: key comparison is in memory only, never logged or persisted.
+    /// - Dependencies: app-owned configured providers and original route resolver.
+    private func guidedDirectRouteCurrent(_ target: RotationTarget, agentMode: AgentMode) -> Bool {
+        let assignment = ModelAssignment(providerID: target.providerID, modelID: target.model)
+        let kind = RoleTransportResolver.kind(for: assignment, context: view.appState.roleTransportContext(agentMode: agentMode))
+        guard case .openAICompatible(let endpoint, let key, let model) = kind else { return false }
+        return CapturedRoutedWriterRoutes.same(target, .init(providerID: assignment.providerID,
+            baseURL: endpoint, apiKey: key, model: model))
+    }
+
+    /// - Input: original exact direct reader target.
+    /// - Output: true only while the actual configured provider still owns that endpoint.
+    /// - What: a visible model change is irrelevant; actual route replacement or disablement is not.
+    /// - Dependencies: existing direct physical route validation against the live provider catalog.
+    package func isCapturedReaderDirectRouteCurrent(_ target: RotationTarget) -> Bool {
+        do {
+            try DirectRequestDispatch.validate(target, custom: view.appState.customProviders,
+                local: LocalProviderLogic.load(defaults: view.appState.defaults))
+            return true
+        } catch { return false }
     }
 }

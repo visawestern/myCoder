@@ -164,7 +164,18 @@ extension NativeMountedTaskGuidanceComposerTests {
         let previousID = try #require(prepared.appendedUserMessageID)
         let candidate = ChatCompletionCandidate()
         let fence = OrdinaryTaskGuidanceDispatchFence()
-        let answer = "Synthetic completed engineering answer"
+        let explicitStage = host.provisional.plan.receipt.stageContext.stage == .requirements
+        let answer = explicitStage ? "Synthetic completed requirements document" : "Synthetic completed engineering answer"
+        let nextText: String
+        if !explicitStage {
+            nextText = "continue"
+        } else {
+            switch prompt {
+            case "Создай новый SaaS": nextText = "Подготовь техническое задание"
+            case "ช่วยสร้างSaaSใหม่": nextText = "จัดทำข้อกำหนดทางเทคนิค"
+            default: nextText = "Prepare the technical specification"
+            }
+        }
         let fake = LineageFixtureTransport(answer: answer) { request in
             #expect(request.messages == bound.messages)
             try bound.admitDispatch(store: store, phases: phases)
@@ -196,6 +207,9 @@ extension NativeMountedTaskGuidanceComposerTests {
         let persisted = try #require(await panel.persistOrdinaryCompletionLineage(candidate))
         #expect(persisted.plan.rootTaskID == persisted.plan.taskID && persisted.plan.previous == nil)
         #expect(persisted.originalUserID == Data(previousID.utf8))
+        let capturedStack = host.provisional.authored.pending.scope.stackEvidence
+        #expect(persisted.stackEvidenceSHA256 == capturedStack?.manifestIdentitySHA256)
+        #expect(persisted.plan.verifiedStack == capturedStack?.verifiedStack)
         #expect(store.messages(in: session).first(where: { $0.id == previousID })?.sendInfo?.taskGuidanceLineage == persisted)
         let priorChat = try #require(state.selectedSession)
         let foreign = try #require(state.sessions.first { $0.id != session })
@@ -204,8 +218,8 @@ extension NativeMountedTaskGuidanceComposerTests {
         let rawOtherScope = try panel.captureSettledOrdinaryPredecessor(sessionID: foreign.id)
         let otherScope = try #require(rawOtherScope)
         let otherCapture = try #require(panel.captureComposerTaskGuidance(predecessor: otherScope,
-            prompt: "continue", files: [], images: []))
-        let other = try #require(await panel.prepareDirectSendTurn(text: "continue", files: [], images: [],
+            prompt: nextText, files: [], images: []))
+        let other = try #require(await panel.prepareDirectSendTurn(text: nextText, files: [], images: [],
             agentModeOverride: nil, retryPlan: nil, existingUserMessageID: nil,
             explicitSessionID: foreign.id, capturedPredecessor: otherScope, composerGuidance: otherCapture))
         #expect(other.composerGuidance?.priorLineage == nil)
@@ -214,7 +228,7 @@ extension NativeMountedTaskGuidanceComposerTests {
         store.currentSessionID = session
         let rawCurrentScope = try panel.captureSettledOrdinaryPredecessor(sessionID: session)
         let current = try #require(rawCurrentScope)
-        let newText = "continue"
+        let newText = nextText
         let newCapture = try #require(panel.captureComposerTaskGuidance(predecessor: current,
             prompt: newText, files: [], images: []))
         let next = try #require(await panel.prepareDirectSendTurn(text: newText, files: [], images: [],
@@ -224,10 +238,20 @@ extension NativeMountedTaskGuidanceComposerTests {
         let freshID = try #require(next.appendedUserMessageID)
         #expect(freshID == newCapture.userID && freshID != previousID)
         #expect(provisional.priorLineage == persisted && provisional.continuationLegacySubject == prompt)
+        #expect(provisional.authored.pending.scope.stackEvidence?.manifestIdentitySHA256 == persisted.stackEvidenceSHA256)
+        #expect(provisional.plan.receipt.recommendation.catalogHint?.verifiedStack == persisted.plan.verifiedStack)
         #expect(provisional.plan.receipt.taskOwner.taskID.uuidString == freshID)
-        #expect(provisional.plan.receipt.recommendation.source == .continuationReceipt)
+        #expect(provisional.plan.receipt.recommendation.source == (explicitStage ? .explicitChoice : .continuationReceipt))
         #expect(provisional.plan.receipt.recommendation.recommendedProfile == TaskGuidanceProfile(rawValue: persisted.plan.profileRaw))
-        #expect(provisional.plan.receipt.stageContext == persisted.plan.stageContext)
+        if explicitStage {
+            #expect(provisional.plan.receipt.explicitStageTransition == .requirementsToTechnicalSpecification)
+            #expect(provisional.plan.receipt.stageContext.stage == .technicalSpecification)
+            #expect(provisional.plan.receipt.selectedCards == [.technicalSpecification])
+            #expect(next.agentMode == .plan)
+        } else {
+            #expect(provisional.plan.receipt.explicitStageTransition == nil)
+            #expect(provisional.plan.receipt.stageContext == persisted.plan.stageContext)
+        }
         let evidence = try #require(TaskGuidanceLineagePlanEvidence(plan: provisional.plan, continuing: persisted))
         #expect(evidence.rootTaskID == persisted.plan.rootTaskID && evidence.taskID != evidence.rootTaskID)
         let nextPrimary = try #require(next.capturedRoute.primary)
@@ -235,7 +259,8 @@ extension NativeMountedTaskGuidanceComposerTests {
             projectRoot: next.capturedToolRoot, isProject: true, agentMode: next.agentMode,
             homeDirectory: state.registryHomeDirectory, message: newText,
             previousRequest: provisional.continuationLegacySubject, archive: .disabled,
-            contextMode: .normal, capturedMCPBindings: next.capturedMCPBindingsForDirectTurn([]))
+            contextMode: .normal, capturedMCPBindings: next.capturedMCPBindingsForDirectTurn([]),
+            verifiedStageTransition: provisional.plan.receipt.explicitStageTransition)
         let nextContext = SendContextPreparationLogic.prepare(message: newText, records: [],
             projectPath: next.capturedProjectRoot, isEnabled: false)
         let zone = try #require(TimeZone(secondsFromGMT: 0))
@@ -261,6 +286,14 @@ extension NativeMountedTaskGuidanceComposerTests {
             })
         defer { store.unbindOrdinaryWirePresentation(successor.binding) }
         #expect(successor.taskGuidance?.priorLineage == persisted)
+        #expect(successor.taskGuidance?.bound.pending.scope.stackEvidence?.manifestIdentitySHA256 == persisted.stackEvidenceSHA256)
+        if explicitStage {
+            #expect(successor.taskGuidance?.guidance.selectedCards == [.technicalSpecification])
+            #expect(successor.systemPrompt.contains("Turn each approved requirement into a technical specification"))
+            #expect(successor.taskGuidance?.instruction.contract.tools.allSatisfy {
+                PlanModeToolPolicy.advertises($0, mode: .plan)
+            } == true)
+        }
         #expect(successor.messages.map(\.role) == ["system", "user", "assistant", "user"])
         #expect(successor.messages.dropFirst().map(\.content) == [prompt, answer, newText])
         let nextFence = OrdinaryTaskGuidanceDispatchFence()

@@ -116,12 +116,34 @@ struct TaskGuidanceContinuationLineageTests {
         #expect(try f.db.readOrdinaryTaskGuidanceLineageBeforeHuman(newer, prompt: "continue") == nil)
     }
 
-    @Test("A second completed genuine human continuation persists the same root; third rereads only adjacent verified lineage")
-    func repeatedContinuationPreservesRoot() throws {
-        let f = try Fixture()
+    @Test("A second completed genuine human continuation or explicit requirements-to-specification request preserves the same root",
+          arguments: [(false, false), (true, false), (false, true)])
+    func repeatedContinuationPreservesRoot(explicitStage: Bool, verifiedStack: Bool) throws {
+        let mode = explicitStage ? AgentMode.plan : .build
+        let label = verifiedStack ? "Swift" : nil
+        let fingerprint = verifiedStack ? TaskGuidanceLineagePlanEvidence.digest("synthetic exact approved manifest witness") : nil
+        let f = try Fixture(prompt: explicitStage ? "Create a new SaaS" : "Implement a Swift API",
+            mode: mode, stage: explicitStage ? .init(scope: .newProduct, stage: .requirements, saasInScope: true)
+                                           : .init(scope: .existingChange, stage: .implementAtom), verifiedStack: label)
+        if verifiedStack {
+            #expect(throws: OrdinaryStoredHistoryReadError.invalidRecord) {
+                try f.db.persistOrdinaryTaskGuidanceLineage(owner: f.owner, expectedStorage: f.storage,
+                    candidate: f.candidate())
+            }
+        }
         let first = try f.db.persistOrdinaryTaskGuidanceLineage(owner: f.owner, expectedStorage: f.storage,
-            candidate: f.candidate())
-        let nextText = "continue"
+            candidate: f.candidate(stackEvidenceSHA256: fingerprint))
+        #expect(first.plan.verifiedStack == label && first.stackEvidenceSHA256 == fingerprint)
+        if explicitStage {
+            for wrong in ["Requirements completed", "Do not prepare the technical specification", "“Prepare the technical specification”",
+                          "Prepare the technical specification for another product"] {
+                let row = try f.appendHuman(wrong)
+                #expect(TaskGuidanceExplicitStageTransition.recognize(wrong) == nil)
+                #expect(try f.db.readOrdinaryTaskGuidanceLineageBeforeHuman(row, prompt: wrong) == nil)
+                try f.db.deleteMessage(id: row.record.id)
+            }
+        }
+        let nextText = explicitStage ? "Prepare the technical specification" : "continue"
         let next = try f.appendHuman(nextText)
         let newID = next.record.id
         let previous = try #require(try f.db.readOrdinaryTaskGuidanceLineageBeforeHuman(next, prompt: nextText))
@@ -133,11 +155,35 @@ struct TaskGuidanceContinuationLineageTests {
             feedVisit: UUID(), databaseVisit: UUID(), sessionID: Data(f.owner.sessionID.utf8),
             projectRoot: Data(f.owner.storedDirectory.utf8), taskID: newTaskID)
         let profile = try #require(TaskGuidanceProfile(rawValue: first.plan.profileRaw))
-        let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: nextText, mode: .build,
-            taskOwner: owner, context: previous.plan.stageContext,
-            continuation: .init(owner: owner, priorProfile: profile))
+        let transition = TaskGuidanceExplicitStageTransition.recognize(nextText)
+        let destination: TaskGuidanceStageContext
+        if explicitStage {
+            let approved = try #require(transition)
+            destination = try #require(approved.destination(from: previous.plan.stageContext, mode: mode, priorProfile: profile))
+            #expect(approved.destination(from: previous.plan.stageContext, mode: .build, priorProfile: profile) == nil)
+            #expect(approved.destination(from: .init(scope: .newProduct, stage: .technicalSpecification),
+                mode: mode, priorProfile: profile) == nil)
+            let bare = TaskGuidanceCardPlan.prepare(latestHumanPrompt: "continue", mode: mode,
+                taskOwner: owner, context: previous.plan.stageContext, continuation: .init(owner: owner, priorProfile: profile))
+            #expect(bare.receipt.explicitStageTransition == nil && bare.receipt.stageContext.stage == .requirements)
+        } else { destination = previous.plan.stageContext }
+        let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: nextText, mode: mode,
+            taskOwner: owner, context: destination, verifiedStack: label,
+            continuation: explicitStage ? nil : .init(owner: owner, priorProfile: profile),
+            approvedStageTransition: transition)
+        if explicitStage {
+            #expect(plan.receipt.explicitStageTransition == .requirementsToTechnicalSpecification)
+            #expect(plan.receipt.stageContext.stage == .technicalSpecification && plan.receipt.selectedCards == [.technicalSpecification])
+            #expect(plan.receipt.recommendation.recommendedProfile == .projectArchitecture)
+        }
         let evidence = try #require(TaskGuidanceLineagePlanEvidence(plan: plan, continuing: previous))
         #expect(first.isPrevious(of: evidence) && evidence.rootTaskID == first.plan.taskID)
+        if verifiedStack {
+            let changed = TaskGuidanceCardPlan.prepare(latestHumanPrompt: nextText, mode: mode,
+                taskOwner: owner, context: destination, verifiedStack: "Rust",
+                continuation: .init(owner: owner, priorProfile: profile))
+            #expect(TaskGuidanceLineagePlanEvidence(plan: changed, continuing: previous) == nil)
+        }
         let assistant = UUID().uuidString
         try f.db.insertMessage(id: assistant, sessionId: f.owner.sessionID, role: "assistant", content: "", isFinished: false)
         #expect(try f.db.matchesOrdinaryTaskGuidancePredecessor(owner: f.owner, expectedStorage: f.storage,
@@ -163,12 +209,25 @@ struct TaskGuidanceContinuationLineageTests {
         }
         try #require(f.bridge.saveOrdinaryWireMessage(.init(id: assistant, role: .assistant, content: answerText, isFinished: true),
             owner: f.owner, attemptID: identity.attemptID, expectedStorage: f.storage, bodyRevision: 0))
-        let saved = try f.db.persistOrdinaryTaskGuidanceLineage(owner: f.owner, expectedStorage: f.storage,
-            candidate: .init(plan: evidence, originalUserID: newID, assistantID: assistant, attemptID: identity.attemptID,
+        func successorCandidate(_ stackFingerprint: String?) -> TaskGuidanceLineageWriteCandidate {
+            .init(plan: evidence, originalUserID: newID, assistantID: assistant, attemptID: identity.attemptID,
                 userRowID: next.rowID, assistantRowID: assistantRow.rowID, userCreatedAt: next.createdAtSeconds,
                 assistantCreatedAt: assistantRow.createdAtSeconds, answerSHA256: TaskGuidanceLineagePlanEvidence.digest(answerText),
-                appliedSystemSHA256: TaskGuidanceLineagePlanEvidence.digest("Second synthetic system")))
+                appliedSystemSHA256: TaskGuidanceLineagePlanEvidence.digest("Second synthetic system"),
+                stackEvidenceSHA256: stackFingerprint)
+        }
+        if verifiedStack {
+            #expect(throws: OrdinaryStoredHistoryReadError.invalidRecord) {
+                try f.db.persistOrdinaryTaskGuidanceLineage(owner: f.owner, expectedStorage: f.storage,
+                    candidate: successorCandidate(TaskGuidanceLineagePlanEvidence.digest("Changed same-label manifest bytes")))
+            }
+        }
+        let saved = try f.db.persistOrdinaryTaskGuidanceLineage(owner: f.owner, expectedStorage: f.storage,
+            candidate: successorCandidate(fingerprint))
+        #expect(saved.stackEvidenceSHA256 == fingerprint)
         #expect(saved.plan.rootTaskID == first.plan.rootTaskID && saved.plan.taskID == newTaskID)
+        #expect(saved.plan.stageContext == destination)
+        #expect(saved.plan.previous?.stageTransition == transition)
         let third = try f.appendHuman("continue")
         #expect(try f.db.readOrdinaryTaskGuidanceLineageBeforeHuman(third, prompt: "continue") == saved)
         #expect(try f.db.ordinaryTaskGuidanceRootRequest(owner: f.owner, expectedStorage: f.storage, prior: saved) == f.prompt)
@@ -188,7 +247,7 @@ struct TaskGuidanceContinuationLineageTests {
         let humanID = UUID().uuidString
         let assistantID = UUID().uuidString
         let attempt = UUID()
-        let prompt = "Implement a Swift API"
+        let prompt: String
         let response = "Synthetic completed implementation response"
         let userRow: Int64
         let assistantRow: Int64
@@ -196,8 +255,11 @@ struct TaskGuidanceContinuationLineageTests {
         let assistantCreated: Int64
         let plan: TaskGuidanceLineagePlanEvidence
 
-        init(db: DatabaseManager = .createInMemory(), completed: Bool = true) throws {
+        init(db: DatabaseManager = .createInMemory(), completed: Bool = true,
+             prompt: String = "Implement a Swift API", mode: AgentMode = .build,
+             stage: TaskGuidanceStageContext = .init(scope: .existingChange, stage: .implementAtom), verifiedStack: String? = nil) throws {
             self.db = db
+            self.prompt = prompt
             sql = try #require(db.db)
             bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: owner.storedDirectory))
             let generation = try #require(db.startupReadReceipt)
@@ -243,16 +305,16 @@ struct TaskGuidanceContinuationLineageTests {
             let taskOwner = TaskGuidanceProfileSelection.ContinuationOwner(sceneID: UUID(), sceneVisit: UUID(),
                 feedVisit: UUID(), databaseVisit: UUID(), sessionID: Data(owner.sessionID.utf8),
                 projectRoot: Data(owner.storedDirectory.utf8), taskID: try #require(UUID(uuidString: humanID)))
-            let canonical = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: .build,
-                taskOwner: taskOwner, context: .init(scope: .existingChange, stage: .implementAtom))
+            let canonical = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: mode,
+                taskOwner: taskOwner, context: stage, verifiedStack: verifiedStack)
             plan = try #require(TaskGuidanceLineagePlanEvidence(plan: canonical))
         }
 
-        func candidate(system: String = "Synthetic actual system bytes") -> TaskGuidanceLineageWriteCandidate {
+        func candidate(system: String = "Synthetic actual system bytes", stackEvidenceSHA256: String? = nil) -> TaskGuidanceLineageWriteCandidate {
             .init(plan: plan, originalUserID: humanID, assistantID: assistantID, attemptID: attempt,
                 userRowID: userRow, assistantRowID: assistantRow, userCreatedAt: userCreated,
                 assistantCreatedAt: assistantCreated, answerSHA256: TaskGuidanceLineagePlanEvidence.digest(response),
-                appliedSystemSHA256: TaskGuidanceLineagePlanEvidence.digest(system))
+                appliedSystemSHA256: TaskGuidanceLineagePlanEvidence.digest(system), stackEvidenceSHA256: stackEvidenceSHA256)
         }
 
         func appendHuman(_ text: String, owner target: OrdinaryStoredHistoryOwner? = nil) throws -> TaskGuidanceStoredHumanObservation {

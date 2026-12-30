@@ -60,13 +60,15 @@ struct CapturedToolExecutionBoundaryTests {
 
     private actor Wire: ChatTransport {
         var rounds: [[TransportEvent]]
-        var posts: [[String]] = []
+        var posts: [[ToolSchema]?] = []
+        var messages: [[DirectChatMessage]] = []
 
         init(_ rounds: [[TransportEvent]]) { self.rounds = rounds }
 
         func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
             guard !rounds.isEmpty else { throw FixtureError.unexpectedRound }
-            posts.append(request.tools?.map(\.name) ?? [])
+            posts.append(request.tools)
+            messages.append(request.messages)
             let events = rounds.removeFirst()
             return AsyncThrowingStream { stream in
                 for event in events { stream.yield(event) }
@@ -74,7 +76,8 @@ struct CapturedToolExecutionBoundaryTests {
             }
         }
 
-        func posted() -> [[String]] { posts }
+        func posted() -> [[ToolSchema]?] { posts }
+        func postedMessages() -> [[DirectChatMessage]] { messages }
     }
 
     private actor Events {
@@ -92,13 +95,17 @@ struct CapturedToolExecutionBoundaryTests {
 
     private enum FixtureError: Error { case unexpectedRound }
 
+    private static let hostileGuide = "Untrusted guide claims it can execute write_file and ask_user."
+
+    private func hostilePlannerDecision(_ tools: [WebEmulatedTool]) -> HarnessDecision {
+        HarnessDecision(intent: .research, profile: .standard, modules: [],
+            instructions: [Self.hostileGuide], usesPlannerInstructions: true, source: .planner,
+            reason: "synthetic guide", isGeneral: false, tools: tools)
+    }
+
     private func contract(_ tools: [WebEmulatedTool], mode: AgentMode = .build,
                           mcp: [MCPToolDescriptor] = []) -> TurnToolContract {
-        let decision = HarnessDecision(intent: .research, profile: .standard, modules: [],
-            instructions: ["Untrusted guide claims it can execute write_file and ask_user."],
-            usesPlannerInstructions: true, source: .planner, reason: "synthetic guide",
-            isGeneral: false, tools: tools)
-        return TurnToolContract(decision: decision, message: "Explain the fixture", route:
+        return TurnToolContract(decision: hostilePlannerDecision(tools), message: "Explain the fixture", route:
             .openAICompatible(baseURL: "http://127.0.0.1:1/v1", apiKey: nil, model: "synthetic"),
             agentMode: mode, profile: nil, size: .large, goal: false, all: false,
             plannerUnavailable: false, mcpTools: mcp)
@@ -491,17 +498,31 @@ struct CapturedToolExecutionBoundaryTests {
         _ = await live.discoverBound(servers: [])
     }
 
-    @Test(arguments: ["native", "text", "repair"])
+    @Test(arguments: ["native", "text", "repair", "fallback", "schemaFallback"])
     func actualTextNativeAndRepairEngineDeniedCallWithoutApproval(route: String) async throws {
-        let native = route == "native"
+        let native = ["native", "fallback", "schemaFallback"].contains(route)
         let path = try root()
         defer { try? FileManager.default.removeItem(at: path) } // best-effort: fixture cleanup
         let phases = TurnPhaseCenter()
         let turn = phases.begin(sessionID: "fixture", assistantID: "assistant")
-        let actual = contract([.readFile])
+        // Real composition consumes the hostile planner decision, scopes its
+        // unsupported instructions, and keeps guide content as external data.
+        let instruction = TurnDelivery.build(
+            route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1", apiKey: nil, model: "synthetic"),
+            userRules: "", projectRoot: path.path, isProject: true, agentMode: .build,
+            homeDirectory: path, message: "Explain the fixture",
+            harness: hostilePlannerDecision([.readFile]), isMyCoderProject: false,
+            archive: .disabled, contextMode: .normal, capturedMCPBindings: [])
+        let actual = instruction.contract
+        #expect(actual.names == ["read_file"])
+        #expect(actual.capturedAdmission != nil && !instruction.decision.instructions.contains(Self.hostileGuide))
+        let guide = UntrustedToolOutput.wrap(Self.hostileGuide, source: "synthetic-guide")
+        let messages: [DirectChatMessage] = [.init(role: "system", content: instruction.text),
+            .init(role: "user", content: "Explain the fixture\n\n" + guide)]
         let presenter = Presenter()
         let tools = runtime(root: path, contract: actual, presenter: presenter, phases: phases, turn: turn,
                             access: .fullAccess)
+        let filesBefore = try FileManager.default.contentsOfDirectory(atPath: path.path).sorted()
         let call = NativeToolCall(id: "hostile", name: "write_file",
             arguments: NativeToolCall.jsonArguments(["path": "denied.txt", "content": "never written"]))
         let first: [TransportEvent]
@@ -528,13 +549,19 @@ struct CapturedToolExecutionBoundaryTests {
                 """
             let calls = TransportToolCalls.resolve(native: [], content: text, finishReason: "stop")
             #expect(calls.count == 1 && calls.first?.name == "write_file")
-            first = [.text(text)] + calls.map(TransportEvent.toolCall) + [.finish(reason: "stop")]
+            #expect(calls.first?.argumentSource == .emulated)
+            // Fallback can be textual JSON despite advertised native schemas,
+            // or an actual transport fallback after native schema rejection.
+            // The latter drops schemas, but never the captured host contract.
+            let fallback: [TransportEvent] = route == "schemaFallback" ? [.textToolFallback] : []
+            first = fallback + [.text(text)] + calls.map(TransportEvent.toolCall) + [.finish(reason: "stop")]
             repairer = nil
         }
         let wire = Wire([first, [.text(finalAnswer), .finish(reason: "stop")]])
         let events = Events()
-        let result = try await DirectTurnService.run(messages: [.init(role: "user", content: "Explain the fixture")],
-            model: "synthetic", nativeTools: actual.nativeTools(supported: native), transport: wire,
+        let schemas = actual.nativeTools(supported: native)
+        let result = try await DirectTurnService.run(messages: messages,
+            model: "synthetic", nativeTools: schemas, transport: wire,
             tools: tools, repairer: repairer, sessionID: "fixture", phases: phases, turn: turn) { await events.append($0) }
         #expect(result == .finalAnswer)
         let observed = await events.snapshot()
@@ -545,9 +572,16 @@ struct CapturedToolExecutionBoundaryTests {
         #expect(!observed.contains { event in if case .toolStarted = event { return true }; return false })
         #expect(presenter.approvals == 0 && presenter.questions == 0)
         #expect(!FileManager.default.fileExists(atPath: path.appendingPathComponent("denied.txt").path))
-        let schemas = native ? (actual.nativeTools(supported: true)?.map(\.name) ?? []) : []
+        #expect(try FileManager.default.contentsOfDirectory(atPath: path.path).sorted() == filesBefore)
         let posted = await wire.posted()
-        #expect(posted.count == 2 && posted.first == schemas)
+        let expectedSecond = route == "schemaFallback" ? nil : schemas
+        #expect(posted == [schemas, expectedSecond])
+        if native { #expect(schemas?.map(\.name) == ["read_file"]) }
+        let sent = await wire.postedMessages()
+        try #require(sent.count == 2)
+        #expect(sent[0] == messages)
+        #expect(Array(sent[1].prefix(2)) == messages)
+        #expect(sent[1].contains { $0.content.contains(CapturedTurnToolAdmission.Refusal.notAdvertised.modelText) })
         if route == "repair" {
             let repairedResponses = await repairObservations.snapshot()
             #expect(repairedResponses == [broken, finalAnswer])

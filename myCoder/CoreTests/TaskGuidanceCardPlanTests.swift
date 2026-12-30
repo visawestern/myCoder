@@ -161,8 +161,8 @@ struct TaskGuidanceCardPlanTests {
         #expect(first.receipt.currentRequestSHA256 != russian.receipt.currentRequestSHA256)
         #expect(first.receipt.orderedBlocks == first.blocks.map(\.receipt))
         #expect(first.receipt.policyVersion == "host-guidance/canonical@3")
-        #expect(first.receipt.selectorSourceSHA256 == "bb80fe18c9535e4817179bbfd560d7b5f5e48add84e806f287ad074f1e890cfd")
-        #expect(first.receipt.thaiMatcherSourceSHA256 == "f339085408e59f3d982a40147fe7ee65459c075bac5c294d0ef6c3f587340ab3")
+        #expect(first.receipt.selectorSourceSHA256 == "deb8542634637bd8492c73deac5a49f980be4dc8ef2cb77bb39bed77e38ccbdc")
+        #expect(first.receipt.thaiMatcherSourceSHA256 == "dfc6daba5e7ca8eddb3f6c23a4d9ba7206c50611aaa56183ff228c3ce501345f")
         let different = TaskGuidanceProfileSelection.ContinuationOwner(sceneID: owner.sceneID, sceneVisit: UUID(),
             feedVisit: owner.feedVisit, databaseVisit: owner.databaseVisit, sessionID: owner.sessionID,
             projectRoot: owner.projectRoot, taskID: owner.taskID)

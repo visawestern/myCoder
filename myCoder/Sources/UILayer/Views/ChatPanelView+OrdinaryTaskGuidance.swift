@@ -35,7 +35,7 @@ package struct OrdinaryTaskGuidanceHostInput {
         guard permits(primary), panel.appState.modelRoutingConfiguration.rotation.isEmpty,
               let current = panel.composerTaskGuidanceScope(predecessor: predecessor,
                   taskID: provisional.authored.pending.scope.owner.taskID, prompt: prompt,
-                  inheritedStage: provisional.priorLineage?.plan.stageContext),
+                  inheritedStage: provisional.priorLineage == nil ? nil : provisional.authored.pending.scope.stage),
               current == provisional.authored.pending.scope else { return nil }
         return current
     }
@@ -199,8 +199,10 @@ extension ChatPanelView {
               preparation.modelText.utf8.elementsEqual(prompt.utf8),
               let provisional = prepared.composerGuidance, let predecessor = prepared.ordinaryPredecessorScope,
               let primary = prepared.capturedRoute.primary,
-              !TaskHarnessCues.isContinuation(prompt) || provisional.priorLineage != nil,
-              (provisional.priorLineage == nil) == (provisional.plan.receipt.recommendation.source != .continuationReceipt)
+              (!TaskHarnessCues.isContinuation(prompt) && TaskGuidanceExplicitStageTransition.recognize(prompt) == nil)
+                  || provisional.priorLineage != nil,
+              (provisional.priorLineage != nil) == (provisional.plan.receipt.recommendation.source == .continuationReceipt
+                  || provisional.plan.receipt.explicitStageTransition != nil)
         else { return nil }
         let environment: TaskGuidanceSystemComposition.Environment
         let projectPolicy: TaskGuidanceProjectEngineeringPolicy?

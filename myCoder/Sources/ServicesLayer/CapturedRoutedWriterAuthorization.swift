@@ -4,10 +4,11 @@ import MyCoderStorage
 
 /// Original per-role writer transport identities resolved before context
 /// discovery. Retains configured direct rotation without a mutable UI fallback.
-package struct CapturedRoutedWriterRoutes {
+package struct CapturedRoutedWriterRoutes: Sendable {
     package let configuration: ModelRoutingConfiguration
     package let primary: ModelAssignment
     private let targets: [ModelRole: RotationTarget]
+    private let readerTargets: [ModelRole: RotationTarget]
     private let rotation: [RotationTarget]
 
     /// - Input: actual original routing configuration, assignment and provider context.
@@ -27,6 +28,17 @@ package struct CapturedRoutedWriterRoutes {
             targets[role] = Self.target(writer)
         }
         self.targets = targets
+        var readers: [ModelRole: RotationTarget] = [:]
+        // These are the only nonwriting graph nodes in the actual routed
+        // tool runner. Do not select a new reader provider after compilation.
+        for role in [ModelRole.dispatch, .planning, .research, .review, .vision, .finalResponse] {
+            guard let assignment = resolver.assignment(for: role),
+                  let direct = RoutedToolTurnLogic.writerTarget(
+                    for: RoleTransportResolver.kind(for: assignment, context: context), providerID: assignment.providerID)
+            else { continue }
+            readers[role] = Self.target(direct)
+        }
+        self.readerTargets = readers
         rotation = configuration.rotation.compactMap { assignment in
             guard let writer = RoutedToolTurnLogic.writerTarget(
                 for: RoleTransportResolver.kind(for: assignment, context: context), providerID: assignment.providerID)
@@ -52,6 +64,22 @@ package struct CapturedRoutedWriterRoutes {
     /// - Dependencies: original direct target map and byte equality.
     package func permits(role: ModelRole, writer: RoutedToolTurnLogic.WriterTarget) -> Bool {
         targets[role].map { Self.same($0, Self.target(writer)) } == true
+    }
+
+    /// - Input: actual reader graph role.
+    /// - Output: that role's original direct target, or nil for a non-direct role.
+    /// - What: retain the original provider/model/endpoint/key before any context-discovery suspension.
+    /// - Dependencies: exact pre-discovery role resolver, never current selected UI.
+    package func directReaderTarget(for role: ModelRole) -> RotationTarget? {
+        readerTargets[role]
+    }
+
+    /// - Input: actual graph role, including a text-only execution/correction.
+    /// - Output: its same pre-discovery direct target, never a replacement.
+    /// - What: text-only and reader stages use the exact same role assignment snapshot.
+    /// - Dependencies: immutable writer and reader route maps.
+    package func directRoleTarget(for role: ModelRole) -> RotationTarget? {
+        readerTargets[role] ?? targets[role]
     }
 
     /// - Input: actual already admitted direct writer.
@@ -86,6 +114,28 @@ package struct CapturedRoutedWriterRoutes {
         return lhs.providerID.utf8.elementsEqual(rhs.providerID.utf8)
             && lhs.baseURL.utf8.elementsEqual(rhs.baseURL.utf8)
             && lhs.model.utf8.elementsEqual(rhs.model.utf8) && keys
+    }
+}
+
+/// The same captured registered project, now for a reader-only role. A
+/// standalone chat is deliberately not a registered-project reader scope.
+package struct CapturedRoutedReaderScope: Sendable {
+    package let registry: CapturedRoutedProjectRegistryWitness
+    package let predecessor: OrdinaryStoredHistoryScope
+
+    /// - Input: original captured registry, exact saved predecessor and intended chat.
+    /// - Output: one immutable registered reader scope, never the current visible/home directory.
+    /// - What: bind the same saved project/session/physical storage before any reader tool.
+    /// - Dependencies: exact owner and storage witnesses.
+    package init?(registry: CapturedRoutedProjectRegistryWitness?, predecessor: OrdinaryStoredHistoryScope?,
+                  sessionID: String?, isProjectless: Bool) {
+        guard !isProjectless, let registry, let predecessor, let sessionID,
+              registry.owner == predecessor.owner, registry.storage == predecessor.storage,
+              registry.owner.sessionID.utf8.elementsEqual(sessionID.utf8),
+              registry.owner.storedDirectory.hasPrefix("/"), registry.owner.storedDirectory != "/"
+        else { return nil }
+        self.registry = registry
+        self.predecessor = predecessor
     }
 }
 

@@ -151,6 +151,65 @@ struct RoleRequestExecutorTests {
     private let openAIResponse =
         #"{"choices":[{"message":{"role":"assistant","content":"plan ready","reasoning":"thinking"}}],"usage":{"prompt_tokens":11,"completion_tokens":7}}"#
 
+    @MainActor private final class CapturedReaderGate {
+        var checks = 0
+        var live = true
+        var retireOnFirstCheck: Bool
+
+        init(retireOnFirstCheck: Bool) { self.retireOnFirstCheck = retireOnFirstCheck }
+
+        /// - Input: the actual physical authorization callback.
+        /// - Output: first authorization or local cancellation on the next callback.
+        /// - What: retire the original owner between preliminary and post-quota dispatch gates.
+        /// - Dependencies: DirectRequestDispatch.Authorization.
+        func check() throws {
+            checks += 1
+            guard live else { throw CancellationError() }
+            if retireOnFirstCheck { live = false }
+        }
+    }
+
+    @Test("Captured reader rechecks its live owner after actual quota preflight, before physical POST")
+    func capturedReaderPhysicalPost() async throws {
+        let id = "scoped-reader-" + UUID().uuidString
+        let custom = CustomProvider(id: id, name: "Fixture", type: .openAI,
+            baseURL: "https://reader-fixture.invalid/v1", apiKey: "fixture-only", requestLimitPerMinute: 10)
+        let assignment = ModelAssignment(providerID: id, modelID: "fixture")
+        let context = RoleTransportContext(customProviders: [custom], localProviders: [],
+            serverProviders: [], serverConnected: false, serverPort: 1, agentMode: .plan, quotaGate: QuotaGate())
+        let routes = CapturedRoutedWriterRoutes(configuration: .init(mode: .perRole, assignments: [.planning: assignment]),
+            primary: assignment, context: context)
+        let captured = try #require(routes.directReaderTarget(for: .planning))
+        let retired = CapturedReaderGate(retireOnFirstCheck: true)
+        let deniedTransport = ScriptedRoleTransport(responses: [(200, openAIResponse)])
+        let denied = RoleRequestExecutor(context: context, directTransport: deniedTransport)
+        await #expect(throws: CancellationError.self) {
+            _ = try await denied.send(role: .planning, assignment: assignment, input: "Owner-only plan",
+                capturedDirectTarget: captured, authorizeDispatch: { try retired.check() })
+        }
+        #expect(retired.checks == 2)
+        #expect(await deniedTransport.recorded().isEmpty)
+        let live = CapturedReaderGate(retireOnFirstCheck: false)
+        let liveTransport = ScriptedRoleTransport(responses: [(200, openAIResponse)])
+        let allowed = RoleRequestExecutor(context: context, directTransport: liveTransport)
+        let answer = try await allowed.send(role: .planning, assignment: assignment, input: "Owner-only plan",
+            capturedDirectTarget: captured, authorizeDispatch: { try live.check() })
+        #expect(answer.text == "plan ready")
+        #expect(live.checks == 2)
+        let physical = await liveTransport.recorded()
+        #expect(physical.count == 1)
+        #expect(physical.first?.url == "https://reader-fixture.invalid/v1/chat/completions")
+        #expect(physical.first?.body.contains("Owner-only plan") == true)
+        let wrongContext = testContext(custom: [.init(id: id, name: "Changed", type: .openAI,
+            baseURL: "https://changed-fixture.invalid/v1", apiKey: "fixture-only")])
+        let wrong = RoleRequestExecutor(context: wrongContext, directTransport: deniedTransport)
+        await #expect(throws: DirectRouteInvalidated.self) {
+            _ = try await wrong.send(role: .planning, assignment: assignment, input: "No replacement transfer",
+                capturedDirectTarget: captured, authorizeDispatch: { try live.check() })
+        }
+        #expect(await deniedTransport.recorded().isEmpty)
+    }
+
     @Test("OpenAI-compatible kind sends the role input and maps real usage")
     func openAIKindSendsInputAndMapsUsage() async throws {
         let transport = ScriptedRoleTransport(responses: [(200, openAIResponse)])

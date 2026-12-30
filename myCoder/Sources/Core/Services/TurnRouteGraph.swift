@@ -184,13 +184,16 @@ package struct TurnRouteRunner: Sendable {
     package let primary: ModelAssignment
     package let graph: TurnRouteGraph
     package let resolver: ModelRouteResolver
+    package let roleGuidance: RoutedRolePromptGuidance?
 
     /// Prepares a resolver from the same configuration and primary selection.
-    package init(configuration: ModelRoutingConfiguration, primary: ModelAssignment, graph: TurnRouteGraph) {
+    package init(configuration: ModelRoutingConfiguration, primary: ModelAssignment, graph: TurnRouteGraph,
+                 roleGuidance: RoutedRolePromptGuidance? = nil) {
         self.configuration = configuration
         self.primary = primary
         self.graph = graph
         self.resolver = ModelRouteResolver(configuration: configuration, primary: primary)
+        self.roleGuidance = roleGuidance
     }
 
     /// Runs all initial nodes, bounded review corrections and returns evidence.
@@ -346,7 +349,8 @@ package struct TurnRouteRunner: Sendable {
         let input = TurnRoutePrompts.input(
             role: role,
             request: request,
-            artifacts: artifacts
+            artifacts: artifacts,
+            guidance: roleGuidance
         )
         var entry = TurnRouteJournalEntry(
             id: UUID().uuidString,

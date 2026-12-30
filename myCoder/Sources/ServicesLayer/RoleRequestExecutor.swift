@@ -43,15 +43,23 @@ package struct RoleRequestExecutor {
     package func send(role: ModelRole,
               assignment: ModelAssignment,
               input: String,
-              images: [ClipboardImage] = []) async throws -> ModelRoleResult {
+              images: [ClipboardImage] = [],
+              capturedDirectTarget: RotationTarget? = nil,
+              authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
+              roleGuidance: RoutedRolePromptGuidance? = nil) async throws -> ModelRoleResult {
         try Task.checkCancellation()
         let kind = RoleTransportResolver.kind(for: assignment, context: context)
+        if roleGuidance?.plan != nil, capturedDirectTarget == nil { throw DirectRouteInvalidated() }
+        let authorization = try directReaderAuthorization(captured: capturedDirectTarget,
+            authorizeDispatch: authorizeDispatch, assignment: assignment, kind: kind)
         let result: ModelRoleResult
         switch kind {
         case .openAICompatible(let baseURL, let apiKey, let model):
+            let split = try directGuidedInput(role: role, input: input, guidance: roleGuidance)
             result = try await sendOpenAI(
                 baseURL: baseURL, apiKey: apiKey, model: model,
-                assignment: assignment, input: input, images: images
+                assignment: assignment, input: split.body, images: images, authorizeDispatch: authorization,
+                roleSystem: split.system
             )
         case .mimoServe:
             if let mimoSendOverride {
@@ -77,6 +85,52 @@ package struct RoleRequestExecutor {
         return result
     }
 
+    /// - Input: original captured direct reader target, actual selected transport and live parent authorization.
+    /// - Output: nil for unchanged legacy callers, or exact live direct physical authorization.
+    /// - What: deny provider/model/endpoint/key changes, including the check after the actual quota wait.
+    /// - Dependencies: same role assignment/resolver and DirectRequestDispatch.
+    private func directReaderAuthorization(captured: RotationTarget?, authorizeDispatch: DirectRequestDispatch.Authorization?,
+                                           assignment: ModelAssignment, kind: RoleTransportKind)
+        throws -> DirectRequestDispatch.Authorization? {
+        guard let captured else {
+            guard authorizeDispatch == nil else { throw DirectRouteInvalidated() }
+            return nil
+        }
+        guard let authorizeDispatch, Self.matchesCapturedDirect(captured, assignment: assignment, kind: kind)
+        else { throw DirectRouteInvalidated() }
+        let context = context
+        return {
+            try authorizeDispatch()
+            guard Self.matchesCapturedDirect(captured, assignment: assignment,
+                kind: RoleTransportResolver.kind(for: assignment, context: context)) else { throw DirectRouteInvalidated() }
+        }
+    }
+
+    /// - Input: captured target, actual assignment and actual resolved role kind.
+    /// - Output: exact bytewise direct route identity, never a replacement transport.
+    /// - What: no scoped reader route may borrow another endpoint, account or model.
+    /// - Dependencies: retained reader route and existing direct target comparison.
+    static func matchesCapturedDirect(_ captured: RotationTarget, assignment: ModelAssignment, kind: RoleTransportKind) -> Bool {
+        guard case .openAICompatible(let endpoint, let apiKey, let model) = kind else { return false }
+        return CapturedRoutedWriterRoutes.same(captured, .init(providerID: assignment.providerID,
+            baseURL: endpoint, apiKey: apiKey, model: model))
+    }
+
+    /// - Input: actual constructed role prompt and optional captured role guidance.
+    /// - Output: exact English instruction prefix and unchanged following human/evidence body.
+    /// - What: no parsing/scanning of model artifacts; only remove the known leading host bytes.
+    /// - Dependencies: canonical TurnRoutePrompts, physical UTF-8 prefix.
+    private func directGuidedInput(role: ModelRole, input: String, guidance: RoutedRolePromptGuidance?)
+        throws -> (system: String?, body: String) {
+        guard let guidance else { return (nil, input) }
+        let system = TurnRoutePrompts.guidedSystem(role: role, guidance: guidance)
+        let prefix = Data((system + "\n\n").utf8)
+        let bytes = Data(input.utf8)
+        guard bytes.starts(with: prefix), let body = String(data: bytes.dropFirst(prefix.count), encoding: .utf8),
+              !body.isEmpty else { throw DirectRouteInvalidated() }
+        return (system, body)
+    }
+
     /// OpenAI-compatible one-shot with real multimodal parts for vision.
     ///
     /// Вход: endpoint/key/model из резолвера, параметры назначения, текст,
@@ -91,7 +145,9 @@ package struct RoleRequestExecutor {
                             model: String,
                             assignment: ModelAssignment,
                             input: String,
-                            images: [ClipboardImage]) async throws -> ModelRoleResult {
+                            images: [ClipboardImage],
+                            authorizeDispatch: DirectRequestDispatch.Authorization?,
+                            roleSystem: String?) async throws -> ModelRoleResult {
         let message: DirectChatMessage
         if images.isEmpty {
             message = DirectChatMessage(role: "user", content: input)
@@ -107,11 +163,14 @@ package struct RoleRequestExecutor {
             apiKey: apiKey,
             providerID: assignment.providerID,
             model: model,
-            messages: [message],
+            messages: roleSystem.map { [DirectChatMessage(role: "system", content: $0), message] } ?? [message],
             parameters: assignment.parameters,
             transport: directTransport,
             quotaGate: context.quotaGate,
-            quotaProviders: context.customProviders
+            quotaProviders: context.customProviders,
+            quotaDefaults: context.requestDomain?.defaults ?? .standard,
+            authorizeDispatch: authorizeDispatch,
+            diagnostics: context.requestDomain?.diagnostics ?? .live
         )
         return ModelRoleResult(
             text: result.content,

@@ -27,9 +27,13 @@ package struct RoutedTurnSnapshot: Sendable {
     package var sessionID: String?
     /// Fully composed request text (system + context + user message).
     package var request: String
+    package var roleGuidance: RoutedRolePromptGuidance? = nil
+    package var guidanceFence: RoutedGuidancePhysicalFence? = nil
     package var images: [ClipboardImage]
 
-    package init(configuration: ModelRoutingConfiguration, primary: ModelAssignment, context: RoleTransportContext, availableModels: [String: [String]], visionSupport: [ModelAssignment: Bool], mainSupportsVision: Bool? = nil, agentMode: AgentMode, sessionID: String? = nil, request: String, images: [ClipboardImage]) {
+    package init(configuration: ModelRoutingConfiguration, primary: ModelAssignment, context: RoleTransportContext, availableModels: [String: [String]], visionSupport: [ModelAssignment: Bool], mainSupportsVision: Bool? = nil, agentMode: AgentMode, sessionID: String? = nil, request: String, images: [ClipboardImage],
+                 roleGuidance: RoutedRolePromptGuidance? = nil,
+                 guidanceFence: RoutedGuidancePhysicalFence? = nil) {
         self.configuration = configuration
         self.primary = primary
         self.context = context
@@ -39,6 +43,8 @@ package struct RoutedTurnSnapshot: Sendable {
         self.agentMode = agentMode
         self.sessionID = sessionID
         self.request = request
+        self.roleGuidance = roleGuidance
+        self.guidanceFence = guidanceFence
         self.images = images
     }
 }
@@ -282,6 +288,9 @@ package enum RoutedTurnExecutor {
             disabledRoles: snapshot.configuration.disabledRoles
         )
         let resolver = ModelRouteResolver(configuration: snapshot.configuration, primary: snapshot.primary)
+        if snapshot.roleGuidance?.plan != nil, snapshot.guidanceFence?.routes.matches(snapshot) != true {
+            return .init(status: .failed(message: DirectRouteInvalidated().localizedDescription), entries: [], chips: [])
+        }
 
         // 1) Validate every node against the real catalog BEFORE any send.
         do {
@@ -320,20 +329,27 @@ package enum RoutedTurnExecutor {
         // 4) Execute the graph; the executor is created INSIDE the sendable
         //    closure because RoleRequestExecutor is not Sendable.
         let images = snapshot.images
+        var scopedGuidance = snapshot.roleGuidance
+        if let rules = scopedGuidance?.ownerRules, !rules.isEmpty {
+            scopedGuidance?.ownerRules = TurnRulePrompt.scoped(rules, allowed: [])
+        }
+        let roleGuidance = scopedGuidance
         let runOutcome = await TurnRouteRunner(
             configuration: snapshot.configuration,
             primary: snapshot.primary,
-            graph: graph
+            graph: graph,
+            roleGuidance: roleGuidance
         ).runCollecting(sessionID: snapshot.sessionID, request: snapshot.request) { role, assignment, input in
             var executor = RoleRequestExecutor(context: context)
             if let transport { executor.directTransport = transport }
             progress?(role, assignment)
-            return try await executor.send(
-                role: role,
-                assignment: assignment,
-                input: input,
-                images: carriers.contains(role) ? images : []
-            )
+            let physical = try snapshot.guidanceFence?.admission(role: role, assignment: assignment, context: context)
+            if let physical { try await physical.authorize() }
+            let reply = try await executor.send(role: role, assignment: assignment, input: input,
+                images: carriers.contains(role) ? images : [], capturedDirectTarget: physical?.target,
+                authorizeDispatch: physical?.authorize, roleGuidance: roleGuidance)
+            if let physical { try await physical.authorize() }
+            return reply
         }
         return RoutedTurnLogic.outcome(report: runOutcome.report, error: runOutcome.error)
     }

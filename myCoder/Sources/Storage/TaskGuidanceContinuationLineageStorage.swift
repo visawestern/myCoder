@@ -15,10 +15,11 @@ package struct TaskGuidanceLineageWriteCandidate: Sendable {
     package let assistantCreatedAt: Int64
     package let answerSHA256: String
     package let appliedSystemSHA256: String
+    package let stackEvidenceSHA256: String?
 
     package init(plan: TaskGuidanceLineagePlanEvidence, originalUserID: String, assistantID: String, attemptID: UUID,
                  userRowID: Int64, assistantRowID: Int64, userCreatedAt: Int64, assistantCreatedAt: Int64,
-                 answerSHA256: String, appliedSystemSHA256: String) {
+                 answerSHA256: String, appliedSystemSHA256: String, stackEvidenceSHA256: String? = nil) {
         self.plan = plan
         self.originalUserID = originalUserID
         self.assistantID = assistantID
@@ -29,6 +30,7 @@ package struct TaskGuidanceLineageWriteCandidate: Sendable {
         self.assistantCreatedAt = assistantCreatedAt
         self.answerSHA256 = answerSHA256
         self.appliedSystemSHA256 = appliedSystemSHA256
+        self.stackEvidenceSHA256 = stackEvidenceSHA256
     }
 }
 
@@ -62,7 +64,7 @@ extension DatabaseManager {
                 if candidate.plan.previous != nil {
                     guard rows.count == 4,
                           let prior = try verifiedLineage(owner: owner, human: rows[3], answer: rows[2], connection: connection),
-                          prior.isPrevious(of: candidate.plan)
+                          prior.isPrevious(of: candidate.plan), prior.stackEvidenceSHA256 == candidate.stackEvidenceSHA256
                     else { throw OrdinaryStoredHistoryReadError.invalidRecord }
                 }
                 let ledger = try verifyLineagePair(owner: owner, human: human, answer: answer,
@@ -74,7 +76,8 @@ extension DatabaseManager {
                     attemptID: candidate.attemptID, ledgerIncarnation: ledger.incarnation, ledgerRevision: ledger.revision,
                     bodyRevision: ledger.bodyRevision, authoredHash: ledger.authoredHash,
                     ledgerPayloadHash: try TaskGuidanceLineageSQL.payloadHash(ledger, connection: connection),
-                    answerSHA256: candidate.answerSHA256, appliedSystemSHA256: candidate.appliedSystemSHA256)
+                    answerSHA256: candidate.answerSHA256, appliedSystemSHA256: candidate.appliedSystemSHA256,
+                    stackEvidenceSHA256: candidate.stackEvidenceSHA256)
                 else { throw OrdinaryStoredHistoryReadError.invalidRecord }
                 try Task.checkCancellation()
                 try TaskGuidanceLineageSQL.write(record, original: human, owner: owner, connection: connection)
@@ -94,7 +97,7 @@ extension DatabaseManager {
     package func readOrdinaryTaskGuidanceLineageBeforeHuman(_ newlyAuthored: TaskGuidanceStoredHumanObservation,
                                                            prompt: String) throws -> TaskGuidanceLineageRecord? {
         try Task.checkCancellation()
-        guard TaskGuidanceLineageRecord.isExplicitBareContinuation(prompt),
+        guard TaskGuidanceLineageRecord.isEligibleContinuationRequest(prompt),
               newlyAuthored.record.role == "user",
               newlyAuthored.record.content.utf8.elementsEqual(prompt.utf8),
               newlyAuthored.parts.count == 1, let textPart = newlyAuthored.parts.first,
@@ -123,7 +126,7 @@ extension DatabaseManager {
                     let extended = try TaskGuidanceLineageSQL.suffix(owner: newlyAuthored.owner, count: 5, connection: connection)
                     guard extended.count == 5,
                           let ancestor = try verifiedLineage(owner: newlyAuthored.owner, human: extended[4], answer: extended[3], connection: connection),
-                          ancestor.isPrevious(of: prior.plan) else { return }
+                          ancestor.isPrevious(of: prior.plan), ancestor.stackEvidenceSHA256 == prior.stackEvidenceSHA256 else { return }
                 }
                 try requireLineageStorage(newlyAuthored.storage, on: connection)
                 guard try PassiveVisualHistorySQL.readStamp(connection) == stamp else { return }
@@ -175,7 +178,7 @@ extension DatabaseManager {
         expectedStorage: LocalCommandStorageStamp, userID: String, assistantID: String,
         prompt: String, expected: TaskGuidanceLineageRecord,
         authored: TaskGuidanceStoredHumanObservation) throws -> Bool {
-        guard TaskGuidanceLineageRecord.isExplicitBareContinuation(prompt),
+        guard TaskGuidanceLineageRecord.isEligibleContinuationRequest(prompt),
               authored.owner == owner, authored.storage == expectedStorage,
               authored.record.id.utf8.elementsEqual(userID.utf8), authored.record.content.utf8.elementsEqual(prompt.utf8),
               authored.parts.count == 1, let part = authored.parts.first else { return false }

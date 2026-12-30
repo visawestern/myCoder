@@ -30,10 +30,9 @@ extension ChatPanelView {
         ordinaryGuidance: OrdinaryTaskGuidanceHostInput? = nil, capturedToolRoot: String? = nil,
         pointGuidance: PointTaskGuidanceDispatchInput? = nil, editorialDispatch: PointEditorialDispatchInput? = nil,
         capturedRoutedRegistry: CapturedRoutedProjectRegistryWitness? = nil,
-        capturedRoutedTargets: [RotationTarget]? = nil
+        capturedRoutedTargets: [RotationTarget]? = nil,
+        routedGuidanceAuthorize: (@MainActor @Sendable (RotationTarget) throws -> Void)? = nil
     ) async {
-        let baseURL = primary.baseURL
-        let apiKey = primary.apiKey
         let model = primary.model
         let phases = appState.environment.turnPhases
         let recoveryFence = captureOrdinaryRecoveryUIFence()
@@ -213,13 +212,9 @@ extension ChatPanelView {
                 sessionID: sendSessionID
             )
         }
-        executor.subagentLauncher = subagentLauncher(
-            projectRoot: projectRoot,
-            transport: routedSubagentTransport(fallback: .openAICompatible(baseURL: URL(string: baseURL) ?? URL(fileURLWithPath: "/"), apiKey: apiKey ?? "", model: model)),
-            sessionID: sendSessionID,
-            assistantID: assistantID,
-            allowedTools: Set(instruction.contract.names)
-        )
+        executor.subagentLauncher = taskToolSubagentLauncher(primary: primary, turn: turn, projectRoot: projectRoot,
+            instruction: instruction, preparedOrdinary: preparedOrdinary, ordinaryGuidance: ordinaryGuidance,
+            pointGuidance: pointGuidance, predecessor: ordinaryPredecessorScope)
         executor.expectedTaskGate = {
             DatabaseBridge.shared.allExpectedTasks().filter { $0.sessionID == sendSessionID }
         }
@@ -259,6 +254,7 @@ extension ChatPanelView {
                 try DirectRequestDispatch.validate(target, custom: custom, local: local)
                 try authorizeCapturedRoutedDispatch(target, registry: capturedRoutedRegistry, targets: capturedRoutedTargets,
                     turn: turn, toolRoot: capturedToolRoot, predecessor: ordinaryPredecessorScope)
+                try routedGuidanceAuthorize?(target)
                 if let preparedOrdinary {
                     try preparedOrdinary.admitDispatch(store: messageStore, phases: phases)
                     if let ordinaryGuidance, let guidanceDispatchFence {

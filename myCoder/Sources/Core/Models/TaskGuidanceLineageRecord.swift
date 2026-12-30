@@ -73,6 +73,7 @@ package struct TaskGuidanceLineagePlanEvidence: Codable, Hashable, Sendable {
         package let profileRaw: String
         package let recordSHA256: String
         package let rootRecordSHA256: String
+        package var stageTransition: TaskGuidanceExplicitStageTransition? = nil
     }
 
     package let previous: Previous?
@@ -84,7 +85,7 @@ package struct TaskGuidanceLineagePlanEvidence: Codable, Hashable, Sendable {
     private let originalDatabaseVisit: UUID
     package let originalSessionID: Data
     package let originalProjectRoot: Data?
-    private let verifiedStack: String?
+    package let verifiedStack: String?
     package let policyVersion: String
     package let selectorSHA256: String
     package let thaiMatcherSHA256: String
@@ -110,11 +111,15 @@ package struct TaskGuidanceLineagePlanEvidence: Codable, Hashable, Sendable {
         if let prior {
             guard let digest = prior.identitySHA256, prior.plan.current, prior.plan.rootTaskID != plan.receipt.taskOwner.taskID,
                   prior.plan.profileRaw == plan.receipt.recommendation.recommendedProfile.rawValue,
-                  prior.plan.stageContext == plan.receipt.stageContext, prior.plan.modeRaw == plan.receipt.mode.rawValue
+                  prior.plan.modeRaw == plan.receipt.mode.rawValue,
+                  prior.plan.verifiedStack.map({ Data($0.utf8) }) == (plan.receipt.recommendation.catalogHint?.verifiedStack).map({ Data($0.utf8) }),
+                  Self.permitsStageLink(from: prior.plan, to: plan.receipt.stageContext,
+                                       transition: plan.receipt.explicitStageTransition)
             else { return nil }
             self.init(plan: plan, previous: .init(rootTaskID: prior.plan.rootTaskID, previousTaskID: prior.plan.taskID,
                 profileRaw: prior.plan.profileRaw, recordSHA256: digest,
-                rootRecordSHA256: prior.plan.previous?.rootRecordSHA256 ?? digest))
+                rootRecordSHA256: prior.plan.previous?.rootRecordSHA256 ?? digest,
+                stageTransition: plan.receipt.explicitStageTransition))
         } else {
             self.init(plan: plan, previous: nil)
         }
@@ -126,7 +131,10 @@ package struct TaskGuidanceLineagePlanEvidence: Codable, Hashable, Sendable {
     /// - Dependencies: immutable card receipt and same-profile lineage.
     private init?(plan: TaskGuidanceCardPlan.Plan, previous: Previous?) {
         let receipt = plan.receipt
-        guard (receipt.recommendation.source == .continuationReceipt) == (previous != nil) else { return nil }
+        let inherited = receipt.recommendation.source == .continuationReceipt
+        let approved = receipt.explicitStageTransition != nil && receipt.recommendation.source == .explicitChoice
+        guard (inherited || approved) == (previous != nil),
+              receipt.explicitStageTransition == previous?.stageTransition else { return nil }
         self.previous = previous
         guard plan.blocks.map({ $0.receipt }) == receipt.orderedBlocks,
               plan.blocks.first?.receipt == TaskGuidanceCardPlan.invariantBlock.receipt
@@ -175,13 +183,15 @@ package struct TaskGuidanceLineagePlanEvidence: Codable, Hashable, Sendable {
         let historical = TaskGuidanceProfileSelection.ContinuationOwner(sceneID: originalSceneID,
             sceneVisit: originalSceneVisit, feedVisit: originalFeedVisit, databaseVisit: originalDatabaseVisit,
             sessionID: originalSessionID, projectRoot: originalProjectRoot, taskID: taskID)
-        let continuation = previous.flatMap { link in
-            TaskGuidanceProfile(rawValue: link.profileRaw).map {
+        let continuation: TaskGuidanceProfileSelection.ContinuationReceipt? = previous.flatMap { link in
+            guard link.stageTransition == nil else { return nil }
+            return TaskGuidanceProfile(rawValue: link.profileRaw).map {
                 TaskGuidanceProfileSelection.ContinuationReceipt(owner: historical, priorProfile: $0)
             }
         }
         let canonical = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: mode,
-            taskOwner: historical, context: stageContext, verifiedStack: verifiedStack, continuation: continuation)
+            taskOwner: historical, context: stageContext, verifiedStack: verifiedStack, continuation: continuation,
+            approvedStageTransition: previous?.stageTransition)
         return Self(plan: canonical, previous: previous) == self
     }
 
@@ -194,7 +204,9 @@ package struct TaskGuidanceLineagePlanEvidence: Codable, Hashable, Sendable {
             && originalProjectRoot.map({ !$0.isEmpty && $0.count <= 4096 && !$0.contains(0) }) != false
             && TaskGuidanceProfile(rawValue: profileRaw) != nil && AgentMode(rawValue: modeRaw) != nil
             && previous.map({ $0.rootTaskID != taskID && $0.previousTaskID != taskID
-                && $0.profileRaw == profileRaw && Self.validDigest($0.recordSHA256) && Self.validDigest($0.rootRecordSHA256) }) != false
+                && $0.profileRaw == profileRaw && Self.validDigest($0.recordSHA256) && Self.validDigest($0.rootRecordSHA256)
+                && ($0.stageTransition == nil || (stage == .technicalSpecification && softwareScope == .newProduct
+                    && modeRaw == AgentMode.plan.rawValue && profileRaw == TaskGuidanceProfile.projectArchitecture.rawValue)) }) != false
             && Self.validDigest(originalPromptSHA256) && Self.validDigest(canonicalGuidanceSHA256)
             && (1...4).contains(orderedBlocks.count) && selectedCardIDs.count <= 2
             && selectedCardIDs.allSatisfy { TaskGuidanceCardID(rawValue: $0) != nil }
@@ -203,6 +215,18 @@ package struct TaskGuidanceLineagePlanEvidence: Codable, Hashable, Sendable {
             && orderedBlocks.first?.sha256 == TaskGuidanceCardPlan.invariantBlock.receipt.textSHA256
             && orderedBlocks.allSatisfy { !$0.versionedID.isEmpty && $0.versionedID.utf8.count <= 128 && Self.validDigest($0.sha256) }
             && Set(orderedBlocks.map { $0.versionedID }).count == orderedBlocks.count
+    }
+
+    /// - Input: previous exact plan, proposed destination, optional explicit transition.
+    /// - Output: same stage for bare continuation, or the one authorized planning step.
+    /// - What: never advance based on an assistant answer or an unverified phase change.
+    /// - Dependencies: explicit stage vocabulary and original mode/profile.
+    package static func permitsStageLink(from prior: Self, to stage: TaskGuidanceStageContext,
+        transition: TaskGuidanceExplicitStageTransition?) -> Bool {
+        guard let transition else { return prior.stageContext == stage }
+        guard let mode = AgentMode(rawValue: prior.modeRaw), let profile = TaskGuidanceProfile(rawValue: prior.profileRaw)
+        else { return false }
+        return transition.destination(from: prior.stageContext, mode: mode, priorProfile: profile) == stage
     }
 
     /// - Input: exact bytes as text. Output: stable lowercase digest.
@@ -241,6 +265,7 @@ package struct TaskGuidanceLineageRecord: Codable, Hashable, Sendable {
     package let ledgerPayloadHash: Data
     package let answerSHA256: String
     package let appliedSystemSHA256: String
+    package let stackEvidenceSHA256: String?
 
     /// - Input: exact local ledger and pair identity supplied by Storage.
     /// - Output: validated persisted lineage value or nil.
@@ -250,7 +275,7 @@ package struct TaskGuidanceLineageRecord: Codable, Hashable, Sendable {
                   originalUserID: Data, assistantID: Data, userRowID: Int64, assistantRowID: Int64,
                   userCreatedAt: Int64, assistantCreatedAt: Int64, attemptID: UUID, ledgerIncarnation: UUID,
                   ledgerRevision: Int, bodyRevision: Int, authoredHash: Data, ledgerPayloadHash: Data,
-                  answerSHA256: String, appliedSystemSHA256: String) {
+                  answerSHA256: String, appliedSystemSHA256: String, stackEvidenceSHA256: String? = nil) {
         version = Self.currentVersion
         self.plan = plan
         self.sessionID = sessionID
@@ -270,6 +295,7 @@ package struct TaskGuidanceLineageRecord: Codable, Hashable, Sendable {
         self.ledgerPayloadHash = ledgerPayloadHash
         self.answerSHA256 = answerSHA256
         self.appliedSystemSHA256 = appliedSystemSHA256
+        self.stackEvidenceSHA256 = stackEvidenceSHA256
         guard current else { return nil }
     }
 
@@ -286,6 +312,8 @@ package struct TaskGuidanceLineageRecord: Codable, Hashable, Sendable {
             && authoredHash.count == 32 && ledgerPayloadHash.count == 32
             && TaskGuidanceLineagePlanEvidence.validDigest(answerSHA256)
             && TaskGuidanceLineagePlanEvidence.validDigest(appliedSystemSHA256)
+            && (plan.verifiedStack == nil) == (stackEvidenceSHA256 == nil)
+            && stackEvidenceSHA256.map(TaskGuidanceLineagePlanEvidence.validDigest) != false
     }
 
     /// - Input: this canonical local record. Output: deterministic digest of its typed persisted fields.
@@ -307,7 +335,9 @@ package struct TaskGuidanceLineageRecord: Codable, Hashable, Sendable {
         return link.recordSHA256 == identity && link.rootTaskID == plan.rootTaskID && link.previousTaskID == plan.taskID
             && link.rootRecordSHA256 == (plan.previous?.rootRecordSHA256 ?? identity)
             && link.profileRaw == plan.profileRaw && successor.profileRaw == plan.profileRaw
-            && successor.stageContext == plan.stageContext && successor.modeRaw == plan.modeRaw
+            && successor.verifiedStack.map({ Data($0.utf8) }) == plan.verifiedStack.map({ Data($0.utf8) })
+            && TaskGuidanceLineagePlanEvidence.permitsStageLink(from: plan, to: successor.stageContext,
+                transition: link.stageTransition) && successor.modeRaw == plan.modeRaw
     }
 
     /// - Input: exact identity bytes. Output: well-formed UTF-8 identifier.
@@ -316,6 +346,14 @@ package struct TaskGuidanceLineageRecord: Codable, Hashable, Sendable {
     private static func validIdentity(_ value: Data, allowEmpty: Bool = false) -> Bool {
         (allowEmpty || !value.isEmpty) && value.count <= 4096 && !value.contains(0)
             && String(data: value, encoding: .utf8).map({ Data($0.utf8) == value }) == true
+    }
+
+    /// - Input: exact current genuine human text.
+    /// - Output: true only for same-stage continuation or the narrowly explicit next-stage request.
+    /// - What: this is lexical preflight; previous completed owner/source and actual mode must still agree.
+    /// - Dependencies: independent bare/explicit stage vocabularies.
+    package static func isEligibleContinuationRequest(_ prompt: String) -> Bool {
+        isExplicitBareContinuation(prompt) || TaskGuidanceExplicitStageTransition.recognize(prompt) != nil
     }
 
     /// - Input: newly authored human text, not a model-generated continuation.

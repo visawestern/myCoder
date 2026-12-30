@@ -62,6 +62,8 @@ package enum TaskGuidanceOwnerReceipt {
         package let route: RouteIdentity
         package let stage: TaskGuidanceStageContext
         package let verifiedStack: Data?
+        package let stackEvidence: ProjectStackMetadataEvidence?
+        package var verifiedStackLabel: String? { verifiedStack.flatMap { String(data: $0, encoding: .utf8) } }
 
         /// - Input: existing R8 owner, actual backend/storage stamps, captured host settings.
         /// - Output: immutable guidance scope, never permission to act or select a chat.
@@ -72,7 +74,8 @@ package enum TaskGuidanceOwnerReceipt {
                       bridge: ObjectIdentifier, storedOwner: OrdinaryStoredHistoryOwner,
                       storage: LocalCommandStorageStamp, contextMode: ContextMode,
                       agentMode: AgentMode, route: RouteIdentity,
-                      stage: TaskGuidanceStageContext, verifiedStack: String?) {
+                      stage: TaskGuidanceStageContext, verifiedStack: String?,
+                      stackEvidence: ProjectStackMetadataEvidence? = nil) {
             let standalone = storedOwner.storedProjectID.utf8.elementsEqual(ChatSession.standaloneProjectKey.utf8)
             guard !owner.sessionID.isEmpty, !owner.sessionID.contains(0),
                   owner.sessionID == Data(storedOwner.sessionID.utf8),
@@ -91,6 +94,12 @@ package enum TaskGuidanceOwnerReceipt {
                       !verifiedStack.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
                 else { return nil }
             }
+            if let stackEvidence {
+                guard let verifiedStack, stackEvidence.matchesRegisteredOwner(storedOwner,
+                    storage: storage, root: owner.projectRoot),
+                      verifiedStack.utf8.elementsEqual(stackEvidence.verifiedStack.utf8) else { return nil }
+            }
+            self.stackEvidence = stackEvidence
             self.owner = owner
             self.backendProjectEpoch = backendProjectEpoch
             self.backendChatEpoch = backendChatEpoch
@@ -140,6 +149,19 @@ package enum TaskGuidanceOwnerReceipt {
         fileprivate init(pending: Pending, row: AuthoredRowIdentity) {
             self.pending = pending
             self.row = row
+        }
+        /// - Input: exactly retained original human prompt after the actual capture.
+        /// - Output: original persisted human row and display part witness, never a new human capture.
+        /// - What: a later delegated child write cannot borrow a recreated parent session or replacement human row.
+        /// - Dependencies: this authored observation and the original request digest.
+        package func guidedChildParentHuman(_ prompt: String) -> CapturedGuidedParentHumanWitness? {
+            guard let user = String(data: pending.human.rowID, encoding: .utf8),
+                  let part = row.textPartID.flatMap({ String(data: $0, encoding: .utf8) }),
+                  pending.matchesBeforeAdmission(scope: pending.scope, userID: user, prompt: prompt)
+            else { return nil }
+            return .init(owner: pending.scope.storedOwner, storage: pending.scope.storage, userID: user,
+                rowID: row.row.rowID, createdAtSeconds: row.row.createdAtSeconds,
+                displayPartID: part, rawPrompt: prompt, allowsCompiledContext: pending.scope.contextMode != .normal)
         }
         /// - Input: separately verified post-compiler point/orchestrator observation.
         /// - Output: true only for the original pre-compiler human incarnation and display part.

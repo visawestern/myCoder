@@ -32,7 +32,8 @@ struct RoutedToolTurnRunnerTests {
                     text: String?, writerAnswered: Bool) {
             finished.append((messageID, text, entries.count))
         }
-        func toolWorkingDirectory(sessionID: String?) -> String { "/tmp" }
+        func isCapturedReaderCurrent(_ scope: CapturedRoutedReaderScope) -> Bool { false }
+        func isCapturedReaderDirectRouteCurrent(_ target: RotationTarget) -> Bool { false }
     }
 
     @Test("Captured first writer and correction carry the exact refusal instead of completing an empty bubble")

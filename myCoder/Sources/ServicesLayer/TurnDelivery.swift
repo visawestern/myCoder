@@ -89,7 +89,8 @@ package enum TurnDelivery {
                       mcpTools: [MCPToolDescriptor] = [],
                       mcpUnavailable: [String] = [],
                       contextMode: ContextMode? = nil,
-                      capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil) -> Instruction {
+                      capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil,
+                      verifiedStageTransition: TaskGuidanceExplicitStageTransition? = nil) -> Instruction {
         // The captured context mode and workspace, not a lazy history window,
         // decide whether this is an ordinary chat without a selected project.
         let conversationFirst: Bool
@@ -102,7 +103,8 @@ package enum TurnDelivery {
             ?? TaskInstructionCatalog.isMyCoderRepository(projectRoot: projectRoot))
         let baseDecision = harness ?? TaskInstructionCatalog.harness(
             message: message, localPlan: localPlan,
-            previousRequest: previousRequest, isMyCoderProject: inMyCoder)
+            previousRequest: previousRequest, isMyCoderProject: inMyCoder,
+            verifiedStageTransition: agentMode == .plan ? verifiedStageTransition : nil)
         // Бюджет промпта по размеру модели (книга, п. 1.7): маленькой модели —
         // ядро и один профиль, большой — полный набор строк-процедур.
         let sizeClass = PromptSizeClass.from(contextLimitTokens: contextLimitTokens)
@@ -198,7 +200,9 @@ package enum TurnDelivery {
         // Архив: только релевантные ходу фрагменты из белого списка,
         // с бюджетом; ход без подходящих ничего не получает.
         let trimmedPrevious = previousRequest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let isContinuation = TaskHarnessCues.isContinuation(message) && !trimmedPrevious.isEmpty
+        let approvedStageSubject = agentMode == .plan && verifiedStageTransition != nil
+            && TaskGuidanceExplicitStageTransition.recognize(message) == verifiedStageTransition
+        let isContinuation = (TaskHarnessCues.isContinuation(message) || approvedStageSubject) && !trimmedPrevious.isEmpty
         let selection: PromptArchiveSelector.Selection?
         switch archive {
         case .automatic(let service):

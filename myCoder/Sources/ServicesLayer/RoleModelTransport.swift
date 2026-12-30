@@ -16,6 +16,7 @@ package struct RoleTransportContext: Sendable {
     package let agentMode: AgentMode
     /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
     package let quotaGate: QuotaGate?
+    package let requestDomain: RoleRequestDomain?
 
     package init(
         customProviders: [CustomProvider],
@@ -25,7 +26,8 @@ package struct RoleTransportContext: Sendable {
         webProviderIDs _: [String] = [],
         serverPort: Int,
         agentMode: AgentMode,
-        quotaGate: QuotaGate? = nil
+        quotaGate: QuotaGate? = nil,
+        requestDomain: RoleRequestDomain? = nil
     ) {
         self.customProviders = customProviders
         self.localProviders = localProviders
@@ -34,6 +36,7 @@ package struct RoleTransportContext: Sendable {
         self.serverPort = serverPort
         self.agentMode = agentMode
         self.quotaGate = quotaGate
+        self.requestDomain = requestDomain
     }
 }
 
@@ -79,7 +82,10 @@ package enum RoleTransportResolver {
         //    secure accessor the single-model route uses (audit ARCH-04).
         if let custom = context.customProviders.first(where: { $0.id == id }) {
             guard custom.isEnabled, custom.type.supportsDirectAPI else { return .unresolved }
-            let key = (custom.getSecureAPIKey() ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let credential: String?
+            if let domain = context.requestDomain { credential = domain.credentialLookup(custom) }
+            else { credential = custom.getSecureAPIKey() }
+            let key = (credential ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if custom.type == .acp && custom.acpEnabled {
                 return .acp(baseURL: custom.baseURL, apiKey: key, model: assignment.modelID)
             }

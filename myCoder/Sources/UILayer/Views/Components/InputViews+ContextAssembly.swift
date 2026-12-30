@@ -5,7 +5,7 @@ import MyCoderCore
 import MyCoderServices
 
 /// Appearance of the composer and chat journal. Explicit snapshots never use
-/// the app globals; the default retains live theme/language lookups.
+/// the app globals; the default retains the live theme and the window's language.
 package struct ContextAssemblyAppearance {
     private let palette: ThemePalette?
     private let language: AppLanguage?
@@ -15,12 +15,44 @@ package struct ContextAssemblyAppearance {
         self.language = language
     }
 
-    private init() {
-        palette = nil
-        language = nil
+    private init(palette: ThemePalette? = nil, language: AppLanguage? = nil) {
+        self.palette = palette
+        self.language = language
     }
 
     fileprivate static var application: Self { Self() }
+
+    /// - Input: the current window's language.
+    /// - Output: appearance with explicit locale, preserving an injected snapshot.
+    /// - What: do not consult another window's runtime language for visible copy.
+    /// - Dependencies: AppLanguage.
+    fileprivate func resolvingLanguage(_ windowLanguage: AppLanguage) -> Self {
+        .init(palette: palette, language: language ?? windowLanguage)
+    }
+
+    /// - Input: current generated stage line.
+    /// - Output: presentation copy in the resolved window language.
+    /// - What: preserve the stored value; localize only its display projection.
+    /// - Dependencies: ContextInterfaceCopy.
+    fileprivate func stage(_ value: String) -> String {
+        ContextInterfaceCopy.stage(value, language: language ?? LocalizationRuntime.currentLanguage)
+    }
+
+    /// - Input: recorded stage title.
+    /// - Output: presentation copy in the resolved window language.
+    /// - What: preserve the stored value; localize only its display projection.
+    /// - Dependencies: ContextInterfaceCopy.
+    fileprivate func stageTitle(_ value: String) -> String {
+        ContextInterfaceCopy.stageTitle(value, language: language ?? LocalizationRuntime.currentLanguage)
+    }
+
+    /// - Input: recorded automatic summary.
+    /// - Output: presentation copy in the resolved window language.
+    /// - What: preserve the stored value; localize only its display projection.
+    /// - Dependencies: ContextInterfaceCopy.
+    fileprivate func summary(_ value: String) -> String {
+        ContextInterfaceCopy.summary(value, language: language ?? LocalizationRuntime.currentLanguage)
+    }
 
     /// - Input: a color token of the injected palette.
     /// - Output: the corresponding SwiftUI color.
@@ -52,6 +84,62 @@ package struct ContextAssemblyAppearance {
     }
 }
 
+/// Each visible assembly Text has one stable layout slot. The optional
+/// debug witness samples that very Text's caption and actual allocated size;
+/// it neither creates another label nor changes the production text.
+enum ContextAssemblyLabelSlot: Hashable, Sendable {
+    case currentStage
+    case entryTitle(UUID)
+    case entryRequest(UUID)
+    case entryProcessing(UUID)
+    case entryResult(UUID)
+}
+
+#if DEBUG
+struct ContextAssemblyLabelRenderProbe: Sendable {
+    let observe: @MainActor @Sendable (ContextAssemblyLabelSlot, String, CGSize) -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var contextAssemblyLabelRenderProbe: ContextAssemblyLabelRenderProbe? = nil
+}
+
+private struct ContextAssemblyLabelGeometry: Equatable, Sendable {
+    let caption: String
+    let size: CGSize
+}
+#endif
+
+private struct ContextAssemblyVisibleLabel: View {
+    let caption: String
+    let slot: ContextAssemblyLabelSlot
+    #if DEBUG
+    @Environment(\.contextAssemblyLabelRenderProbe) private var probe
+    #endif
+
+    var body: some View {
+        let text = caption
+        #if DEBUG
+        // Capture values before the Sendable geometry transform; do not
+        // capture the actor-isolated view's dynamic environment.
+        let observationSlot = slot
+        if let probe {
+            Text(verbatim: text)
+                .onGeometryChange(for: ContextAssemblyLabelGeometry.self) { geometry in
+                    .init(caption: text, size: geometry.size)
+                } action: { sample in
+                    guard sample.size.width > 0, sample.size.height > 0 else { return }
+                    probe.observe(observationSlot, sample.caption, sample.size)
+                }
+        } else {
+            Text(verbatim: text)
+        }
+        #else
+        Text(verbatim: text)
+        #endif
+    }
+}
+
 /// The composer status line, turned into an upward spoiler over the full
 /// context-assembly journal (user directive 2026-11-07). One line shows what
 /// is happening right now; expanding it lists every action of the run, and
@@ -62,7 +150,9 @@ package struct ContextAssemblyStatusPanel: View {
     package var isCompiling: Bool = false
     package var currentStage: String = ""
     package var isLoadingMessages: Bool = false
-    private let appearance: ContextAssemblyAppearance
+    private let suppliedAppearance: ContextAssemblyAppearance
+    @Environment(\.contextInterfaceLanguage) private var windowLanguage
+    private var appearance: ContextAssemblyAppearance { suppliedAppearance.resolvingLanguage(windowLanguage) }
     @State private var isExpanded: Bool
     @State private var expandedEntryID: UUID?
 
@@ -75,7 +165,7 @@ package struct ContextAssemblyStatusPanel: View {
         self.isCompiling = isCompiling
         self.currentStage = currentStage
         self.isLoadingMessages = isLoadingMessages
-        self.appearance = appearance ?? .application
+        self.suppliedAppearance = appearance ?? .application
         _isExpanded = State(initialValue: startsExpanded)
     }
 
@@ -162,7 +252,7 @@ package struct ContextAssemblyStatusPanel: View {
                         .foregroundColor(log.hasProblems ? Color.mimo.warning : Color.mimo.success)
                 }
                 if isCompiling {
-                    Text(headerText)
+                    ContextAssemblyVisibleLabel(caption: headerText, slot: .currentStage)
                         .lineLimit(1)
                         .interfaceFont(size: 11)
                         .foregroundColor(appearance.color(\.textMuted))
@@ -181,15 +271,15 @@ package struct ContextAssemblyStatusPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HandCursorButtonStyle())
-        .help(log.summary.isEmpty ? appearance.text(.locContextAssemblyLog) : log.summary)
+        .help(log.summary.isEmpty ? appearance.text(.locContextAssemblyLog) : appearance.summary(log.summary))
     }
 
     private var headerText: String {
         if isCompiling {
-            return currentStage.isEmpty ? appearance.text(.locCompilingPointContext) : currentStage
+            return currentStage.isEmpty ? appearance.text(.locCompilingPointContext) : appearance.stage(currentStage)
         }
-        if !log.summary.isEmpty { return log.summary }
-        return currentStage.isEmpty ? appearance.text(.locCompilingPointContext) : currentStage
+        if !log.summary.isEmpty { return appearance.summary(log.summary) }
+        return currentStage.isEmpty ? appearance.text(.locCompilingPointContext) : appearance.stage(currentStage)
     }
 
     /// Всплывающая карточка журнала над строкой состояния. Живёт в overlay,
@@ -233,13 +323,28 @@ package struct ContextAssemblyEntryRow: View {
     package let entry: ContextAssemblyLogLogic.Entry
     package var isExpanded: Bool = false
     package let onToggle: () -> Void
-    private let appearance: ContextAssemblyAppearance
+    private let suppliedAppearance: ContextAssemblyAppearance
+    @Environment(\.contextInterfaceLanguage) private var windowLanguage
+    private var appearance: ContextAssemblyAppearance { suppliedAppearance.resolvingLanguage(windowLanguage) }
+
+    // Only identified host-stage rows have translatable generated captions.
+    // A foreign/opaque journal row may legitimately contain the very same words.
+    private static let hostStageKeys: Set<String> = [
+        ContextAssemblyLogLogic.requestKey, ContextAssemblyLogLogic.indexKey,
+        ContextAssemblyLogLogic.memoryKey, ContextAssemblyLogLogic.ledgerKey,
+        ContextAssemblyLogLogic.planningKey, ContextAssemblyLogLogic.systemKey,
+        ContextAssemblyLogLogic.impactKey, ContextAssemblyLogLogic.skillsKey,
+        ContextAssemblyLogLogic.graphKey, ContextAssemblyLogLogic.filesKey, ContextAssemblyLogLogic.packKey
+    ]
+    private var hostStage: Bool { Self.hostStageKeys.contains(entry.key) }
+    private var displayedTitle: String { hostStage ? appearance.stageTitle(entry.title) : entry.title }
+
 
     package init(entry: ContextAssemblyLogLogic.Entry, isExpanded: Bool = false,
                  appearance: ContextAssemblyAppearance? = nil, onToggle: @escaping () -> Void) {
         self.entry = entry
         self.isExpanded = isExpanded
-        self.appearance = appearance ?? .application
+        self.suppliedAppearance = appearance ?? .application
         self.onToggle = onToggle
     }
 
@@ -250,7 +355,7 @@ package struct ContextAssemblyEntryRow: View {
                     Image(systemName: statusIcon)
                         .interfaceFont(size: 10)
                         .foregroundColor(statusColor)
-                    Text(entry.title)
+                    ContextAssemblyVisibleLabel(caption: displayedTitle, slot: .entryTitle(entry.id))
                         .interfaceFont(size: 11, weight: .medium)
                         .foregroundColor(appearance.color(\.textPrimary))
                     Text(statusLabel)
@@ -275,9 +380,12 @@ package struct ContextAssemblyEntryRow: View {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 6) {
-                    detail(appearance.text(.locContextRequestLabel), entry.request)
-                    detail(appearance.text(.locContextProcessingLabel), entry.processing)
-                    detail(appearance.text(.locContextResultLabel), entry.result.isEmpty ? "—" : entry.result)
+                    detail(appearance.text(.locContextRequestLabel), entry.request, slot: .entryRequest(entry.id))
+                    detail(appearance.text(.locContextProcessingLabel),
+                           hostStage ? appearance.stage(entry.processing) : entry.processing,
+                           slot: .entryProcessing(entry.id))
+                    detail(appearance.text(.locContextResultLabel), entry.result.isEmpty ? "—" : entry.result,
+                           slot: .entryResult(entry.id))
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
@@ -287,16 +395,16 @@ package struct ContextAssemblyEntryRow: View {
 
     /// Одна подпись раскрытой записи журнала.
     ///
-    /// - Input: заголовок поля и его текст.
-    /// - Output: вертикальный блок «подпись + значение».
+    /// - Input: field label, exact body and its layout observation slot.
+    /// - Output: vertical label and actual visible Text.
     /// - What: показывает, что запрошено, как обработано и что вернулось.
-    /// - Dependencies: нет.
-    private func detail(_ label: String, _ body: String) -> some View {
+    /// - Dependencies: ContextAssemblyVisibleLabel.
+    private func detail(_ label: String, _ body: String, slot: ContextAssemblyLabelSlot) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .interfaceFont(size: 10, weight: .semibold)
                 .foregroundColor(appearance.color(\.textMuted))
-            Text(body)
+            ContextAssemblyVisibleLabel(caption: body, slot: slot)
                 .interfaceFont(size: 10, design: .monospaced)
                 .foregroundColor(appearance.color(\.textSecondary))
                 .textSelection(.enabled)

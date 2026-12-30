@@ -292,7 +292,8 @@ enum MessageSearchUpdateTrigger {
     ///   initialization runs on existing as well as fresh databases. Ordinary
     ///   usage writes and same-text saves don't rewrite the FTS index.
     /// - Dependencies: SQLite transaction and sqlite_master.
-    static func install(on db: Connection, name: String, messagesTable: String, searchTable: String) throws {
+    static func install(on db: Connection, name: String, messagesTable: String, searchTable: String,
+                        callerOwnsTransaction: Bool = false) throws {
         let trigger = quoted(name)
         let messages = quoted(messagesTable)
         let search = quoted(searchTable)
@@ -314,12 +315,17 @@ enum MessageSearchUpdateTrigger {
             return
         }
         guard current != definition else { return }
-        try db.transaction(.immediate) {
-            // A second opener may have finished while this one waited for SQLite's write lock.
+        /// - Input: this obsolete trigger while SQLite's writer lock is held.
+        /// - Output: its modern replacement, or no change if another opener already installed it.
+        /// - What: the project preflight already owns an immediate transaction; never begin a nested transaction.
+        /// - Dependencies: exact trigger definition and existing SQLite writer lock.
+        func replace() throws {
             guard (try db.scalar(inspect, name) as? String) != definition else { return }
             try db.execute("DROP TRIGGER IF EXISTS main.\(trigger)")
             try db.execute(definition)
         }
+        if callerOwnsTransaction { try replace() }
+        else { try db.transaction(.immediate, block: replace) }
     }
 
     /// - Input: a SQLite schema identifier.

@@ -95,7 +95,12 @@ extension ChatPanelView {
         // существующей активной цели при этом достраивается при пустом плане.
         guard !Task.isCancelled, queuedWasAdmitted else { return }
         await persistOrdinaryCompletionLineage(candidate)
-        if candidate.dispatchedGuidance == nil { await ensureOrchestratorGoal(sessionID: gateSessionID, request: text) }
+        let goalOwner = captureLegacyGoalReviewOwner(candidate, sessionID: gateSessionID, predecessor: predecessor,
+            contextMode: reviewContextMode, agentMode: reviewAgentMode, bridge: reviewBridge)
+        let goalLifetime = goalOwner.map { legacyGoalReviewLifetime($0) }
+        if let goalOwner, let goalLifetime, goalOwner.terminal.phase == .finished {
+            await ensureOrchestratorGoal(owner: goalOwner, lifetime: goalLifetime, request: text)
+        }
         // Одна цепочка продолжений на ход (оркестрация, 2026-12-15): если
         // приёмщик вернул работу на доработку, вложенный ход уже прошёл и
         // приёмку, и проверку цели по своему итоговому ответу. Повторная
@@ -110,7 +115,9 @@ extension ChatPanelView {
         if let turn = candidate.turn, appState.environment.turnPhases.turn(for: turn.sessionID) == turn {
             announceCompletion(sessionID: turn.sessionID)
         }
-        if candidate.dispatchedGuidance == nil { await runGoalVerification(sessionID: gateSessionID, noProgressCount: goalVerifyDepth) }
+        if let goalOwner, let goalLifetime, goalLifetime.check() {
+            await runGoalVerification(owner: goalOwner, lifetime: goalLifetime, noProgressCount: goalVerifyDepth)
+        }
     }
 
     /// Создаёт цель оркестратора, если её ещё нет.
@@ -123,23 +130,16 @@ extension ChatPanelView {
     ///   `OrchestratorGoalPlanner`.
     /// - Dependencies: `OrchestratorGoalLogic.shouldAutoCreate`,
     ///   `OrchestratorGoalPlanService`, `GoalStore`, `GoalContextLogic`.
-    package func ensureOrchestratorGoal(sessionID: String?, request: String) async {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let decision = await MainActor.run { () -> (mode: ContextMode, context: GoalContext, hasActive: Bool, emptyPlanGoal: UserGoal?)? in
-            guard let sessionID, !sessionID.isEmpty else { return nil }
-            let session = appState.sessions.first(where: { $0.id == sessionID })
-            let context = GoalContextLogic.context(
-                chatID: sessionID,
-                sessionDirectory: session?.directory,
-                selectedWorkspacePath: appState.selectedWorkspace?.path)
-            let visible = GoalContextLogic.visibleGoals(
-                GoalStore.load(homeDirectory: home), context: context)
-            let activeGoal = visible.first { $0.state == .active }
-            let hasActive = activeGoal != nil
-            let emptyPlanGoal = activeGoal.flatMap { $0.plan.isEmpty ? $0 : nil }
-            return (appState.effectiveContextMode, context, hasActive, emptyPlanGoal)
-        }
-        guard let decision else { return }
+    @MainActor func ensureOrchestratorGoal(owner: LegacyGoalReviewOwner, lifetime: LegacyQualityReviewLifetime,
+                                           request: String) async {
+        guard lifetime.check(), owner.terminal.phase == .finished else { return }
+        let home = owner.registryHomeDirectory
+        let sessionID: String? = owner.sessionID
+        let context = owner.context
+        let activeGoal = GoalContextLogic.visibleGoals(GoalStore.load(homeDirectory: home), context: context)
+            .first { $0.state == .active }
+        let decision = (mode: owner.contextMode.effectiveMode, context: context, hasActive: activeGoal != nil,
+                        emptyPlanGoal: activeGoal.flatMap { $0.plan.isEmpty ? $0 : nil })
 
         // Уже стоящая активная цель с пустым планом — данные есть (сама
         // задача), но панель показывает «план пуст»; в оркестраторе план
@@ -150,10 +150,12 @@ extension ChatPanelView {
                hasActiveGoal: decision.hasActive,
                activePlanIsEmpty: emptyPlanGoal.plan.isEmpty,
                request: emptyPlanGoal.title) {
-            if await OrchestratorGoalPlanService.healEmptyPlan(
-                of: emptyPlanGoal,
-                language: appState.appLanguage,
-                homeDirectory: home) {
+            let plan = await planLegacyGoalSteps(request: emptyPlanGoal.title, language: appState.appLanguage,
+                                                 lifetime: lifetime)
+            guard lifetime.check(), !plan.isEmpty,
+                  GoalStore.load(homeDirectory: home).first(where: { $0.id == emptyPlanGoal.id }) == emptyPlanGoal
+            else { return }
+            if (try? GoalStore.updatePlan(id: emptyPlanGoal.id, plan: plan, homeDirectory: home)) == true { // best-effort: leave the actual goal unchanged if persistence fails.
                 GoalService.notifyChanged()
             }
             return
@@ -165,18 +167,16 @@ extension ChatPanelView {
             request: request)
         else { return }
 
-        var plan = await OrchestratorGoalPlanner.planSteps(
-            request: request, language: appState.appLanguage)
-        guard !plan.isEmpty else { return }
+        var plan = await planLegacyGoalSteps(request: request, language: appState.appLanguage, lifetime: lifetime)
+        guard lifetime.check(), !plan.isEmpty else { return }
         let goalTitle = OrchestratorGoalLogic.title(for: request)
         // Ленивый подплан первого пункта — сразу при создании цели, чтобы
         // стартовый ход уже шёл по конкретным подшагам выполнения.
         if var first = plan.first {
             let subRequest = OrchestratorGoalPlanService.subplanRequest(
                 goalTitle: goalTitle, itemTitle: first.title, language: appState.appLanguage)
-            let subtasks = await OrchestratorGoalPlanner.planSteps(
-                request: subRequest, language: appState.appLanguage)
-                .filter {
+            let subtasks = await planLegacyGoalSteps(request: subRequest, language: appState.appLanguage,
+                                                     lifetime: lifetime).filter {
                     $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         != first.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 }
@@ -191,10 +191,14 @@ extension ChatPanelView {
             state: .active,
             projectPath: decision.context.projectPath,
             chatID: decision.context.chatID)
-        guard (try? GoalStore.upsert(goal, homeDirectory: home)) != nil else { return }
+        guard lifetime.check(),
+              !GoalContextLogic.visibleGoals(GoalStore.load(homeDirectory: home), context: owner.context)
+                  .contains(where: { $0.state == .active }),
+              (try? GoalStore.upsert(goal, homeDirectory: home)) != nil else { return }
         GoalService.notifyChanged()
-        if let sessionID {
+        if let sessionID, lifetime.check() {
             await MainActor.run {
+                guard lifetime.check() else { return }
                 messageStore.append(
                     Message(id: UUID().uuidString, role: .system,
                             content: OrchestratorGoalPlanService.goalCreatedNote(
@@ -221,66 +225,20 @@ extension ChatPanelView {
     /// - Input: `sessionID` — String?, `noProgressCount` — Int
     /// - Output: нет
     /// - What: Post-turn ЦЕЛЬ auto-verification. After the assistant's answer is complete, an internal model acts as devil's advocate and checks whether the active goal's plan steps are REALLY done. When not complete, a continuation prompt («продолжай по плану, обнови прогресс») is injected and the turn auto-continues. When complete, the goal is marked done. Honest by construction: no active goal, an unfinished turn, or a missing internal model all skip quietly instead of inventing a verdict.
-    /// - Dependencies: `FileManager.default`, `DatabaseBridge.shared`, `GoalContextLogic.context`, `GoalContextLogic.visibleGoals`, `GoalStore.load`, `GoalCyclePolicy.chatMissingReason`
-    package func runGoalVerification(sessionID: String?, noProgressCount: Int) async {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        // Чат, в котором работает цель, удалён (например, через API), но
-        // цель осталась активной: без этой проверки авто-продолжение
-        // мололо бы вхолостую, а сообщения писались бы в несуществующий чат
-        // (инцидент 2026-12-07). Цель ставится на паузу с причиной.
-        if let sessionID,
-           DatabaseBridge.shared.sessionExistence(id: sessionID) == false {
-            let context = GoalContextLogic.context(
-                chatID: sessionID, sessionDirectory: nil,
-                selectedWorkspacePath: appState.selectedWorkspace?.path)
-            let orphanGoals = GoalContextLogic.visibleGoals(
-                GoalStore.load(homeDirectory: home), context: context)
-            await pauseGoalForStall(
-                sessionID: sessionID, goals: orphanGoals, home: home,
-                reason: GoalCyclePolicy.chatMissingReason,
-                announceInChat: false)
-            return
+    /// - Dependencies: exact retained terminal, original saved context, GoalStore and scoped internal review.
+    @MainActor func runGoalVerification(owner: LegacyGoalReviewOwner, lifetime: LegacyQualityReviewLifetime,
+                                        noProgressCount: Int) async {
+        guard lifetime.check() else { return }
+        let home = owner.registryHomeDirectory
+        let sessionID: String? = owner.sessionID
+        let goals = GoalContextLogic.visibleGoals(GoalStore.load(homeDirectory: home), context: owner.context)
+        let turn: (answer: String, isError: Bool, isStopped: Bool)
+        switch owner.terminal.phase {
+        case .cancelled: turn = (owner.evidence, false, true)
+        case .failed: turn = (owner.evidence, true, false)
+        case .finished: turn = (owner.evidence, false, false)
+        default: return
         }
-        let session = await MainActor.run { () -> ChatSession? in
-            guard let sessionID,
-                  let session = appState.sessions.first(where: { $0.id == sessionID }) else {
-                return nil
-            }
-            return session
-        }
-        let context = await MainActor.run {
-            GoalContextLogic.context(
-                chatID: sessionID,
-                sessionDirectory: session?.directory,
-                selectedWorkspacePath: appState.selectedWorkspace?.path
-            )
-        }
-        let goals = GoalContextLogic.visibleGoals(
-            GoalStore.load(homeDirectory: home),
-            context: context
-        )
-
-        // The turn must be fully finished: an unfinished turn has no final
-        // answer to verify.
-        let turn = await MainActor.run { () -> (answer: String, isError: Bool, isStopped: Bool)? in
-            guard !appState.isStreaming,
-                  appState.pendingQuestionRequest?.sessionID != sessionID else { return nil }
-            let messages = sessionID.flatMap { messageStore.messages(in: $0) } ?? []
-            guard let last = messages.last(where: {
-                $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
-            }) else { return nil }
-            let phases = appState.environment.turnPhases
-            let phase = phases.turn(for: sessionID)?.assistantID == last.id ? phases.phase(for: sessionID) : nil
-            let evidence = TurnToolEvidence.evidenceText(parts: last.parts, fallbackContent: last.content)
-            switch phase {
-            case .cancelled: return (evidence, false, true)
-            case .failed: return (evidence, true, false)
-            default:
-                return (evidence, GoalCyclePolicy.isFailedTurn(answer: last.content),
-                        GoalCyclePolicy.isStoppedTurn(answer: last.content))
-            }
-        }
-        guard let turn else { return }
 
         // Пользовательский Stop — пауза сразу, без продолжений и вердикта:
         // раньше такой ход считался «ошибкой» и цикл дожигал 5 продолжений
@@ -288,7 +246,7 @@ extension ChatPanelView {
         if turn.isStopped {
             await pauseGoalForStall(
                 sessionID: sessionID, goals: goals, home: home,
-                reason: GoalCyclePolicy.userStoppedReason)
+                reason: GoalCyclePolicy.userStoppedReason, lifetime: lifetime)
             return
         }
 
@@ -297,16 +255,17 @@ extension ChatPanelView {
         // (директива 2026-11-09). Нормальный ответ модели никогда не
         // приближает к остановке — даже если план не изменился.
         if turn.isError {
+            guard lifetime.check(), goals.contains(where: { $0.state == .active }) else { return }
             let next = GoalCyclePolicy.failure(afterFailureCount: noProgressCount)
             if GoalCyclePolicy.shouldStopAfterNoProgress(failureCount: next) {
-                await pauseGoalForStall(sessionID: sessionID, goals: goals, home: home)
+                await pauseGoalForStall(sessionID: sessionID, goals: goals, home: home, lifetime: lifetime)
             } else {
                 await sendDirectly(
                     text: GoalVerificationPromptBuilder.continuationMessage(language: appState.appLanguage),
                     files: [],
                     agentModeOverride: nil,
                     sessionID: sessionID,
-                    goalVerifyDepth: next
+                    goalVerifyDepth: next, capturedPredecessor: owner.predecessor, predecessorWasCaptured: true
                 )
             }
             return
@@ -319,12 +278,17 @@ extension ChatPanelView {
         if GoalCyclePolicy.verificationDecision(
             hasActiveGoal: true,
             planIsComplete: GoalPlanStatusLogic.isComplete(goal.plan)) == .closeGoal {
-            await finishGoal(goal, sessionID: sessionID, home: home)
+            await finishGoal(goal, sessionID: sessionID, home: home, owner: owner, lifetime: lifetime)
             return
         }
 
-        let outcome = await TurnSupportModels.live.goalVerifier.verify(
-            goal: goal, lastAssistantText: turn.answer, language: appState.appLanguage)
+        let verifier = GoalVerificationService(transport: { system, user in
+            try await completeLegacyGoalReview([DirectChatMessage(role: "system", content: system),
+                DirectChatMessage(role: "user", content: user)], lifetime: lifetime)
+        })
+        let outcome = await verifier.verify(goal: goal, lastAssistantText: turn.answer, language: appState.appLanguage)
+        guard lifetime.check(), GoalStore.load(homeDirectory: home).first(where: { $0.id == goal.id }) == goal
+        else { return }
 
         // Помечаем прогресс: план обновляется по вердикту (done для
         // подтверждённых шагов, in_progress для текущих).
@@ -342,14 +306,14 @@ extension ChatPanelView {
         // функции (live-дефект 2026-11-09: dflash-анализ завершился вердиктом
         // complete, но цель встала на паузу «лимит исчерпан»).
         if outcome.verdict.complete {
-            await finishGoal(goal, sessionID: sessionID, home: home)
+            await finishGoal(goal, sessionID: sessionID, home: home, owner: owner, lifetime: lifetime)
             return
         }
 
         // Not complete → status note + auto-continue with the continuation prompt.
-        guard let continuation = outcome.continuation else { return }
+        guard lifetime.check(), let continuation = outcome.continuation else { return }
         await MainActor.run {
-            if let sessionID {
+            if let sessionID, lifetime.check() {
                 messageStore.append(
                     Message(id: UUID().uuidString, role: .system,
                             content: "🎯 \(goal.title): \(outcome.verdict.reason)",
@@ -373,8 +337,9 @@ extension ChatPanelView {
         if let activeItem,
            let subtasks = await OrchestratorGoalPlanService.ensureSubplan(
                goalID: goal.id, itemTitle: activeItem.title, goalTitle: goal.title,
-               language: appState.appLanguage, homeDirectory: home),
-           !subtasks.isEmpty {
+               language: appState.appLanguage, homeDirectory: home, planner: { request, language in
+                   await planLegacyGoalSteps(request: request, language: language, lifetime: lifetime)
+               }), lifetime.check(), !subtasks.isEmpty {
             GoalService.notifyChanged()
             projectGoalPlanToChat(goalID: goal.id, home: home)
             let subLines = subtasks.enumerated().map {
@@ -384,12 +349,13 @@ extension ChatPanelView {
                 itemTitle: activeItem.title, language: appState.appLanguage)
             continuationText += "\n\n\(heading)\n\(subLines)"
         }
+        guard lifetime.check() else { return }
         await sendDirectly(
             text: continuationText,
             files: [],
             agentModeOverride: nil,
             sessionID: sessionID,
-            goalVerifyDepth: nextCount
+            goalVerifyDepth: nextCount, capturedPredecessor: owner.predecessor, predecessorWasCaptured: true
         )
     }
 
@@ -402,14 +368,15 @@ extension ChatPanelView {
     ///   complete через todo-sync: помечает цель done, уведомляет UI и
     ///   запускает итоговую проверку (или останавливает всё для итоговой).
     /// - Dependencies: `GoalStore`, `GoalFinalizationLogic`, `GoalLauncher`.
-    package func finishGoal(_ goal: UserGoal, sessionID: String?, home: URL) async {
+    @MainActor func finishGoal(_ goal: UserGoal, sessionID: String?, home: URL,
+                                owner: LegacyGoalReviewOwner, lifetime: LegacyQualityReviewLifetime) async {
         // Оркестратор-адвокат: перед закрытием — сводный отчёт с оценкой по
         // каждому пункту. Ниже 95/100 — цель не закрывается, пункты уходят
         // на исправление (подробности — GoalCompletionReportLogic).
-        if await assessGoalCompletionBeforeFinish(goal: goal, sessionID: sessionID) == false {
-            return
-        }
-        guard !Task.isCancelled,
+        guard lifetime.check(),
+              await assessGoalCompletionBeforeFinish(goal: goal, sessionID: sessionID, owner: owner, lifetime: lifetime)
+        else { return }
+        guard lifetime.check(),
               (try? GoalStore.settleActive(id: goal.id, reason: nil, homeDirectory: home)) == true else { return }
         // UI обязан увидеть новое состояние сразу: иначе кнопки
         // паузы/стопа остаются «зависшими» у завершённой цели.
@@ -417,6 +384,7 @@ extension ChatPanelView {
 
         // The same tested action list drives both branches; adding a new
         // finalization step must update the pure coordinator first.
+        guard lifetime.check() else { return }
         let finalizationSteps = GoalFinalizationLogic.actions(for: goal)
         if finalizationSteps.contains(.startFinal) {
             // Последнее действие выполненной цели — автоматически
@@ -424,7 +392,7 @@ extension ChatPanelView {
             // (директива 2026-11-14).
             let finalGoal = GoalFinalizationLogic.finalGoal(
                 for: goal,
-                context: appState.goalContext(for: sessionID)
+                context: owner.context
             )
             _ = try? GoalStore.upsert(finalGoal, homeDirectory: home)
             _ = appState.environment.launchWorkspaceGoal(
@@ -480,19 +448,19 @@ extension ChatPanelView {
     /// - Output: нет
     /// - What: Поставить активную цель на паузу с причиной стагнации (лимит 5 безрезультатных попыток подряд — ошибочные/пустые ответы модели — исчерпан). `reason` позволяет закрывать и чат-удалённые цели; `announceInChat` выключается для удалённого чата (писать в него незачем).
     /// - Dependencies: `UserGoal`, `GoalCyclePolicy.stallReason`, `GoalStore.setState`, `GoalStore.setLastError`, `Message`
-    package func pauseGoalForStall(sessionID: String?, goals: [UserGoal], home: URL,
+    @MainActor func pauseGoalForStall(sessionID: String?, goals: [UserGoal], home: URL,
                            reason: String = GoalCyclePolicy.stallReason,
-                           announceInChat: Bool = true) async {
-        guard let goal = goals.first(where: { $0.state == .active }) else { return }
+                           announceInChat: Bool = true, lifetime: LegacyQualityReviewLifetime? = nil) async {
+        guard lifetime?.check() != false, let goal = goals.first(where: { $0.state == .active }) else { return }
         guard (try? GoalStore.settleActive(id: goal.id, reason: reason, homeDirectory: home)) == true else { return }
         GoalService.notifyChanged()
         if reason != GoalCyclePolicy.userStoppedReason {
             announceCompletion(sessionID: goal.chatID ?? sessionID, terminalID: goal.id)
         }
         let chatID = goal.chatID ?? sessionID
-        guard announceInChat else { return }
+        guard announceInChat, lifetime?.check() != false else { return }
         await MainActor.run {
-            if let chatID {
+            if let chatID, lifetime?.check() != false {
                 messageStore.append(
                     Message(id: UUID().uuidString, role: .system,
                             content: "🎯 \(goal.title): \(reason)",
@@ -515,30 +483,13 @@ extension ChatPanelView {
     /// в пузыре сообщения, отмена родительского хода отменяет все узлы).
     /// Зависимости: `buildRoutedTurnSnapshot`, `RoutedTurnExecutor`,
     /// `AppState.recordRouteJournalEntry`, `MessageStore.deliverRoutedTextReply`.
-    /// - Input: `assistantID` — String, `sendSessionID` — String?, `request` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentMode` — AgentMode
+    /// - Input: exact assistant turn and the already resolved text-only route snapshot.
     /// - Output: нет
-    /// - What: M1: executes the whole per-role route graph for one send and writes the honest outcome into the assistant message: final text per status, node journal, aggregated usage, per-node route chips and raw responses.
-    /// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `AppEnvironment.console`, `RoutedTurnExecutor.run`, `MessageStore.deliverRoutedTextReply`
-    package func runRoutedTurn(
-        assistantID: String,
-        sendSessionID: String?,
-        turn: TurnPhaseCenter.Turn,
-        request: String,
-        files: [FileInfo],
-        images: [ClipboardImage],
-        agentMode: AgentMode
-    ) async {
-        if let sid = sendSessionID ?? messageStore.currentSessionID {
+    /// - What: M1: executes the whole text-only per-role graph for the original route, never rebuilding it from mutable UI state.
+    /// - Dependencies: `RoutedTurnSnapshot`, `AppEnvironment.console`, `RoutedTurnExecutor.run`, `MessageStore.deliverRoutedTextReply`
+    package func runRoutedTurn(assistantID: String, turn: TurnPhaseCenter.Turn, snapshot: RoutedTurnSnapshot) async {
+        if let sid = turn.sessionID {
             appState.environment.console.store.log(sessionID: sid, "routed turn start")
-        }
-        let snapshot = await MainActor.run {
-            buildRoutedTurnSnapshot(
-                sessionID: sendSessionID,
-                request: request,
-                agentMode: agentMode,
-                files: files,
-                images: images
-            )
         }
         // The graph runs inside this Task: cancelling the turn (Stop) cancels
         // the task and therefore every pending node — the runner checks

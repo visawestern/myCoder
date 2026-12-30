@@ -1,4 +1,6 @@
 import Foundation
+import MyCoderCore
+import MyCoderServices
 
 /// Completion gate in orchestrator mode: when the devil's-advocate verdict
 /// says the goal is done, the orchestrator still scores every plan item.
@@ -17,31 +19,24 @@ extension ChatPanelView {
     ///   вслепую (F-GO-5).
     /// - Dependencies: `GoalCompletionAssessor`, `GoalCompletionReportLogic`,
     ///   `GoalStore`, `TurnToolEvidence`.
-    package func assessGoalCompletionBeforeFinish(goal: UserGoal, sessionID: String?) async -> Bool {
-        guard appState.runsDevilsAdvocate else { return true }
-        let home = FileManager.default.homeDirectoryForCurrentUser
+    @MainActor func assessGoalCompletionBeforeFinish(goal: UserGoal, sessionID: String?,
+        owner: LegacyGoalReviewOwner, lifetime: LegacyQualityReviewLifetime) async -> Bool {
+        guard lifetime.check() else { return false }
+        guard ContextModeLogic.runsDevilsAdvocate(owner.contextMode.effectiveMode) else { return true }
+        let home = owner.registryHomeDirectory
         guard let fresh = GoalStore.load(homeDirectory: home).first(where: { $0.id == goal.id }),
               !fresh.plan.isEmpty else { return true }
-
-        let turn = await MainActor.run { () -> (answer: String, evidence: String)? in
-            guard !appState.isStreaming,
-                  let sessionID, !sessionID.isEmpty,
-                  let last = messageStore.messages(in: sessionID).last(where: {
-                      $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
-                  }) else { return nil }
-            return (last.content, TurnToolEvidence.toolsSection(parts: last.parts))
-        }
-        guard let turn else { return true }
-
-        let report = await GoalCompletionAssessor().assess(
-            goal: fresh,
-            lastAssistantText: turn.answer,
-            toolEvidence: turn.evidence,
+        let assessor = GoalCompletionAssessor(complete: { system, user in
+            try await completeLegacyGoalReview([DirectChatMessage(role: "system", content: system),
+                DirectChatMessage(role: "user", content: user)], lifetime: lifetime, rounds: 1)
+        })
+        let report = await assessor.assess(goal: fresh, lastAssistantText: owner.answer, toolEvidence: owner.toolEvidence,
             language: appState.appLanguage,
-            retries: reviewRetries(sessionID: sessionID)
-        )
+            retries: reviewRetries(sessionID: sessionID, turn: owner.terminal.turn, isCurrent: { lifetime.check() }))
+        guard lifetime.check() else { return false }
         clearReviewStatus(sessionID: sessionID)
-        guard !Task.isCancelled else { return false }
+        guard lifetime.check(), GoalStore.load(homeDirectory: home).first(where: { $0.id == fresh.id }) == fresh
+        else { return false }
         guard let report else {
             // Оценщик не ответил или ответ не разобран: НЕ закрываем цель как
             // выполненную без оценки (F-GO-5) — пауза с честной причиной
@@ -75,13 +70,14 @@ extension ChatPanelView {
                 goalTitle: fresh.title, evaluation: evaluation, exhausted: exhausted),
             sessionID: sessionID)
 
+        guard lifetime.check() else { return false }
         applyCompletionNotes(evaluation: evaluation, goal: fresh, home: home,
                              reopenDeficient: !exhausted)
         GoalService.notifyChanged()
         projectGoalPlanToChat(goalID: fresh.id, home: home)
 
         if exhausted {
-            guard (try? GoalStore.settleActive(id: fresh.id, reason: GoalCompletionReportLogic.exhaustedErrorText(),
+            guard lifetime.check(), (try? GoalStore.settleActive(id: fresh.id, reason: GoalCompletionReportLogic.exhaustedErrorText(),
                                                 homeDirectory: home)) == true else { return false }
             announceCompletion(sessionID: fresh.chatID ?? sessionID, terminalID: fresh.id)
             GoalService.notifyChanged()
@@ -89,12 +85,13 @@ extension ChatPanelView {
             return false
         }
 
+        guard lifetime.check() else { return false }
         await sendDirectly(
             text: GoalCompletionReportLogic.reworkPrompt(evaluation: evaluation),
             files: [],
             agentModeOverride: nil,
             sessionID: sessionID,
-            goalVerifyDepth: 0
+            goalVerifyDepth: 0, capturedPredecessor: owner.predecessor, predecessorWasCaptured: true
         )
         return false
     }

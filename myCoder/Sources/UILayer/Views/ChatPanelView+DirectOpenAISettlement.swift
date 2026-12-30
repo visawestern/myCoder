@@ -96,7 +96,7 @@ extension ChatPanelView {
     ) -> Bool {
         let phases = appState.environment.turnPhases
         if let terminal {
-            return messageStore.deliverTerminalAssistantReply(
+            let delivered = messageStore.deliverTerminalAssistantReply(
                 for: turn, phases: phases, ordinaryTerminal: phases.committedOrdinaryTerminalState(for: turn),
                 finish: {
                     let effective: TurnPhase = terminal == .finished && !messageStore.ordinaryTerminalPresentationSaved($0)
@@ -104,6 +104,8 @@ extension ChatPanelView {
                         : terminal
                     return appState.endGeneration($0, phase: effective)
                 }, fill: fill)
+            if delivered { ChatCompletionCandidate.current?.observeGoalSettlement(turn, phases: phases) }
+            return delivered
         }
         return messageStore.updateLiveAssistantReply(for: turn, phases: phases, fill: fill)
     }

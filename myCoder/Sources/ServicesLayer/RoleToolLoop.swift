@@ -32,6 +32,30 @@ package enum RoleToolAccess {
         }
     }
 
+    // These historical "read" names do not use the captured role's retained
+    // storage owner: todo/task load a global/default plan manager, and graph
+    // search/symbol lookup may open or update an index. They are not part of
+    // automatic registered-role reads until exact read-only adapters exist.
+    private static let unboundStorageTools: Set<String> = [
+        "todo_read", "task_list", "code_search", "read_symbol"
+    ]
+
+    /// - Input: original role's proposed automatic tool names.
+    /// - Output: only the verified registered-reader builtin routes.
+    /// - What: deny unbound storage/index operations before schema rendering or any tool backend call.
+    /// - Dependencies: existing read-only roles and exact builtin names.
+    package static func capturedReaderTools(_ proposed: Set<String>) -> Set<String> {
+        proposed.intersection(projectReadTools.union(webReadTools)).subtracting(unboundStorageTools)
+    }
+
+    /// - Input: assigned role and proposed names.
+    /// - Output: its exact supported subset, never another role's web or write capabilities.
+    /// - What: same deny-only set for the actual role prompt and physical executor.
+    /// - Dependencies: capturedReaderTools and the pre-existing role access table.
+    package static func capturedReaderTools(for role: ModelRole, proposed: Set<String>) -> Set<String> {
+        capturedReaderTools(proposed.intersection(readTools(for: role)))
+    }
+
     /// Whether a role changes files and runs commands (normal tool loop).
     ///
     /// - Input: роль. - Output: true для выполнения и исправления.
@@ -293,31 +317,39 @@ private actor RolePromptTransport: ChatTransport {
 /// executor, fenced to the project folder (a role runs without a user card,
 /// so it may never reach a path the chat would have to ask about).
 package enum RoleToolExecutorFactory {
-    /// - Input: корень проекта, id чата, журнал его окружения и сервисы
-    ///   инструментов приложения.
-    /// - Output: замыкание «вызов → результат» для `RoleToolLoop`.
-    /// - What: чтение внутри проекта; путь вне проекта — отказ текстом.
-    /// - Dependencies: `ProjectWebToolExecutor`, `WebToolAccessGate.outOfProjectPath`.
-    package static func make(projectRoot: String, sessionID: String?, console: ChatConsole? = nil,
-                             services: ToolRuntimeServices) -> RoleToolLoop.Execute {
-        let executor = ProjectWebToolExecutor(
-            projectRoot: projectRoot, sessionId: sessionID, accessLevel: .fullAccess, console: console,
-            services: services)
+    /// - Input: exact saved registered reader scope, assigned role, proposed names and live owner callback.
+    /// - Output: one captured builtin-only executor or a denial-only text path.
+    /// - What: no standalone HOME, MCP, write or external path; verify live owner around physical reads.
+    /// - Dependencies: ProjectWebToolExecutor, CapturedToolExecutionFence and ordinary read-only policy.
+    package static func make(scope: CapturedRoutedReaderScope?, role: ModelRole, allowedTools: Set<String>,
+                             current: @escaping @MainActor @Sendable () -> Bool,
+                             console: ChatConsole? = nil, services: ToolRuntimeServices) -> RoleToolLoop.Execute {
+        // No HOME/current-visible fallback, even when a model emits a tool block
+        // on a text-only standalone or unknown project chat.
+        guard let scope else { return { _ in CapturedTurnToolAdmission.Refusal.notAdvertised.modelText } }
+        let projectRoot = scope.registry.owner.storedDirectory, sessionID = scope.registry.owner.sessionID
+        let actualTools = RoleToolAccess.capturedReaderTools(for: role, proposed: allowedTools)
+        let boundary = CapturedTurnToolAdmission(routedReaderTools: actualTools)
+        var executor = ProjectWebToolExecutor(projectRoot: projectRoot, sessionId: sessionID,
+            accessLevel: .askBeforeChanges, console: console, services: services)
+        // These roles never advertised MCP; a forgiving live name lookup is not a route.
+        executor.mcpRuntime = nil
+        let base = executor
         return { call in
-            if let sessionID {
-                await MainActor.run {
-                    console?.store.log(sessionID: sessionID, "routed tool \(call.name) start")
-                }
-            }
+            guard !Task.isCancelled, await current(), !Task.isCancelled else { return ToolCallSkipReason.cancelled.text }
+            guard case .matchedBuiltIn = boundary.decision(for: call, liveMCP: .absent)
+            else { return CapturedTurnToolAdmission.Refusal.notAdvertised.modelText }
+            await MainActor.run { console?.store.log(sessionID: sessionID, "routed tool \(call.name) start") }
             if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: projectRoot) {
                 return "denied: \(outside) is outside the project. Router roles only read inside the project."
             }
-            let result = await executor.execute(call, userApproved: true)
-            if let sessionID {
-                await MainActor.run {
-                    console?.store.log(sessionID: sessionID, "routed tool \(call.name) result \(result.count) chars")
-                }
-            }
+            var scoped = base
+            scoped.capturedExecutionFence = CapturedToolExecutionFence(boundary: boundary, mode: .plan, isCurrent: current)
+            // Read-only calls still cross the executor's actual access, Git
+            // and project rule gates; no fabricated user approval.
+            let result = await scoped.execute(call)
+            guard !Task.isCancelled, await current(), !Task.isCancelled else { return ToolCallSkipReason.cancelled.text }
+            await MainActor.run { console?.store.log(sessionID: sessionID, "routed tool \(call.name) result \(result.count) chars") }
             return result
         }
     }

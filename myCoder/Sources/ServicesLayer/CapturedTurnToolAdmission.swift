@@ -135,6 +135,17 @@ package struct CapturedTurnToolAdmission: Sendable {
         verifiedBindings = bindings
     }
 
+    /// - Input: the exact advertised builtin-only reader-role set.
+    /// - Output: an immutable name boundary with no MCP binding or approval authority.
+    /// - What: a role cannot advertise an arbitrary write, shell, question or MCP capability.
+    /// - Dependencies: the existing strictly read-only role allowlist.
+    init(routedReaderTools: Set<String>) {
+        let allowed = RoleToolAccess.capturedReaderTools(routedReaderTools)
+        builtIns = Set(WebEmulatedTool.allCases.filter { allowed.contains($0.rawValue) })
+        advertisedMCPNames = []
+        verifiedBindings = [:]
+    }
+
     /// - Input: actual proposed call and live lookup for the same canonical dispatch target.
     /// - Output: a name/route match or refusal, never permission to execute.
     /// - What: normalize recognized built-in aliases using the existing dispatcher;
