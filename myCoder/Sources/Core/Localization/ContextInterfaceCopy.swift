@@ -25,6 +25,14 @@ package enum ContextInterfaceCopy {
         }
     }
 
+    /// - Input: one known assembly-stage label and the view language.
+    /// - Output: localized stage label.
+    /// - What: translate only generated progress copy, not user material or diagnostics.
+    /// - Dependencies: AppLanguage.
+    package static func stage(_ value: String, language: AppLanguage) -> String {
+        label(value, language)
+    }
+
     /// - Input: an assembly summary, possibly from an older chat.
     /// - Output: localized status and counts or the original diagnostic.
     /// - What: only interpret known summaries, leaving arbitrary errors intact.
@@ -78,6 +86,13 @@ package enum ContextInterfaceCopy {
         "Связи": ("Relations", "Relaciones", "Relations", "Bezüge", "关联", "関連", "관계", "Relações", "العلاقات"),
         "Файлы": ("Files", "Archivos", "Fichiers", "Dateien", "文件", "ファイル", "파일", "Ficheiros", "الملفات"),
         "Пробелы": ("Gaps", "Lagunas", "Lacunes", "Lücken", "缺失项", "不足情報", "누락", "Lacunas", "الفجوات"),
+        "Внутренняя модель выбирает файлы и символы": ("Internal model selecting files and symbols", "El modelo interno selecciona archivos y símbolos", "Le modèle interne sélectionne les fichiers et symboles", "Internes Modell wählt Dateien und Symbole aus", "内部模型正在选择文件和符号", "内部モデルがファイルとシンボルを選択中", "내부 모델이 파일 및 심볼 선택 중", "Modelo interno a selecionar ficheiros e símbolos", "يختار النموذج الداخلي الملفات والرموز"),
+        "Читаю индекс проекта": ("Reading project index", "Leyendo el índice del proyecto", "Lecture de l’index du projet", "Projektindex wird gelesen", "正在读取项目索引", "プロジェクトのインデックスを読み込み中", "프로젝트 인덱스 읽는 중", "A ler o índice do projeto", "قراءة فهرس المشروع"),
+        "Загружаю память проекта и историю задачи": ("Loading project memory and task history", "Cargando la memoria del proyecto y el historial de la tarea", "Chargement de la mémoire du projet et de l’historique de la tâche", "Projektspeicher und Aufgabenverlauf werden geladen", "正在加载项目记忆和任务历史", "プロジェクトのメモリとタスク履歴を読み込み中", "프로젝트 메모리 및 작업 기록을 불러오는 중", "A carregar a memória do projeto e o histórico da tarefa", "تحميل ذاكرة المشروع وسجل المهمة"),
+        "Строю граф кода: символы и связи": ("Building code graph: symbols and relationships", "Construyendo el grafo de código: símbolos y relaciones", "Construction du graphe de code : symboles et relations", "Codegraph wird aufgebaut: Symbole und Beziehungen", "正在构建代码图：符号和关系", "コードグラフを構築中：シンボルと関係", "코드 그래프 구축 중: 심볼과 관계", "A construir o grafo de código: símbolos e relações", "بناء الرسم البياني للكود: الرموز والعلاقات"),
+        "Подбираю скиллы под запрос": ("Selecting skills for the request", "Seleccionando habilidades para la solicitud", "Sélection des compétences pour la requête", "Passende Fähigkeiten werden ausgewählt", "正在为请求选择技能", "要求に合ったスキルを選択中", "요청에 맞는 스킬 선택 중", "A selecionar competências para o pedido", "اختيار المهارات المناسبة للطلب"),
+        "Проверяю связи и зависимости изменяемого кода": ("Checking relationships and dependencies of the affected code", "Comprobando relaciones y dependencias del código afectado", "Vérification des relations et dépendances du code concerné", "Beziehungen und Abhängigkeiten des betroffenen Codes werden geprüft", "正在检查相关代码的关系与依赖", "対象コードの関係と依存関係を確認中", "관련 코드의 관계 및 종속성 확인 중", "A verificar as relações e dependências do código afetado", "التحقق من علاقات وتبعيات الكود المعني"),
+        "Читаю выбранные файлы и собираю контекст": ("Reading selected files and assembling context", "Leyendo archivos seleccionados y preparando el contexto", "Lecture des fichiers sélectionnés et assemblage du contexte", "Ausgewählte Dateien werden gelesen und der Kontext wird aufgebaut", "正在读取选定文件并构建上下文", "選択したファイルを読み込み、コンテキストを構築中", "선택한 파일을 읽고 컨텍스트 구성 중", "A ler os ficheiros selecionados e a montar o contexto", "قراءة الملفات المحددة وتجميع السياق"),
         "состояние задачи": ("Task state", "Estado de la tarea", "État de la tâche", "Aufgabenstatus", "任务状态", "タスクの状態", "작업 상태", "Estado da tarefa", "حالة المهمة"),
         "Собран точечный контекст.": ("Point context ready.", "Contexto preparado.", "Contexte prêt.", "Kontext bereit.", "已构建精准上下文。", "コンテキスト準備完了。", "컨텍스트 준비 완료.", "Contexto pronto.", "السياق جاهز."),
         "Проект не открыт — контекст собран из истории чата.": (

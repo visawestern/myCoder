@@ -329,9 +329,8 @@ struct TaskGuidanceSystemCompositionTests {
         } else {
             #expect(!selected.receipt.selectedCards.isEmpty)
         }
-        let fragment = PromptFragment(id: "system-prompt-doing-tasks-security", file: "synthetic.md",
-            category: "system-prompt", topic: "security", name: "Synthetic reference", description: "", ccVersion: "fixture",
-            meta: [:], sha256: "fixture", body: "Retain this exact synthetic security guidance.")
+        let pinnedSnapshot = try PromptArchiveBundle.load()
+        let fragment = try #require(pinnedSnapshot.fragments.first { $0.id == "system-prompt-doing-tasks-security" })
         let archive = PromptArchiveSelector.Selection(fragments: [fragment], reasons: [:], omitted: [])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("mycoder-policy-fixture-" + UUID().uuidString)
         let rules = "Keep the synthetic owner contract."
@@ -352,6 +351,29 @@ struct TaskGuidanceSystemCompositionTests {
         #expect(result.hostPolicyBlocks.contains { $0.id == "project-specific-task-instructions" })
         #expect(!result.text.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) })
         #expect(result.exactStableGuidanceBytes == Data(selected.renderedText.utf8))
+        let verification = try #require(TaskGuidanceCardPlan.cards.first { $0.id == .verifyAtom })
+        let coverage = result.hostPolicyBlocks.filter { $0.id == "engineering-coverage-measurement" }
+        let verificationPolicy = result.hostPolicyBlocks.filter { $0.id == "engineering-verification-contract" }
+        if mode == .build && profile.isExecutionOriented {
+            #expect(coverage.count == 1)
+            #expect(coverage.first?.text.contains("≥95% of those lines") == true)
+            #expect(coverage.first?.text.contains("changed executable-line coverage separately") == true)
+            #expect(coverage.first?.text.contains("each changed module") == true)
+            #expect(result.text.contains("≥95% measured line coverage of each changed module"))
+            #expect(result.text.contains("≥95% of changed lines separately"))
+            #expect(result.blocks.filter { $0.text == verification.text }.count == 1)
+            if selected.receipt.selectedCards.contains(.verifyAtom) {
+                #expect(verificationPolicy.isEmpty)
+            } else {
+                #expect(verificationPolicy.first?.text == verification.text && verificationPolicy.count == 1)
+                #expect(selectedStage.stage == .unspecified && selected.receipt.selectedCards.isEmpty)
+            }
+            let serialized = DirectChatClient.requestBody(model: "fixture",
+                messages: [.init(role: "system", content: result.text), .init(role: "user", content: prompt)], stream: true)
+            #expect(serialized.objectValue?["messages"]?.arrayValue?.first?.objectValue?["content"]?.stringValue == result.text)
+        } else {
+            #expect(coverage.isEmpty && verificationPolicy.isEmpty)
+        }
         let changed = TurnDelivery.Instruction(text: legacy.text + "changed", decision: legacy.decision,
             blocks: legacy.blocks, contract: legacy.contract, directProjectEnvironment: legacy.directProjectEnvironment)
         #expect(!policy.matches(existing: changed, plan: selected))

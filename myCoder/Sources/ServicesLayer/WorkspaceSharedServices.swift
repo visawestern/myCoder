@@ -11,7 +11,7 @@ package final class WorkspaceSharedServices {
     // Passive local library initialization is shared by sibling windows only.
     package let skillLibraryProvisioner = VersionedManualSkillSeedProvisioner()
     let drafts: ChatDraftWriter
-    let promptArchive = PromptArchiveService()
+    let promptArchive: PromptArchiveService
     let lsp = LSPManager()
     let mcp = LiveMCPRuntime()
     let codeGraph = CodeGraphAutoUpdater()
@@ -20,6 +20,7 @@ package final class WorkspaceSharedServices {
     /// ordinary process service lazy and preserves its existing shared-manager behavior.
     package init(database: DatabaseManager? = nil) {
         drafts = ChatDraftWriter(database: database)
+        promptArchive = PromptArchiveService(database: database)
     }
 }
 

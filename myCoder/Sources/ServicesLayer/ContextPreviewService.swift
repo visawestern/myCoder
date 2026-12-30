@@ -27,12 +27,14 @@ package enum ContextPreviewService {
         package let systemPrompt: String
         package let skillsDirectory: URL?
         package let isPlanMode: Bool
+        package let presentationLanguage: AppLanguage
         /// Пересобирает инструкцию после планирования: реальная отправка
         /// выбирает harness по «сообщение + план внутренней модели», и превью
         /// обязано показать тот же harness, а не черновик до планирования.
         package let systemPromptForPlan: (@Sendable (LocalQueryPlanResult?) -> String)?
 
-        package init(message: String, projectPath: String, isEnabled: Bool, isPlannerEnabled: Bool, systemPrompt: String, skillsDirectory: URL? = nil, isPlanMode: Bool, systemPromptForPlan: (@Sendable (LocalQueryPlanResult?) -> String)? = nil) {
+        package init(message: String, projectPath: String, isEnabled: Bool, isPlannerEnabled: Bool, systemPrompt: String, skillsDirectory: URL? = nil, isPlanMode: Bool, systemPromptForPlan: (@Sendable (LocalQueryPlanResult?) -> String)? = nil,
+                     presentationLanguage: AppLanguage = .russian) {
             self.message = message
             self.projectPath = projectPath
             self.isEnabled = isEnabled
@@ -41,6 +43,7 @@ package enum ContextPreviewService {
             self.skillsDirectory = skillsDirectory
             self.isPlanMode = isPlanMode
             self.systemPromptForPlan = systemPromptForPlan
+            self.presentationLanguage = presentationLanguage
         }
     }
 
@@ -73,7 +76,7 @@ package enum ContextPreviewService {
     package static func run(_ request: Request) async -> [String: Any] {
         await run(request, now: { Date() }, analyzeImpact: { input in
             // A failing graph walk provides no optional impact evidence.
-            try? ImpactAnalyzer.report(
+            try? ImpactAnalyzer.report( // best-effort: no optional impact evidence when analysis fails
                 projectPath: input.projectPath, message: input.message, query: input.query,
                 records: input.records, intent: input.intent, semanticTerms: input.semanticTerms
             )
@@ -107,7 +110,7 @@ package enum ContextPreviewService {
             }.value
         var memories: [ProjectMemoryChunk] = []
         if !projectPath.isEmpty {
-            memories = (try? await Task.detached(priority: .utility) {
+            memories = (try? await Task.detached(priority: .utility) { // best-effort: optional project memory unavailable
                 try ProjectMemoryStore.loadChunks(projectPath: projectPath)
             }.value) ?? []
         }
@@ -128,7 +131,8 @@ package enum ContextPreviewService {
                                                                                                                 builtAt: Date()),
                                                               memories: memories,
                                                               records: records,
-                                                              priorTurns: [], ledger: nil)
+                                                              priorTurns: [], ledger: nil,
+                                                              skillsRoot: request.skillsDirectory)
         }
         // Точка parity с отправкой: инструкция собирается после планирования,
         // когда план уже известен.
@@ -176,13 +180,15 @@ package enum ContextPreviewService {
             systemPrompt: systemPrompt,
             skillsDirectory: request.skillsDirectory,
             impact: impact,
-            onStage: { collector.append($0) }
+            onStage: { collector.append($0) },
+            language: request.presentationLanguage
         )
         var payload = ContextPreviewLogic.payload(
             message: trimmed,
             preparation: preparation,
             stages: collector.stages,
-            systemPrompt: systemPrompt
+            systemPrompt: systemPrompt,
+            language: request.presentationLanguage
         )
         payload["projectPath"] = projectPath
         payload["indexedFiles"] = records.count

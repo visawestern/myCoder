@@ -34,7 +34,7 @@ package enum TaskInstructionCatalog {
     ///   спасается на уровне модулей harness, а не перестановкой порядка.
     /// - Dependencies: нет (чистая функция).
     package static func intent(for message: String) -> LocalQueryIntent {
-        let lower = message.lowercased()
+        let lower = intentProse(message).lowercased()
         /// - Input: список корней слов.
         /// - Output: true, если хотя бы один есть в запросе.
         /// - What: регистронезависимый поиск подстроки.
@@ -51,8 +51,14 @@ package enum TaskInstructionCatalog {
             return .refactor
         }
         // Fix beats test: "почини падающий тест" is a fix, "напиши тест" is not.
-        if has(["исправ", "почин", "фикс", "баг", "падает", "ошибк", "не работает",
-                "сломал", "fix", "bug", "broken", "crash", "fails", "failing"]) {
+        // English repair verbs/nouns must be whole intent words, not pieces
+        // of identifiers such as Fixture, prefix, a filename or code example.
+        let fixWords: Set<String> = ["fix", "fixes", "fixed", "fixing", "bug", "bugs", "buggy",
+            "bugfix", "bugfixes", "debug", "debugs", "debugged", "debugging", "broken",
+            "crash", "crashes", "crashed", "crashing", "fails", "failing"]
+        let words = lower.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" })
+        if has(["исправ", "почин", "фикс", "баг", "падает", "ошибк", "не работает", "сломал"])
+            || words.contains(where: { fixWords.contains(String($0)) }) {
             return .fix
         }
         if has(["тест", "тесты", "покрой", "юнит-", "unit test", "add tests",

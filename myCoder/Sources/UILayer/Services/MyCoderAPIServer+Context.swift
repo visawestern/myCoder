@@ -35,7 +35,7 @@ extension MyCoderAPIServer {
             return ["error": "app not ready"]
         }
         guard let data = body.data(using: .utf8),
-              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], // best-effort: malformed input returns the explicit request error
               let message = object["message"] as? String,
               !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return ["error": "message is required"]
@@ -82,7 +82,8 @@ extension MyCoderAPIServer {
             ? (appState.selectedWorkspace?.path ?? "")
             : requestedProject
         let model = appState.effectiveSelectedModel()
-        let params = ModelParameterResolver.parameters(for: model)
+        let params = ModelParameterResolver.parameters(for: model, defaults: appState.defaults)
+        let presentationLanguage = appState.appLanguage
         let toolRoot = appState.toolWorkingDirectory
         let route = SendRouteResolver.route(
             selectedProviderID: appState.selectedProviderID, selectedModel: model,
@@ -143,9 +144,10 @@ extension MyCoderAPIServer {
             message: message, projectPath: projectPath,
             isEnabled: enabled, isPlannerEnabled: planner,
             systemPrompt: buildInstruction(nil),
-            skillsDirectory: MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser),
+            skillsDirectory: nil,
             isPlanMode: agentMode == .plan,
-            systemPromptForPlan: buildInstruction
+            systemPromptForPlan: buildInstruction,
+            presentationLanguage: presentationLanguage
         )
         return (request, model, contextLimit)
     }

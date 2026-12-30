@@ -20,11 +20,11 @@ package enum ContextStageLogLogic {
 
     /// The source each stage is reading. Kept short on purpose: the composer
     /// line is one line, and a long sentence gets truncated by the layout.
-    /// - Input: `stage` — Stage, `detail` — String
-    /// - Output: String
-    /// - What: The source each stage is reading. Kept short on purpose: the composer line is one line, and a long sentence gets truncated by the layout.
-    /// - Dependencies: `Stage`
-    package static func line(for stage: Stage, detail: String = "") -> String {
+    /// - Input: stage, literal detail, and presentation language.
+    /// - Output: localized stage label with unmodified detail.
+    /// - What: keep the selected source visible without translating diagnostic details.
+    /// - Dependencies: `Stage`, `ContextInterfaceCopy`.
+    package static func line(for stage: Stage, detail: String = "", language: AppLanguage = .russian) -> String {
         let base: String
         switch stage {
         case .planning:
@@ -42,9 +42,10 @@ package enum ContextStageLogLogic {
         case .files:
             base = "Читаю выбранные файлы и собираю контекст"
         }
+        let title = ContextInterfaceCopy.stage(base, language: language)
         let trimmed = detail.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return base }
-        return "\(base) · \(trimmed)"
+        guard !trimmed.isEmpty else { return title }
+        return "\(title) · \(trimmed)"
     }
 
     /// Final line after the pack is built. It states what actually made it in,

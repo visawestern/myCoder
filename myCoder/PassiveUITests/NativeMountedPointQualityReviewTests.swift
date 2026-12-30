@@ -2,6 +2,7 @@
 import AppKit
 import Combine
 import Foundation
+import SQLite
 import SwiftUI
 import Testing
 import MyCoderCore
@@ -27,14 +28,19 @@ private final class PointQualityOffscreenWindow: NSWindow {
           && AppLog.scopedTestLogDestination != nil))
 struct NativeMountedPointQualityReviewTests {
     private enum Scenario: String, CaseIterable, Sendable {
-        case pointWithoutPlan, orchestratorRussian, orchestratorThai, staleBefore, staleDuring, staleAtStatusClear
-        var mode: ContextMode { self == .pointWithoutPlan ? .pointContext : .orchestrator }
+        case pointWithoutPlan, pointEngineering, pointStalePlan, orchestratorRussian, orchestratorThai, staleBefore, staleDuring, staleAtStatusClear
+        var isEngineering: Bool { self == .pointEngineering || self == .pointStalePlan }
+        var mode: ContextMode { self == .pointWithoutPlan || isEngineering ? .pointContext : .orchestrator }
         var prompt: String {
-            self == .orchestratorThai ? "ช่วยระดมความคิดเรื่องทางเลือก" : "Давай обсудим идеи дизайна"
+            if isEngineering { return "Plan the fix for the Swift code" }
+            return self == .orchestratorThai ? "ช่วยระดมความคิดเรื่องทางเลือก" : "Давай обсудим идеи дизайна"
         }
-        var answer: String { self == .orchestratorThai ? "ตัวเลือกหนึ่ง" : "Первый вариант дизайна." }
+        var answer: String {
+            if isEngineering { return "First, inspect the affected regression module." }
+            return self == .orchestratorThai ? "ตัวเลือกหนึ่ง" : "Первый вариант дизайна."
+        }
         var expectedReviewCount: Int { self == .pointWithoutPlan || self == .staleBefore ? 0 : 1 }
-        var noteExpected: Bool { self == .orchestratorRussian || self == .orchestratorThai }
+        var noteExpected: Bool { self == .pointEngineering || self == .orchestratorRussian || self == .orchestratorThai }
     }
 
     private struct Fixture {
@@ -66,6 +72,12 @@ struct NativeMountedPointQualityReviewTests {
         try #require(registry.lastPathComponent.hasPrefix("mycoder-test-home-")
             && registry.deletingLastPathComponent().standardizedFileURL == home.deletingLastPathComponent().standardizedFileURL)
         defer { if FileManager.default.fileExists(atPath: registry.path) { try? FileManager.default.removeItem(at: registry) } }
+        let plan: EngineeringPlanFixture?
+        if scenario.isEngineering {
+            let chat = try #require(state.selectedSession)
+            let connection = try #require(state.databaseBridge.db.db)
+            plan = try EngineeringPlanFixture(sql: connection, root: chat.directory)
+        } else { plan = nil }
         let previousKey = NSApp.keyWindow
         let fixture = try await mount(state: state, defaults: defaults, previousKey: previousKey)
         defer {
@@ -73,9 +85,10 @@ struct NativeMountedPointQualityReviewTests {
             fixture.window.orderOut(nil)
             fixture.window.contentView = nil
             fixture.window.close()
+            NoStopOrderStore.clear(sessionID: fixture.chat.id)
             _ = QualityGateRoundStore.previousScore(sessionID: fixture.chat.id, depth: 0)
         }
-        try await runMountedReview(fixture, scenario: scenario)
+        try await runMountedReview(fixture, plan: plan, scenario: scenario)
         #expect(NSApp.keyWindow === previousKey && !fixture.window.isKeyWindow && !state.serverConnected)
     }
 
@@ -181,6 +194,49 @@ struct NativeMountedPointQualityReviewTests {
         return .init(state: state, store: store, chat: chat, foreign: foreign, probe: probe, panel: panel, window: window)
     }
 
+    /// An applicable plan resides in the same retained in-memory namespace as
+    /// the actual selected project; the only tool file is private and synthetic.
+    private final class EngineeringPlanFixture {
+        let sql: Connection
+        let nodes: String
+        let file: URL
+        static let observedText = "let fixtureRegressionValue = 17"
+
+        init(sql: Connection, root: String) throws {
+            self.sql = sql
+            let revisions = ProjectTableNamespace.tableName(projectID: root, base: "spec_tz_revisions")
+            nodes = ProjectTableNamespace.tableName(projectID: root, base: "spec_nodes")
+            let edges = ProjectTableNamespace.tableName(projectID: root, base: "spec_edges")
+            let project = URL(fileURLWithPath: root, isDirectory: true)
+            file = project.appendingPathComponent("Fixture.swift")
+            try Self.observedText.write(to: file, atomically: false, encoding: .utf8)
+            try sql.run("""
+                CREATE TABLE \(revisions)(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,version INTEGER NOT NULL,
+                  content_markdown TEXT NOT NULL,summary TEXT,source TEXT NOT NULL,parent_revision_id TEXT,created_at INTEGER NOT NULL)
+                """)
+            try sql.run("""
+                CREATE TABLE \(nodes)(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,revision_id TEXT NOT NULL,
+                  external_key TEXT NOT NULL,title TEXT NOT NULL,description TEXT NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,
+                  sort_order INTEGER NOT NULL,acceptance_criteria TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)
+                """)
+            try sql.run("""
+                CREATE TABLE \(edges)(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,from_node_id TEXT NOT NULL,
+                  to_node_id TEXT NOT NULL,kind TEXT NOT NULL,created_at INTEGER NOT NULL)
+                """)
+            try sql.run("INSERT INTO \(revisions)(id,project_id,version,content_markdown,source,created_at) VALUES('rev',?,1,'Plan','fixture',1)", root)
+            try sql.run("""
+                INSERT INTO \(nodes)(id,project_id,revision_id,external_key,title,description,kind,status,
+                  sort_order,acceptance_criteria,created_at,updated_at)
+                VALUES('node',?,'rev','P01','Check Swift regression','Fixture task','task','pending',1,?,1,1)
+                """, root, #"["Define the regression test"]"#)
+        }
+
+        func restoreAfterEdit() throws {
+            try sql.run("UPDATE \(nodes) SET status='running' WHERE id='node'")
+            try sql.run("UPDATE \(nodes) SET status='pending' WHERE id='node'")
+        }
+    }
+
     private struct Bound {
         let predecessor: OrdinaryStoredHistoryScope
         let contextMode: CompletedQualityReviewGuard.ContextModeReceipt
@@ -252,67 +308,103 @@ struct NativeMountedPointQualityReviewTests {
         let bound: Bound
         let fence = PointTaskGuidanceDispatchFence()
         let candidate = ChatCompletionCandidate()
+        let engineState = DirectTurnEngineState()
         var count = 0
-        var answer = ""
+        var answer: String { engineState.finalText }
         init(_ fixture: Fixture, _ bound: Bound) { self.fixture = fixture; self.bound = bound }
 
-        func authorize(_ actual: TurnRequest) throws {
-            #expect(actual.messages == bound.request.messages && actual.tools == bound.request.tools)
+        func authorize(_ actual: TurnRequest) throws -> Int {
+            #expect(actual.tools == bound.request.tools)
+            if count == 0 { #expect(actual.messages == bound.request.messages) }
+            else {
+                #expect(Array(actual.messages.prefix(bound.request.messages.count)) == bound.request.messages)
+                let results = actual.messages.filter { $0.role == "tool" }
+                #expect(results.count == 1 && results.first?.content.contains(EngineeringPlanFixture.observedText) == true)
+            }
             try fence.authorize(bound.input, panel: fixture.panel, turn: bound.turn, primary: bound.primary,
                 target: bound.primary, instruction: bound.input.preflight.instruction,
                 nativeTools: actual.tools, modelText: bound.input.modelText)
             count += 1
+            return count
         }
 
-        func receive(_ event: TurnEvent) {
+        func receive(_ event: TurnEvent) async {
             let phases = fixture.state.environment.turnPhases
             if case .requestStarted = event {
                 fence.observeRequestStarted(turn: bound.turn, phases: phases)
                 candidate.observeDispatchedPointGuidance(bound.input, turn: bound.turn, physicallyStarted: fence.physicallyStarted)
             }
-            if case .finished = event { return }
-            _ = phases.receive(event, for: bound.turn)
-            if case .text(let text) = event { answer = text }
+            guard let assistantID = bound.turn.assistantID else { return }
+            await fixture.panel.reduceEngineEvent(event, assistantID: assistantID, sessionID: fixture.chat.id,
+                projectRoot: fixture.chat.directory, isProjectless: false, state: engineState, turn: bound.turn)
         }
     }
 
     private struct FakePointTransport: ChatTransport {
         let probe: PhysicalProbe
         let answer: String
+        let engineering: Bool
         func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
-            try await probe.authorize(request)
+            let iteration = try await probe.authorize(request)
             return AsyncThrowingStream { out in
                 out.yield(.requestStarted)
-                out.yield(.text(answer))
-                out.yield(.finish(reason: "stop"))
+                if engineering && iteration == 1 {
+                    out.yield(.toolCall(NativeToolCall(id: "fixture-read", name: "read_file",
+                        arguments: #"{"path":"Fixture.swift"}"#)))
+                    out.yield(.finish(reason: "tool_calls"))
+                } else {
+                    out.yield(.text(answer))
+                    out.yield(.finish(reason: "stop"))
+                }
                 out.finish()
             }
         }
     }
 
-    private struct NoTools: TurnToolExecuting, TurnApprovalGate {
+    /// A physical read of exactly the test's own file; all other fixture calls denied.
+    /// The actual TurnEngine and native panel reducer publish its observed result.
+    private actor FixtureTools: TurnToolExecuting, TurnApprovalGate {
+        let file: URL?
+        private(set) var reads = 0
+        init(file: URL?) { self.file = file }
         func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict {
-            Issue.record("Fixture must not approve a tool")
-            return .deny(reason: "Synthetic fixture")
+            guard file != nil, tool == "read_file", arguments == ["path": "Fixture.swift"] else {
+                Issue.record("Fixture must not approve another tool/read")
+                return .deny(reason: "Synthetic fixture")
+            }
+            return .allow
         }
         func execute(_ call: WebToolCall) async -> String {
-            Issue.record("Fixture must not run a tool")
-            return "Denied"
+            guard let file, call.name == "read_file", call.arguments == ["path": "Fixture.swift"], reads == 0 else {
+                Issue.record("Fixture must not execute a foreign or repeated tool")
+                return "Error: denied"
+            }
+            do {
+                let answer = try String(contentsOf: file, encoding: .utf8)
+                reads += 1
+                return answer
+            } catch {
+                Issue.record("Fixture file read failed")
+                return "Error: failed"
+            }
         }
     }
 
-    private func complete(_ f: Fixture, bound: Bound, scenario: Scenario) async throws -> ChatCompletionCandidate {
+    private func complete(_ f: Fixture, bound: Bound, plan: EngineeringPlanFixture?, scenario: Scenario) async throws -> ChatCompletionCandidate {
         let probe = PhysicalProbe(f, bound)
-        let noTools = NoTools()
-        let engine = TurnEngine(transport: FakePointTransport(probe: probe, answer: scenario.answer),
-                                executor: noTools, approvals: noTools)
+        let tools = FixtureTools(file: plan?.file)
+        let engine = TurnEngine(transport: FakePointTransport(probe: probe, answer: scenario.answer,
+            engineering: scenario.isEngineering), executor: tools, approvals: tools)
         let completed = try await engine.run(bound.request) { event in await probe.receive(event) }
-        try #require(completed == .finalAnswer && probe.count == 1 && probe.fence.physicallyStarted)
+        let readCount = await tools.reads
+        try #require(completed == .finalAnswer && probe.count == (scenario.isEngineering ? 2 : 1) && probe.fence.physicallyStarted)
+        try #require(readCount == (scenario.isEngineering ? 1 : 0))
         try #require(probe.answer == scenario.answer)
         try #require(probe.candidate.dispatchedGuidance != nil)
         let saved = f.panel.commitOpenAIDirectReply(for: bound.turn, terminal: .finished) { row in
             row.content = probe.answer
-            row.parts = f.panel.mergedDisplayParts(existing: row.parts, into: [.text(probe.answer)])
+            row.parts = f.panel.mergedDisplayParts(existing: row.parts, into: AssistantTurnPartsLogic.directTimelineParts(
+                timeline: probe.engineState.timelineParts, answer: probe.answer))
         }
         try #require(saved)
         ChatCompletionCandidate.$current.withValue(probe.candidate) {
@@ -329,8 +421,9 @@ struct NativeMountedPointQualityReviewTests {
         let fixture: Fixture
         let bound: Bound
         let scenario: Scenario
-        init(_ fixture: Fixture, _ bound: Bound, _ scenario: Scenario) {
-            self.fixture = fixture; self.bound = bound; self.scenario = scenario
+        let plan: EngineeringPlanFixture?
+        init(_ fixture: Fixture, _ bound: Bound, _ scenario: Scenario, plan: EngineeringPlanFixture?) {
+            self.fixture = fixture; self.bound = bound; self.scenario = scenario; self.plan = plan
         }
         func staleCompiled() {
             let userID = bound.input.expected.request.userID
@@ -338,20 +431,32 @@ struct NativeMountedPointQualityReviewTests {
                 row.parts = [.text(row.content), .compiledContext("Replaced compiler source")]
             }
         }
-        func complete(_ request: SpecCompletionRequest) -> String {
+        func complete(_ request: SpecCompletionRequest) throws -> String {
             count += 1
             #expect(request.messages.map { $0.role } == ["system", "user"])
             let system = request.messages.first?.content ?? ""
             let user = request.messages.last?.content ?? ""
-            #expect(system.contains("Captured review profile: brainstorm"))
+            let profile = scenario.isEngineering ? "atomic-task-planning" : "brainstorm"
+            #expect(system.contains("Captured review profile: " + profile))
             #expect(system.contains(TaskGuidanceProfileSelection.responseLanguageInvariant))
             #expect(system.contains("Keep the JSON keys and types exactly as shown"))
-            #expect(system.contains("Do not demand implementation or tests for an ideas-only task."))
+            if scenario.isEngineering {
+                #expect(system.contains("Do not demand implementation when the requested deliverable is a design or plan."))
+                #expect(user.contains("Check Swift regression") && user.contains("Define the regression test"))
+                #expect(user.contains("EXECUTED TOOLS (host-recorded facts)") && user.contains(EngineeringPlanFixture.observedText))
+                #expect(user.contains("read_file") && user.contains("-> OK"))
+            } else {
+                #expect(system.contains("Do not demand implementation or tests for an ideas-only task."))
+            }
             #expect(user.contains("LATEST GENUINE HUMAN REQUEST (answer language):\n" + scenario.prompt))
             #expect(user.contains(scenario.answer))
             if scenario == .staleDuring { staleCompiled() }
+            if scenario == .pointStalePlan { try plan?.restoreAfterEdit() }
             if scenario == .staleAtStatusClear {
                 fixture.state.environment.console.store.setStatus(sessionID: fixture.chat.id, "Reviewing synthetic fixture")
+            }
+            if scenario.isEngineering {
+                return #"{"score":30,"findings":["Read the fixture"],"missing":["Define the regression test"],"requiresUser":false,"reason":"The requested plan is incomplete."}"#
             }
             return scenario == .orchestratorThai
                 ? #"{"score":30,"findings":[],"missing":["เสนอทางเลือกอื่น"],"requiresUser":false,"reason":"ยังไม่มีทางเลือก"}"#
@@ -359,10 +464,10 @@ struct NativeMountedPointQualityReviewTests {
         }
     }
 
-    private func runMountedReview(_ f: Fixture, scenario: Scenario) async throws {
+    private func runMountedReview(_ f: Fixture, plan: EngineeringPlanFixture?, scenario: Scenario) async throws {
         let bound = try await bind(f, prompt: scenario.prompt)
         defer { _ = f.state.endGeneration(bound.turn, phase: .cancelled) }
-        let candidate = try await complete(f, bound: bound, scenario: scenario)
+        let candidate = try await complete(f, bound: bound, plan: plan, scenario: scenario)
         guard case .retained(let typed)? = candidate.dispatchedGuidance else {
             Issue.record("Actual mounted completed attempt did not retain its typed physical proof")
             return
@@ -371,10 +476,14 @@ struct NativeMountedPointQualityReviewTests {
             contextMode: bound.contextMode, agentMode: bound.input.preflight.provisional.authored.pending.scope.agentMode,
             bridge: ObjectIdentifier(f.state.databaseBridge), dispatchedGuidance: typed)
         let observed = try #require(f.panel.legacyQualityReviewObservation(owner: source, sessionID: f.chat.id, request: scenario.prompt))
-        #expect(observed.capturedReview?.receipt.recommendation.recommendedProfile == .brainstorm)
-        #expect(observed.planItems.isEmpty && observed.planSourceIdentity == nil)
+        #expect(observed.capturedReview?.receipt.recommendation.recommendedProfile == (scenario.isEngineering ? .atomicTaskPlanning : .brainstorm))
+        if scenario.isEngineering {
+            #expect(observed.planItems.map { $0.id } == ["P01"])
+            #expect(observed.planItems.first?.acceptanceCriteria == ["Define the regression test"])
+            #expect(observed.planSourceIdentity != nil && observed.toolEvidence.contains(EngineeringPlanFixture.observedText))
+        } else { #expect(observed.planItems.isEmpty && observed.planSourceIdentity == nil) }
         let stamp = try #require(f.state.databaseBridge.db.localCommandStorageStamp(expectedGeneration: bound.predecessor.storage.generation))
-        let probe = ReviewerProbe(f, bound, scenario)
+        let probe = ReviewerProbe(f, bound, scenario, plan: plan)
         let model = try #require(f.state.environment.internalModels.models.first)
         let expectedProvider = model.providerID
         let expectedModel = model.modelID
@@ -382,7 +491,8 @@ struct NativeMountedPointQualityReviewTests {
             #expect(ref.providerID == expectedProvider && ref.modelID == expectedModel)
             return .openAICompatible(baseURL: "https://review-fixture.invalid/v1", apiKey: nil,
                 model: expectedModel, providerID: expectedProvider)
-        }, completer: { request in await probe.complete(request) })
+        }, completer: { request in try await probe.complete(request) })
+        if scenario.isEngineering { NoStopOrderStore.setOrdered(sessionID: f.chat.id) }
         if scenario == .staleBefore { probe.staleCompiled() }
         // Real synchronous status publisher reenters the exact host just as the verdict begins publication.
         var observedClear = false

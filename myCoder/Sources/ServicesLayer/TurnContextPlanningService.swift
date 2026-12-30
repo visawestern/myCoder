@@ -7,7 +7,7 @@ package enum TurnContextPlanningService {
     /// - Input: сообщение, доска, память, записи индекса, прошлые ходы, ledger, фокус-файлы и колбэк модели.
     /// - Output: результат локального планирования запроса.
     /// - What: собирает каталог навыков и свидетельства и строит план запроса.
-    /// - Dependencies: `MyCoderPaths`, `TurnEvidence`, `ContextBoard`, `LocalQueryPlanResult`.
+    /// - Dependencies: `TurnEvidence`, `ContextBoard`, `LocalQueryPlanResult`; explicit source only.
     package static func plan(message: String,
                                     board: ContextBoard,
                                     memories: [ProjectMemoryChunk],
@@ -15,9 +15,7 @@ package enum TurnContextPlanningService {
                                     priorTurns: [ChatHistoryBuilder.Turn],
                                     ledger: TaskLedger?,
                                     focusFiles: [String] = [],
-                                    skillsRoot: URL = MyCoderPaths.skillsDir(
-                                        homeDirectory: FileManager.default.homeDirectoryForCurrentUser
-                                    ),
+                                    skillsRoot: URL? = nil,
                                     graphRead: TurnContextGraphRead = .maintenance,
                                     retries: InternalReviewRetries = InternalReviewRetries(),
                                     defaultComplete: (@Sendable ([DirectChatMessage], TimeInterval?) async throws -> String)? = nil,
@@ -54,11 +52,14 @@ package enum TurnContextPlanningService {
     static func buildContext(
         message: String, board: ContextBoard, memories: [ProjectMemoryChunk],
         records: [FileIndexRecord], priorTurns: [ChatHistoryBuilder.Turn],
-        ledger: TaskLedger?, focusFiles: [String], skillsRoot: URL,
+        ledger: TaskLedger?, focusFiles: [String], skillsRoot: URL?,
         graphRead: TurnContextGraphRead = .maintenance,
-        buildGraph: ((String, String, [FileIndexRecord]) throws -> String)? = nil
+        buildGraph: ((String, String, [FileIndexRecord]) throws -> String)? = nil,
+        readExplicitSkills: (URL) -> [TurnEvidence.SkillEntry] = TurnEvidence.skillCatalog
     ) -> LocalPlannerContext {
-        let catalog = TurnEvidence.skillCatalog(directory: skillsRoot)
+        // The app's versioned database shelf is separate from the optional
+        // explicit filesystem source. Never discover installed HOME skills implicitly.
+        let catalog = skillsRoot.map(readExplicitSkills) ?? []
         let dialogue = priorTurns.filter {
             $0.evidence == .dialogue && ($0.role != "assistant" || $0.isFinished)
         }
@@ -72,7 +73,7 @@ package enum TurnContextPlanningService {
         let readGraph = buildGraph ?? { path, query, files in
             try TurnEvidence.graph(projectPath: path, query: query, records: files, graphRead: graphRead).body
         }
-        let graphContext = (try? readGraph(board.projectPath, message, records))
+        let graphContext = (try? readGraph(board.projectPath, message, records)) // best-effort: explicit graph-unavailable fallback below
             ?? "Граф недоступен; проверь зависимости поиском в коде."
         return LocalPlannerContextBuilder.build(message: message, board: board, memories: memories,
                                                taskContext: taskContext, graphContext: graphContext,

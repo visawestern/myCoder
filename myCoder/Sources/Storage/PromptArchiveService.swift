@@ -19,29 +19,38 @@ package final class PromptArchiveService: Sendable {
         var error: String?
     }
     private let importState = Mutex(ImportState())
+    private let ownedDatabase: DatabaseManager?
+    private var database: DatabaseManager { ownedDatabase ?? .shared }
 
     /// Id схемы менеджера БД, в котором живут таблицы архива (v7).
     package static let schemaVersion = 7
 
-    /// - Input: нет.
-    /// - Output: сервис архива с неначатым импортом.
-    /// - What: экземпляр принадлежит окружению приложения (`AppEnvironment`);
-    ///   импорт идемпотентен, повторный вызов на том же экземпляре — no-op.
-    /// - Dependencies: нет.
-    package init() {}
+    /// - Input: explicit workspace database, or nil for the normal lazy shared service.
+    /// - Output: uninitialized archive service belonging to that database.
+    /// - What: never consult the process-wide database when an owner was injected.
+    /// - Dependencies: DatabaseManager and the workspace service instance.
+    package init(database: DatabaseManager? = nil) { ownedDatabase = database }
+
+    /// - Input: the exact database of the requesting workspace environment.
+    /// - Output: true only for the same explicitly retained manager.
+    /// - What: an unbound or foreign archive never becomes that environment's owner.
+    /// - Dependencies: object identity without resolving or touching the shared database.
+    package func hasExplicitDatabaseOwner(_ expected: DatabaseManager) -> Bool {
+        ownedDatabase === expected
+    }
 
     /// - Input: нет.
     /// - Output: нет — заполняет `importFinished`/`importError` и пишет лог.
     /// - What: импорт при старте (из фона); идемпотентен, повторные вызовы —
     ///   no-op. Ошибка импорта запоминается, а не роняет приложение.
     /// - Dependencies: `PromptArchiveBundle`, `PromptArchiveStore`,
-    ///   `DatabaseManager.shared`, `importState`.
+    ///   bound workspace database and `importState`.
     package func preloadIfNeeded() {
         importState.withLock { state in
             guard !state.finished else { return }
             do {
                 let snapshot = try PromptArchiveBundle.load()
-                guard let connection = DatabaseManager.shared.db else {
+                guard let connection = database.db else {
                     state.error = "database is not available"
                     return
                 }
@@ -88,7 +97,7 @@ package final class PromptArchiveService: Sendable {
                    isGoalTurn: Bool,
                    plannerPicks: [String]) -> PromptArchiveSelector.Selection? {
         preloadIfNeeded()
-        guard let connection = DatabaseManager.shared.db else { return nil }
+        guard let connection = database.db else { return nil }
         do {
             return try PromptArchiveSelector.resolve(
                 decision: decision, message: message,
@@ -113,7 +122,7 @@ package final class PromptArchiveService: Sendable {
         ]
         // Before a finished import the tables may be absent; a failed import
         // is already reported through `detail`.
-        if finished, error == nil, let connection = DatabaseManager.shared.db {
+        if finished, error == nil, let connection = database.db {
             if let count = AppLog.attempt("Count prompt archive fragments", {
                 try PromptArchiveStore.fragmentCount(connection)
             }) {

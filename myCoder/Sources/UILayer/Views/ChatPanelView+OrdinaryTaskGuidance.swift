@@ -10,6 +10,7 @@ package struct OrdinaryTaskGuidanceHostInput {
     let provisional: ComposerTaskGuidanceCapture.Prepared
     let predecessor: OrdinaryStoredHistoryScope
     let prompt: String
+    let assistantID: String
     let environment: TaskGuidanceSystemComposition.Environment
     let ownerRules: String
     let interaction: PromptInteractionMode
@@ -33,7 +34,8 @@ package struct OrdinaryTaskGuidanceHostInput {
     func currentScope(panel: ChatPanelView, primary: RotationTarget) -> TaskGuidanceOwnerReceipt.Scope? {
         guard permits(primary), panel.appState.modelRoutingConfiguration.rotation.isEmpty,
               let current = panel.composerTaskGuidanceScope(predecessor: predecessor,
-                  taskID: provisional.authored.pending.scope.owner.taskID, prompt: prompt),
+                  taskID: provisional.authored.pending.scope.owner.taskID, prompt: prompt,
+                  inheritedStage: provisional.priorLineage?.plan.stageContext),
               current == provisional.authored.pending.scope else { return nil }
         return current
     }
@@ -54,7 +56,8 @@ package struct OrdinaryTaskGuidanceHostInput {
             plan: provisional.plan, latestHumanPrompt: prompt, scope: current, actualRoute: current.route,
             bridge: panel.appState.databaseBridge, snapshot: snapshot, turn: turn, phases: phases,
             existing: instruction, actualNativeTools: nativeTools, toolInterface: interface,
-            environment: environment, ownerRules: ownerRules, interactionMode: interaction, projectPolicy: projectPolicy)
+            environment: environment, ownerRules: ownerRules, interactionMode: interaction, projectPolicy: projectPolicy, priorLineage: provisional.priorLineage,
+            continuationHuman: provisional.continuationHuman)
         guard let result = resolved.prepared else { throw OrdinaryDirectHistoryFailure.staleTurn }
         return result
     }
@@ -67,15 +70,33 @@ package struct OrdinaryTaskGuidanceHostInput {
 @MainActor
 final class OrdinaryTaskGuidanceDispatchFence {
     private var physicallyStarted = false
+    private var retired = false
 
     /// - Input: original guidance, current mounted scope and actual target after normal H05 checks.
     /// - Output: no value or dispatch denial.
-    /// - What: recheck every preliminary permission until actual provider request-start.
+    /// - What: recheck the visible owner before first start and exact stored continuation evidence on every POST.
     /// - Dependencies: owner-scoped guidance and captured exact route.
     func authorize(_ input: OrdinaryTaskGuidanceHostInput, panel: ChatPanelView,
                    primary: RotationTarget, target: RotationTarget) throws {
-        guard input.permits(target), physicallyStarted || input.currentScope(panel: panel, primary: primary) != nil
-        else { throw DirectRouteInvalidated() }
+        guard !retired, input.permits(target), physicallyStarted || input.currentScope(panel: panel, primary: primary) != nil
+        else {
+            retired = true
+            throw DirectRouteInvalidated()
+        }
+        if let prior = input.provisional.priorLineage {
+            do {
+                let user = input.provisional.authored.pending.human.rowID
+                guard let userID = String(data: user, encoding: .utf8),
+                      let authored = input.provisional.continuationHuman,
+                      try panel.appState.databaseBridge.db.matchesOrdinaryTaskGuidancePredecessor(owner: input.predecessor.owner,
+                          expectedStorage: input.predecessor.storage, userID: userID, assistantID: input.assistantID,
+                          prompt: input.prompt, expected: prior, authored: authored)
+                else { throw DirectRouteInvalidated() }
+            } catch {
+                retired = true
+                throw DirectRouteInvalidated()
+            }
+        }
     }
 
     /// - Input: actual ordinary engine request-start for this still-owned turn.
@@ -84,11 +105,58 @@ final class OrdinaryTaskGuidanceDispatchFence {
     /// - Dependencies: original phase and existing H05 presentation.
     func observeRequestStarted(turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
                                prepared: PreparedOrdinaryDirectHistory, store: MessageStore) {
-        guard prepared.binding.turn == turn, prepared.taskGuidance != nil else { return }
+        guard !retired, prepared.binding.turn == turn, prepared.taskGuidance != nil else { return }
         do {
             try prepared.admitDispatch(store: store, phases: phases)
             physicallyStarted = true
         } catch { return }
+    }
+}
+
+extension ChatPanelView {
+    /// - Input: actual retained request-start receipt and committed final H05 completion.
+    /// - Output: durable exact lineage, or absent evidence; never change the completed answer.
+    /// - What: persist only the original authored human metadata before quality review.
+    /// - Dependencies: same completed phase, owner-bound SQLite source and original retained dispatch receipt.
+    @MainActor @discardableResult
+    func persistOrdinaryCompletionLineage(_ candidate: ChatCompletionCandidate) async -> TaskGuidanceLineageRecord? {
+        guard case .retained(.ordinary(let receipt))? = candidate.dispatchedGuidance,
+              let turn = candidate.turn, !Task.isCancelled else { return nil }
+        let bridge = appState.databaseBridge
+        let phases = appState.environment.turnPhases
+        let scope = receipt.bound.pending.scope
+        guard scope.contextMode == .normal, scope.bridge == ObjectIdentifier(bridge),
+              phases.turn(for: turn.sessionID) == turn, phases.phase(for: turn.sessionID) == .finished
+        else { return nil }
+        do {
+            let snapshot = try await bridge.prepareOrdinaryStoredHistoryForSend(owner: scope.storedOwner,
+                expectedStorage: scope.storage)
+            guard !Task.isCancelled, appState.databaseBridge === bridge,
+                  let record = try receipt.persistCompletedOrdinaryLineage(bridge: bridge,
+                      snapshot: snapshot, turn: turn, phases: phases)
+            else { return nil }
+            // The typed storage CAS is the only write. Mirror the same value
+            // into an existing in-memory original row to prevent a later
+            // ordinary metadata save from erasing it. Never recreate a row.
+            let session = scope.storedOwner.sessionID
+            if let userID = String(data: record.originalUserID, encoding: .utf8),
+               let row = snapshot.entries.first(where: { $0.rowID == record.userRowID }),
+               let key = messageStore.feeds.keys.first(where: { $0.utf8.elementsEqual(session.utf8) }),
+               let feed = messageStore.feeds[key],
+               let index = feed.messages.firstIndex(where: {
+                   $0.id.utf8.elementsEqual(userID.utf8) && $0.role == .user
+                       && $0.content.utf8.elementsEqual(row.record.content.utf8) && !$0.isStreaming
+               }),
+               feed.messages[index].sendInfo != nil,
+               feed.messages[index].sendInfo?.taskGuidanceLineage == nil
+                   || feed.messages[index].sendInfo?.taskGuidanceLineage == record {
+                messageStore.feeds[key]?.messages[index].sendInfo?.taskGuidanceLineage = record
+            }
+            return record
+        } catch {
+            // Failure to retain optional advisory provenance cannot reinterpret a successful answer.
+            return nil
+        }
     }
 }
 
@@ -126,11 +194,13 @@ extension ChatPanelView {
               prepared.priorAttachedFiles.isEmpty, prepared.projectContinuationHandoff == nil,
               prepared.sendSessionID != nil, appState.sessionGoal(forSession: prepared.sendSessionID) == nil,
               appState.modelRoutingConfiguration.rotation.isEmpty,
-              !TaskHarnessCues.isContinuation(prompt), !instruction.contract.delegationUnavailable,
+              !instruction.contract.delegationUnavailable,
               preparation.pack == nil, preparation.warning == nil, !preparation.onlyCurrentRequest,
               preparation.modelText.utf8.elementsEqual(prompt.utf8),
               let provisional = prepared.composerGuidance, let predecessor = prepared.ordinaryPredecessorScope,
-              let primary = prepared.capturedRoute.primary
+              let primary = prepared.capturedRoute.primary,
+              !TaskHarnessCues.isContinuation(prompt) || provisional.priorLineage != nil,
+              (provisional.priorLineage == nil) == (provisional.plan.receipt.recommendation.source != .continuationReceipt)
         else { return nil }
         let environment: TaskGuidanceSystemComposition.Environment
         let projectPolicy: TaskGuidanceProjectEngineeringPolicy?
@@ -143,7 +213,7 @@ extension ChatPanelView {
         } else {
             let root = prepared.capturedProjectRoot
             projectPolicy = TaskGuidanceProjectEngineeringPolicy.capture(plan: provisional.plan,
-                prompt: prompt, existing: instruction)
+                prompt: prompt, existing: instruction, priorLineage: provisional.priorLineage)
             guard ProjectTaskGuidanceAdmission.permits(provisional.plan.receipt.recommendation,
                                                         legacyDecision: instruction.decision, originalPrompt: prompt) || projectPolicy != nil,
                   let observed = instruction.directProjectEnvironment,
@@ -156,7 +226,7 @@ extension ChatPanelView {
                                 capturedDate: capturedDate, timeZone: timeZone)
         }
         let candidate = OrdinaryTaskGuidanceHostInput(provisional: provisional, predecessor: predecessor,
-            prompt: prompt, environment: environment,
+            prompt: prompt, assistantID: prepared.assistantID, environment: environment,
             ownerRules: prepared.capturedParameters.systemPrompt ?? "",
             interaction: appState.settings.interactionMode, projectPolicy: projectPolicy, finishReport: finishReport)
         return candidate.permits(primary) ? candidate : nil

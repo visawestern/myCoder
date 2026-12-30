@@ -115,6 +115,33 @@ try? FileManager.default.removeItem(at: root)
         #expect(payload["contextWindow"] is Int)
     }
 
+    @Test("Context preview snapshots the bound AppState language, not the language of the authored text",
+          arguments: [AppLanguage.english, .russian, .german])
+    func contextPreviewOwnLanguage(language: AppLanguage) async throws {
+        let state = BrowserAPIHarness.makeAppState()
+        try #require(state.databaseBridge.db.isInMemory)
+        state.isLocalQueryPlannerEnabled = false
+        state.isPointContextEnabled = false
+        state.selectedSession = nil
+        state.selectedWorkspace = nil
+        state.updateSettings { $0.language = language.rawValue }
+        let server = MyCoderAPIServer()
+        server.appStateProvider = { state }
+        let prompt = "อธิบาย русский e\u{0301}\n{\"example\":\"## Запрос\"}"
+        let payload = json(await server.handleContextPreview(body: contextBody(["message": prompt])) { _ in ([], []) })
+        #expect(payload["error"] == nil && payload["projectPath"] as? String == "")
+        #expect(payload["previewKind"] as? String == "estimate")
+        #expect(payload["isPhysicalWire"] as? Bool == false)
+        let returned = try #require(payload["modelText"] as? String)
+        #expect(Data(returned.utf8) == Data(prompt.utf8))
+        let audit = try #require(payload["auditText"] as? String)
+        let systemTitle = language == .russian ? "Системная инструкция" : "System instruction"
+        let requestTitle = language == .russian ? "Запрос" : "Request"
+        #expect(audit.hasPrefix("## \(systemTitle)\n"))
+        let tail = "## \(requestTitle)\n" + prompt
+        #expect(Data(audit.utf8).suffix(tail.utf8.count) == Data(tail.utf8))
+    }
+
     @Test("contextPreview: modelId из тела переопределяет модель окна")
     func contextPreviewModelOverride() async throws {
         let payload = json(await BrowserAPIHarness.withAppState {

@@ -112,7 +112,8 @@ package final class AppEnvironment: Observable {
         // The ordinary process supplies an explicit matching owner and shares one writer.
         drafts = workspace.drafts.hasExplicitDatabaseOwner(expectedTaskDatabase.db)
             ? workspace.drafts : ChatDraftWriter(database: expectedTaskDatabase.db)
-        promptArchive = workspace.promptArchive
+        promptArchive = workspace.promptArchive.hasExplicitDatabaseOwner(expectedTaskDatabase.db)
+            ? workspace.promptArchive : PromptArchiveService(database: expectedTaskDatabase.db)
         skillLibraryProvisioner = workspace.skillLibraryProvisioner
         workspaceActivity = workspace.activity
         chatScrollBridge = workspaceServices == nil ? .shared : .workspace()

@@ -27,6 +27,47 @@ struct TaskInstructionCatalogTests {
         #expect(TaskInstructionCatalog.intent(for: "расскажи про архитектуру") == .explain)
     }
 
+    @Test("Filenames, quoted examples and fenced code cannot invent a repair intent",
+          arguments: ["Create a new SaaS for Fixture.swift",
+                      "Create a new SaaS for Sources/Fix.swift",
+                      "Create a new SaaS for \"fix parser.swift\"",
+                      "Create a new SaaS for `bug.rs`",
+                      "Create a new SaaS for Fixture.swift\n```swift\nfunc fix() { }\n```",
+                      "Create a new SaaS for Fixture.swift; “fix the parser” is example data",
+                      "Create a new SaaS for fix_parser"])
+    func pathAndExampleDoNotInventRepair(prompt: String) {
+        #expect(TaskInstructionCatalog.intent(for: prompt) == .add)
+    }
+
+    @Test("Actual affirmative repair words and mixed task precedence remain meaningful",
+          arguments: ["Fix the parser in Fixture.swift", "Fix the parser in \"prefix.swift\"",
+                      "Fixing the broken parser in `Fixture.swift`", "Investigate the parser and fix it",
+                      "Debug the crashing test", "исправь ошибку в Fixture.swift"])
+    func explicitRepairStillWorks(prompt: String) {
+        #expect(TaskInstructionCatalog.intent(for: prompt) == .fix)
+    }
+
+    @Test("Actual Plan architecture containing Fixture.swift selects its project policy without false repair",
+          arguments: ["Create a new SaaS for Fixture.swift",
+                      "Create a new SaaS for Fixture.swift\n```swift\nlet userSample = \"USER_e\u{0301}_ไทย_русский\"\n```\n{\"user\":\"USER_e\u{0301}\",\"number\":7}"])
+    func actualArchitectureFilename(prompt: String) throws {
+        let owner = TaskGuidanceProfileSelection.ContinuationOwner(sceneID: UUID(), sceneVisit: UUID(),
+            feedVisit: UUID(), databaseVisit: UUID(), sessionID: Data("actual-intent-fixture".utf8),
+            projectRoot: Data("/synthetic-intent-fixture".utf8), taskID: UUID())
+        let stage = ComposerTaskGuidanceCapture.initialStage(projectRoot: owner.projectRoot, prompt: prompt, mode: .plan)
+        let selected = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: .plan,
+            taskOwner: owner, context: stage)
+        #expect(selected.receipt.recommendation.recommendedProfile == .projectArchitecture)
+        #expect(selected.receipt.selectedCards == [.requirements])
+        let legacy = TurnDelivery.build(route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1", apiKey: nil, model: "fixture"),
+            userRules: "", projectRoot: "/synthetic-intent-fixture", isProject: true, agentMode: .plan,
+            homeDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("synthetic-intent-" + UUID().uuidString),
+            message: prompt, archive: .disabled, contextMode: .normal)
+        #expect(legacy.decision.intent == .add)
+        #expect(TaskGuidanceProjectEngineeringPolicy.capture(plan: selected, prompt: prompt, existing: legacy) != nil)
+        #expect(legacy.contract.tools.allSatisfy { PlanModeToolPolicy.advertises($0, mode: .plan) })
+    }
+
     @Test("Инструкции по интенту не пустые и ограничены")
     func instructionsByIntent() {
         for intent in [LocalQueryIntent.fix, .refactor, .test, .add, .explain] {

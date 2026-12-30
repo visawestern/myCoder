@@ -51,7 +51,7 @@ extension OrdinaryTaskGuidanceHostInput {
     }
 }
 
-private enum OrdinaryMetadataReportCopy {
+enum OrdinaryMetadataReportCopy {
     /// - Input: exact inert edition metadata and selected display language.
     /// - Output: local context assembly entry with provenance, matched terms and not-sent label.
     /// - What: render metadata only, never imported body, provider prompt or command.
@@ -62,6 +62,7 @@ private enum OrdinaryMetadataReportCopy {
         let result = rows.map { row in
             let edition = row.edition
             return "\(edition.guideID)@\(edition.versionLabel) · \(edition.sourceOrigin)/\(edition.sourceLocator) · \(edition.sourceRevision)\n"
+                + "SHA-256 · " + edition.bodySHA256 + "\n"
                 + row.matchedTopics.map(\.token).joined(separator: ", ")
         }.joined(separator: "\n")
         return .init(key: "ordinary-local-guide-metadata", title: title, request: stack,

@@ -62,6 +62,9 @@ package struct ComposerTaskGuidanceCapture: Sendable {
     package struct Prepared: Sendable {
         package let authored: TaskGuidanceOwnerReceipt.AuthoredObservation
         package let plan: TaskGuidanceCardPlan.Plan
+        package var priorLineage: TaskGuidanceLineageRecord? = nil
+        package var continuationHuman: TaskGuidanceStoredHumanObservation? = nil
+        package var continuationLegacySubject: String? = nil
     }
 
     /// - Input: exact registered project owner, current authored request and actual mode.
@@ -145,6 +148,28 @@ package struct ComposerTaskGuidanceCapture: Sendable {
         guard !Task.isCancelled,
               let authored = TaskGuidanceOwnerReceipt.observePersistedHuman(pending, scope: current,
                   observation: observation) else { return nil }
+        if current.contextMode == .normal, TaskGuidanceLineageRecord.isExplicitBareContinuation(prompt),
+           let prior = try bridge.db.readOrdinaryTaskGuidanceLineageBeforeHuman(observation, prompt: prompt),
+           prior.plan.modeRaw == current.agentMode.rawValue,
+           let legacySubject = try bridge.db.ordinaryTaskGuidanceRootRequest(owner: current.storedOwner,
+               expectedStorage: current.storage, prior: prior),
+           let profile = TaskGuidanceProfile(rawValue: prior.plan.profileRaw),
+           let inherited = TaskGuidanceOwnerReceipt.Scope(owner: current.owner,
+               backendProjectEpoch: current.backendProjectEpoch, backendChatEpoch: current.backendChatEpoch,
+               bridge: current.bridge, storedOwner: current.storedOwner, storage: current.storage,
+               contextMode: current.contextMode, agentMode: current.agentMode, route: current.route,
+               stage: prior.plan.stageContext, verifiedStack: nil),
+           let nextPending = TaskGuidanceOwnerReceipt.capture(scope: inherited, origin: .human,
+               userID: userID, prompt: prompt),
+           let nextAuthored = TaskGuidanceOwnerReceipt.observePersistedHuman(nextPending, scope: inherited, observation: observation) {
+            let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: current.agentMode,
+                taskOwner: current.owner, context: inherited.stage,
+                continuation: .init(owner: current.owner, priorProfile: profile))
+            if !Task.isCancelled, TaskGuidanceLineagePlanEvidence(plan: plan, continuing: prior) != nil {
+                return .init(authored: nextAuthored, plan: plan, priorLineage: prior, continuationHuman: observation,
+                    continuationLegacySubject: legacySubject)
+            }
+        }
         let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: current.agentMode,
             taskOwner: current.owner, context: current.stage)
         return .init(authored: authored, plan: plan)

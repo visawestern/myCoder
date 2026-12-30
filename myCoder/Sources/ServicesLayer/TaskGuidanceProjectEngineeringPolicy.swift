@@ -17,13 +17,16 @@ package struct TaskGuidanceProjectEngineeringPolicy: Sendable {
     /// - What: adopt only specifically classified code work or matching read-only planning.
     /// - Dependencies: verified initial stage, existing harness and known catalog instructions.
     package static func capture(plan: TaskGuidanceCardPlan.Plan, prompt: String,
-                                existing: TurnDelivery.Instruction) -> Self? {
+                                existing: TurnDelivery.Instruction, priorLineage: TaskGuidanceLineageRecord? = nil) -> Self? {
         let receipt = plan.receipt
         let decision = existing.decision
         guard let root = receipt.taskOwner.projectRoot,
               let environment = existing.directProjectEnvironment,
               root == Data(environment.workingDirectory.utf8),
-              receipt.stageContext == ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: prompt, mode: receipt.mode),
+              (priorLineage.map { prior in
+                  TaskGuidanceLineageRecord.isExplicitBareContinuation(prompt)
+                      && TaskGuidanceLineagePlanEvidence(plan: plan, continuing: prior) != nil
+              } ?? (receipt.stageContext == ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: prompt, mode: receipt.mode))),
               receipt.stageContext.scope != .none,
               !decision.isGeneral, decision.changesCode, !decision.usesPlannerInstructions,
               existing.text.contains(TurnDelivery.projectWorkflow),
@@ -33,7 +36,17 @@ package struct TaskGuidanceProjectEngineeringPolicy: Sendable {
         let expected = TaskInstructionCatalog.instructions(for: decision.intent, message: prompt)
         guard decision.instructions.allSatisfy({ row in expected.contains { Data($0.utf8) == Data(row.utf8) } })
         else { return nil }
-        guard let blocks = retainedBlocks(existing, mode: receipt.mode) else { return nil }
+        guard var blocks = retainedBlocks(existing, mode: receipt.mode) else { return nil }
+        if receipt.mode == .build && receipt.recommendation.recommendedProfile.isExecutionOriented {
+            // This is an acceptance contract for explicitly authorized code
+            // work, not a fabricated verification-stage or selected-guide receipt.
+            if !receipt.selectedCards.contains(.verifyAtom) {
+                guard let verification = TaskGuidanceCardPlan.cards.first(where: { $0.id == .verifyAtom }) else { return nil }
+                blocks.append(.init(id: "engineering-verification-contract", text: verification.text))
+            }
+            blocks.append(.init(id: "engineering-coverage-measurement",
+                text: "Measure changed executable-line coverage separately; require ≥95% of those lines. Also report measured line coverage of each changed module, require ≥95% for every module. Identify any excluded non-executable lines and unmeasurable evidence rather than inventing a passing number."))
+        }
         return .init(blocks: blocks, receipt: receipt, root: root, legacyBytes: Data(existing.text.utf8),
                      legacyDecision: decision, originalContract: existing.contract)
     }

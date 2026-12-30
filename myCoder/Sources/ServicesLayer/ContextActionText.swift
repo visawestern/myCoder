@@ -47,11 +47,13 @@ package enum ContextActionText {
         _ stage: ContextStageLogLogic.Stage,
         message: String,
         query: PointContextQueryLogic.BoundedQuery,
-        skillsDirectoryPath: String,
-        indexedFileCount: Int
+        skillsDirectoryPath: String?,
+        indexedFileCount: Int,
+        language: AppLanguage = .english
     ) -> String {
         switch stage {
         case .skills:
+            guard let skillsDirectoryPath else { return automaticSkillsDisabled(language) }
             return skillsRequest(directoryPath: skillsDirectoryPath, query: query)
         case .graph:
             return PointContextQueryLogic.graphRequestSummary(query, indexedFileCount: indexedFileCount)
@@ -61,6 +63,25 @@ package enum ContextActionText {
             return PointContextQueryLogic.requestSummary(for: message)
         default:
             return ""
+        }
+    }
+
+    /// - Input: selected interface language for the actual automatic compiler stage.
+    /// - Output: explicit notice that there is no legacy filesystem skill discovery.
+    /// - What: acknowledge project rules without claiming a local guide search occurred here.
+    /// - Dependencies: AppLanguage; no path or user profile read.
+    private static func automaticSkillsDisabled(_ language: AppLanguage) -> String {
+        switch language {
+        case .english: "Project rules; automatic filesystem skill lookup is disabled."
+        case .russian: "Правила проекта; автоматический поиск скиллов в файловой системе отключён."
+        case .spanish: "Reglas del proyecto; búsqueda automática de habilidades en archivos desactivada."
+        case .french: "Règles du projet ; recherche automatique de compétences dans les fichiers désactivée."
+        case .german: "Projektregeln; automatische Skill-Suche im Dateisystem deaktiviert."
+        case .chineseSimplified: "项目规则；已禁用文件系统中的自动技能查找。"
+        case .japanese: "プロジェクトのルール。ファイルシステムのスキル自動検索は無効です。"
+        case .korean: "프로젝트 규칙; 파일 시스템 스킬 자동 검색이 비활성화되었습니다."
+        case .portuguese: "Regras do projeto; busca automática de habilidades em arquivos desativada."
+        case .arabic: "قواعد المشروع؛ البحث التلقائي عن المهارات في نظام الملفات معطّل."
         }
     }
 

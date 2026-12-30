@@ -94,6 +94,7 @@ extension ChatPanelView {
         // (owner report 2026-12-07): обычное задание цель не плодит. План
         // существующей активной цели при этом достраивается при пустом плане.
         guard !Task.isCancelled, queuedWasAdmitted else { return }
+        await persistOrdinaryCompletionLineage(candidate)
         if candidate.dispatchedGuidance == nil { await ensureOrchestratorGoal(sessionID: gateSessionID, request: text) }
         // Одна цепочка продолжений на ход (оркестрация, 2026-12-15): если
         // приёмщик вернул работу на доработку, вложенный ход уже прошёл и

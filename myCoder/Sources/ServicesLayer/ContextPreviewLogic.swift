@@ -28,13 +28,18 @@ package enum ContextPreviewLogic {
     /// - Input: сообщение, подготовка контекста, стадии, системный промпт.
     /// - Output: словарь для превью контекста.
     /// - What: собирает audit-текст, секции и стадии в payload.
-    /// - Dependencies: `SendContextPreparation`, `ContextStageLogLogic.Stage`, `TurnPresentation`, `TurnDelivery`.
+    /// - Dependencies: `SendContextPreparation`, `ContextStageLogLogic.Stage`, `TurnPresentation`, `TurnDelivery`, `ContextPromptLabels`.
     package static func payload(message: String,
                         preparation: SendContextPreparation,
                         stages: [ContextStageLogLogic.Stage],
-                        systemPrompt: String) -> [String: Any] {
+                        systemPrompt: String,
+                        language: AppLanguage = .russian) -> [String: Any] {
         let pack = preparation.pack
-        let auditText = pack?.auditText ?? (systemPrompt.isEmpty ? "" : TurnDelivery.withSystem(systemPrompt, modelText: "## Запрос\n" + message))
+        // An existing compiled pack is an exact artifact; never translate its
+        // contents. Only this newly generated estimate label follows the locale.
+        let requestTitle = ContextPromptLabels.title("Запрос", language: language)
+        let auditText = pack?.auditText ?? (systemPrompt.isEmpty ? "" : TurnDelivery.withSystem(
+            systemPrompt, modelText: "## \(requestTitle)\n" + message, language: language))
         let tabs = TurnPresentation.sections(auditText).map { section in
             ["title": section.title, "body": section.body]
         }
@@ -45,8 +50,8 @@ package enum ContextPreviewLogic {
             "wireNotice": "This read-only context preview is an estimate, not the final encoded model request. "
                 + "Exact owner-bound task guidance, history, tool contract and route are resolved for each send.",
             "status": statusName(preparation.status),
-            "summary": SendContextPreparationLogic.summary(preparation),
-            "stages": stages.map { ContextStageLogLogic.line(for: $0) },
+            "summary": ContextInterfaceCopy.summary(SendContextPreparationLogic.summary(preparation), language: language),
+            "stages": stages.map { ContextStageLogLogic.line(for: $0, language: language) },
             "tabs": tabs,
             "auditText": auditText,
             "modelText": preparation.modelText,

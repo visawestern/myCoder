@@ -53,7 +53,7 @@ package enum TurnDelivery {
     /// - Input: `route` — транспорт; `userRules` — правила провайдера и
     ///   параметры модели; `projectRoot`/`isProject` — проект; `agentMode` —
     ///   Build/Plan/Compose; `profile` — необязательная верхняя граница
-    ///   инструментов; `homeDirectory` — откуда читать скиллы и MCP;
+    ///   инструментов; `homeDirectory` — откуда читать явно настроенные MCP;
     ///   `message` и `localPlan` — запрос и план внутренней модели, по которым
     ///   выбирается harness; `harness` — готовое решение (иначе считается
     ///   здесь); `previousRequest` — прошлый запрос чата для «продолжай»;
@@ -124,7 +124,6 @@ package enum TurnDelivery {
             source: baseDecision.source, reason: baseDecision.reason,
             isGeneral: baseDecision.isGeneral, tools: tools)
         let rules = isProject && (decision.changesCode || tools.contains(.writeFile)) ? projectWorkflow : ""
-        let skillIDs = AgentResourcesLoader.loadSkills(homeDirectory: homeDirectory).map(\.id)
         let mcpServerIDs = AgentResourcesLoader.loadMCPServers(homeDirectory: homeDirectory)
             .filter(\.isEnabled).map(\.id)
 
@@ -142,7 +141,7 @@ package enum TurnDelivery {
                 conversationFirst: conversationFirst))]
             parts.append(NamedBlock(title: "Tool guide", text: ToolInstructionGuide.build(
                 tools: tools, agentMode: agentMode,
-                skillIDs: skillIDs, mcpServerIDs: mcpServerIDs,
+                skillIDs: [], mcpServerIDs: mcpServerIDs,
                 mcpTools: contract.mcp, mcpUnavailable: mcpUnavailable,
                 size: sizeClass)))
             parts.append(NamedBlock(title: "Response conduct", text: interactionMode.conductLine))
@@ -190,7 +189,7 @@ package enum TurnDelivery {
             """))
             parts.append(NamedBlock(title: "Catalog", text: ToolCatalogSnapshot(
                 tools: [], agentMode: agentMode,
-                skillIDs: skillIDs, mcpServerIDs: mcpServerIDs
+                skillIDs: [], mcpServerIDs: mcpServerIDs
             ).text))
             if !rules.isEmpty {
                 parts.append(NamedBlock(title: "Rules", text: rules))
@@ -214,9 +213,9 @@ package enum TurnDelivery {
         case .selection(let fixed):
             selection = fixed
         }
-        if let selection, !selection.fragments.isEmpty {
-            parts.append(NamedBlock(title: "Reference guidance",
-                                     text: PromptArchiveSelector.render(selection)))
+        if let selection {
+            let reviewed = PromptArchiveSelector.render(selection)
+            if !reviewed.isEmpty { parts.append(NamedBlock(title: "Reference guidance", text: reviewed)) }
         }
         // Режим взаимодействия (книга, п. 1.7): ровно один набор правил,
         // без противоречащих пар «спроси»/«автономно».

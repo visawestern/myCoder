@@ -22,7 +22,8 @@ extension ChatPanelView {
     /// - What: reobserve exact IDs, visits, generation, mode and route; no replacement target.
     /// - Dependencies: commandPresentationOwner and actual route resolution.
     @MainActor func composerTaskGuidanceScope(predecessor: OrdinaryStoredHistoryScope,
-                                              taskID: UUID, prompt: String) -> TaskGuidanceOwnerReceipt.Scope? {
+                                              taskID: UUID, prompt: String,
+                                              inheritedStage: TaskGuidanceStageContext? = nil) -> TaskGuidanceOwnerReceipt.Scope? {
         guard workspacePanelVisibility?.isPrimaryBacked == true,
               appState.modelRoutingConfiguration.mode == .single,
               let presentation = commandPresentationOwner(),
@@ -43,7 +44,7 @@ extension ChatPanelView {
             bridge: presentation.bridgeIdentity, storedOwner: predecessor.owner,
             storage: presentation.storage, contextMode: appState.effectiveContextMode,
             agentMode: appState.agentMode, route: route,
-            stage: ComposerTaskGuidanceCapture.initialStage(projectRoot: root.value, prompt: prompt, mode: appState.agentMode),
+            stage: inheritedStage ?? ComposerTaskGuidanceCapture.initialStage(projectRoot: root.value, prompt: prompt, mode: appState.agentMode),
             verifiedStack: nil)
     }
 

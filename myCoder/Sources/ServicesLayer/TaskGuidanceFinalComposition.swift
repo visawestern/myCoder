@@ -54,6 +54,7 @@ package enum TaskGuidanceFinalComposition {
         package let instruction: TurnDelivery.Instruction
         package let advertisedNativeTools: [ToolSchema]?
         package let wirePrefix: WirePrefix
+        package var priorLineage: TaskGuidanceLineageRecord? = nil
 
         /// - Input: retained admitted scope, actual current route and schemas,
         ///   fresh coherent owner-bound snapshot and exact live phase.
@@ -115,7 +116,9 @@ package enum TaskGuidanceFinalComposition {
         toolInterface: TaskGuidanceSystemComposition.ToolInterface,
         environment: TaskGuidanceSystemComposition.Environment, ownerRules: String,
         interactionMode: PromptInteractionMode,
-        projectPolicy: TaskGuidanceProjectEngineeringPolicy? = nil
+        projectPolicy: TaskGuidanceProjectEngineeringPolicy? = nil,
+        priorLineage: TaskGuidanceLineageRecord? = nil,
+        continuationHuman: TaskGuidanceStoredHumanObservation? = nil
     ) -> Outcome {
         guard ownerCurrent(current, route: actualRoute, bridge: bridge, snapshot: snapshot)
         else { return .refused(.ownerOrRouteChanged) }
@@ -124,8 +127,20 @@ package enum TaskGuidanceFinalComposition {
         guard let bound = TaskGuidanceOwnerReceipt.bind(authored, scope: current,
                   snapshot: snapshot, turn: turn, phases: phases)
         else { return .refused(.authoredRowUnavailable) }
-        guard bound.identifies(plan), projectPolicy.map({ $0.matches(existing: existing, plan: plan) }) != false
+        guard bound.identifies(plan), projectPolicy.map({ $0.matches(existing: existing, plan: plan) }) != false,
+              (plan.receipt.recommendation.source == .continuationReceipt) == (priorLineage != nil)
         else { return .refused(.planMismatch) }
+        if let priorLineage {
+            guard let evidence = TaskGuidanceLineagePlanEvidence(plan: plan, continuing: priorLineage),
+                  evidence.matchesOriginalRequest(latestHumanPrompt), let continuationHuman, let assistantID = turn.assistantID,
+                  let userID = String(data: authored.pending.human.rowID, encoding: .utf8)
+            else { return .refused(.planMismatch) }
+            do {
+                guard try bridge.db.matchesOrdinaryTaskGuidancePredecessor(owner: current.storedOwner,
+                    expectedStorage: current.storage, userID: userID, assistantID: assistantID,
+                    prompt: latestHumanPrompt, expected: priorLineage, authored: continuationHuman) else { return .refused(.planMismatch) }
+            } catch { return .refused(.planMismatch) }
+        }
         do {
             let composition = try TaskGuidanceSystemComposition.compose(guidance: plan,
                 latestHumanPrompt: latestHumanPrompt, currentOwner: current.owner, mode: current.agentMode,
@@ -146,7 +161,7 @@ package enum TaskGuidanceFinalComposition {
             let result = Prepared(bound: bound, guidance: composition.guidanceReceipt,
                 instruction: instruction, advertisedNativeTools: actualNativeTools,
                 wirePrefix: .init(scope: current, systemBytes: Data(instruction.text.utf8),
-                                  nativeSchemaBytes: actualBytes))
+                                  nativeSchemaBytes: actualBytes), priorLineage: priorLineage)
             guard result.matchesRetained(scope: current, actualRoute: actualRoute,
                 actualNativeTools: actualNativeTools, bridge: bridge, snapshot: snapshot,
                 turn: turn, phases: phases) else { return .refused(.ownerOrRouteChanged) }

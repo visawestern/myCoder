@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import Synchronization
 import Testing
 import MyCoderCore
 import MyCoderServices
@@ -14,7 +15,8 @@ extension NativeMountedTaskGuidanceComposerTests {
     func verifyBoundHost(panel: ChatPanelView, state: AppState, store: MessageStore,
                                  prepared: DirectSendPreparationResult, prompt: String,
                                  expectedProfile: TaskGuidanceProfile,
-                                 languageScenario: CanonicalGuidanceLanguageScenario? = nil) async throws {
+                                 languageScenario: CanonicalGuidanceLanguageScenario? = nil,
+                                 lineageExercise: Bool = false) async throws {
         let primary = try #require(prepared.capturedRoute.primary)
         let predecessor = try #require(prepared.ordinaryPredecessorScope)
         let session = try #require(prepared.sendSessionID)
@@ -86,6 +88,13 @@ extension NativeMountedTaskGuidanceComposerTests {
         if !projectless { #expect(bound.systemPrompt.contains("Git repository: no")) }
         if expectedProfile == .brainstorm { #expect(!bound.systemPrompt.contains("TDD")) }
         else { #expect(bound.systemPrompt.contains(TurnDelivery.projectWorkflow)) }
+        if !projectless && prepared.agentMode == .build && expectedProfile.isExecutionOriented {
+            #expect(bound.systemPrompt.contains("≥95% measured line coverage of each changed module"))
+            #expect(bound.systemPrompt.contains("changed executable-line coverage separately"))
+            #expect(final.instruction.blocks.filter { $0.title == "engineering-coverage-measurement" }.count == 1)
+        } else {
+            #expect(!final.instruction.blocks.contains { $0.title == "engineering-coverage-measurement" })
+        }
         #expect(bound.messages.map(\.role) == ["system", "user"])
         #expect(bound.messages.map(\.content) == [bound.systemPrompt, prompt])
         #expect(bound.messages.last?.content.utf8.elementsEqual(prompt.utf8) == true)
@@ -100,7 +109,12 @@ extension NativeMountedTaskGuidanceComposerTests {
             isProjectless: !projectless, predecessor: predecessor, preparedOrdinary: bound, handoff: nil, knownNotice: nil))
         // One actual mounted project per context enters an isolated physical
         // encoder. This fixture never delivers the response to production UI.
-        let checksPhysical = !projectless && (expectedProfile == .brainstorm || languageScenario != nil)
+        if lineageExercise {
+            try await verifyGenuineContinuation(panel: panel, state: state, store: store, prepared: prepared,
+                bound: bound, prompt: prompt, host: host, primary: primary, turn: turn)
+            return
+        }
+        let checksPhysical = !projectless && (expectedProfile == .brainstorm || expectedProfile.isExecutionOriented || languageScenario != nil)
         let positiveFence = OrdinaryTaskGuidanceDispatchFence()
         if checksPhysical {
             let canonical = try languageScenario?.expectation(plan: host.provisional.plan, mode: prepared.agentMode,
@@ -137,6 +151,186 @@ extension NativeMountedTaskGuidanceComposerTests {
             expectedStorage: predecessor.storage, includeOrdinaryWireLedger: true)
         #expect(rows.entries.map(\.record.content) == [prompt, ""])
         #expect(rows.recordedTurns.isEmpty)
+    }
+
+    /// The actual engine, immutable prepared H05 input, existing request-start observer
+    /// and terminal body writer, against a deliberately synthetic no-network transport.
+    @MainActor
+    private func verifyGenuineContinuation(panel: ChatPanelView, state: AppState, store: MessageStore,
+        prepared: DirectSendPreparationResult, bound: PreparedOrdinaryDirectHistory, prompt: String,
+        host: OrdinaryTaskGuidanceHostInput, primary: RotationTarget, turn: TurnPhaseCenter.Turn) async throws {
+        let phases = state.environment.turnPhases
+        let session = try #require(turn.sessionID)
+        let previousID = try #require(prepared.appendedUserMessageID)
+        let candidate = ChatCompletionCandidate()
+        let fence = OrdinaryTaskGuidanceDispatchFence()
+        let answer = "Synthetic completed engineering answer"
+        let fake = LineageFixtureTransport(answer: answer) { request in
+            #expect(request.messages == bound.messages)
+            try bound.admitDispatch(store: store, phases: phases)
+            try fence.authorize(host, panel: panel, primary: primary, target: primary)
+        }
+        try await ChatCompletionCandidate.$current.withValue(candidate) {
+            let completion = try await DirectTurnService.run(messages: bound.messages, model: primary.model,
+                transport: fake, sessionID: session, phases: phases, turn: turn, historyCapture: bound.capture) { event in
+                await MainActor.run {
+                    if case .requestStarted = event {
+                        fence.observeRequestStarted(turn: turn, phases: phases, prepared: bound, store: store)
+                        candidate.observeDispatchedGuidance(plan: host.provisional.plan, prepared: bound,
+                            turn: turn, phases: phases, store: store)
+                    }
+                    if case .finished = event { return }
+                    _ = phases.receive(event, for: turn)
+                }
+            }
+            try #require(completion == .finalAnswer)
+            try #require(panel.commitOpenAIDirectReply(for: turn, terminal: .finished) {
+                $0.content = answer
+                $0.isFinished = true
+                $0.setStreaming(false)
+            })
+            panel.clearOpenAIDirectPresentation(for: turn)
+            panel.recordCompletion(turn)
+        }
+        store.unbindOrdinaryWirePresentation(bound.binding)
+        let persisted = try #require(await panel.persistOrdinaryCompletionLineage(candidate))
+        #expect(persisted.plan.rootTaskID == persisted.plan.taskID && persisted.plan.previous == nil)
+        #expect(persisted.originalUserID == Data(previousID.utf8))
+        #expect(store.messages(in: session).first(where: { $0.id == previousID })?.sendInfo?.taskGuidanceLineage == persisted)
+        let priorChat = try #require(state.selectedSession)
+        let foreign = try #require(state.sessions.first { $0.id != session })
+        state.selectedSession = foreign
+        store.currentSessionID = foreign.id
+        let rawOtherScope = try panel.captureSettledOrdinaryPredecessor(sessionID: foreign.id)
+        let otherScope = try #require(rawOtherScope)
+        let otherCapture = try #require(panel.captureComposerTaskGuidance(predecessor: otherScope,
+            prompt: "continue", files: [], images: []))
+        let other = try #require(await panel.prepareDirectSendTurn(text: "continue", files: [], images: [],
+            agentModeOverride: nil, retryPlan: nil, existingUserMessageID: nil,
+            explicitSessionID: foreign.id, capturedPredecessor: otherScope, composerGuidance: otherCapture))
+        #expect(other.composerGuidance?.priorLineage == nil)
+
+        state.selectedSession = priorChat
+        store.currentSessionID = session
+        let rawCurrentScope = try panel.captureSettledOrdinaryPredecessor(sessionID: session)
+        let current = try #require(rawCurrentScope)
+        let newText = "continue"
+        let newCapture = try #require(panel.captureComposerTaskGuidance(predecessor: current,
+            prompt: newText, files: [], images: []))
+        let next = try #require(await panel.prepareDirectSendTurn(text: newText, files: [], images: [],
+            agentModeOverride: nil, retryPlan: nil, existingUserMessageID: nil,
+            explicitSessionID: session, capturedPredecessor: current, composerGuidance: newCapture))
+        let provisional = try #require(next.composerGuidance)
+        let freshID = try #require(next.appendedUserMessageID)
+        #expect(freshID == newCapture.userID && freshID != previousID)
+        #expect(provisional.priorLineage == persisted && provisional.continuationLegacySubject == prompt)
+        #expect(provisional.plan.receipt.taskOwner.taskID.uuidString == freshID)
+        #expect(provisional.plan.receipt.recommendation.source == .continuationReceipt)
+        #expect(provisional.plan.receipt.recommendation.recommendedProfile == TaskGuidanceProfile(rawValue: persisted.plan.profileRaw))
+        #expect(provisional.plan.receipt.stageContext == persisted.plan.stageContext)
+        let evidence = try #require(TaskGuidanceLineagePlanEvidence(plan: provisional.plan, continuing: persisted))
+        #expect(evidence.rootTaskID == persisted.plan.rootTaskID && evidence.taskID != evidence.rootTaskID)
+        let nextPrimary = try #require(next.capturedRoute.primary)
+        let nextInstruction = TurnDelivery.build(route: next.capturedRoute.route, userRules: "",
+            projectRoot: next.capturedToolRoot, isProject: true, agentMode: next.agentMode,
+            homeDirectory: state.registryHomeDirectory, message: newText,
+            previousRequest: provisional.continuationLegacySubject, archive: .disabled,
+            contextMode: .normal, capturedMCPBindings: next.capturedMCPBindingsForDirectTurn([]))
+        let nextContext = SendContextPreparationLogic.prepare(message: newText, records: [],
+            projectPath: next.capturedProjectRoot, isEnabled: false)
+        let zone = try #require(TimeZone(secondsFromGMT: 0))
+        let nextHost = try #require(panel.makeOrdinaryTaskGuidanceHost(prepared: next, prompt: newText,
+            preparation: nextContext, instruction: nextInstruction, initialPlainComposer: true,
+            capturedDate: Date(timeIntervalSince1970: 0), timeZone: zone, finishReport: { _, _ in nil }))
+        let newTurn = state.beginGeneration(sessionID: session, assistantID: next.assistantID, awaitingDispatch: true)
+        defer { _ = state.endGeneration(newTurn, phase: .cancelled) }
+        panel.beginAssistantMessage(turn: newTurn, retry: false, phase: .preparing, contextAssemblyReport: nil)
+        guard case .ordinary(let admission) = next.directHistoryAdmission(rawText: newText, warning: nil) else {
+            Issue.record("Genuine successor must use ordinary history"); return
+        }
+        let schemas = nextInstruction.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(
+            modelID: nextPrimary.model, providerID: nextPrimary.providerID,
+            providers: state.serverProviders, customProviders: state.customProviders))
+        let parts = MessagePartsBuilder.build(text: newText, files: [], images: []).compactMap(\.openAICompatible)
+        let successor = try await OrdinaryDirectHistorySendService.prepare(admission, turn: newTurn,
+            modelText: newText, directParts: parts, system: nextInstruction.text,
+            dialect: schemas == nil ? .text : .native, bridge: state.databaseBridge, store: store, phases: phases,
+            expectedScope: current, resolveGuidance: { snapshot in
+                try nextHost.resolve(panel: panel, primary: nextPrimary, snapshot: snapshot, turn: newTurn,
+                                     phases: phases, instruction: nextInstruction, nativeTools: schemas)
+            })
+        defer { store.unbindOrdinaryWirePresentation(successor.binding) }
+        #expect(successor.taskGuidance?.priorLineage == persisted)
+        #expect(successor.messages.map(\.role) == ["system", "user", "assistant", "user"])
+        #expect(successor.messages.dropFirst().map(\.content) == [prompt, answer, newText])
+        let nextFence = OrdinaryTaskGuidanceDispatchFence()
+        try nextFence.authorize(nextHost, panel: panel, primary: nextPrimary, target: nextPrimary)
+        store.update(id: previousID, in: session) { $0.content = "Edited prior synthetic request" }
+        #expect(throws: DirectRouteInvalidated.self) {
+            try nextFence.authorize(nextHost, panel: panel, primary: nextPrimary, target: nextPrimary)
+        }
+        store.update(id: previousID, in: session) { $0.content = prompt }
+        // This exact live fence must not revive even if a later write restores bytes.
+        #expect(throws: DirectRouteInvalidated.self) {
+            try nextFence.authorize(nextHost, panel: panel, primary: nextPrimary, target: nextPrimary)
+        }
+
+        // A new test-local engine delivers its actual synthetic requestStarted event.
+        // The same admission gate must then recheck persisted lineage for a subsequent
+        // authorization, not treat the first start as permission for stale later POSTs.
+        let startedFence = OrdinaryTaskGuidanceDispatchFence()
+        let starts = Mutex(0)
+        let successorAnswer = "Synthetic successor final answer"
+        let successorTransport = LineageFixtureTransport(answer: successorAnswer) { _ in
+            try successor.admitDispatch(store: store, phases: phases)
+            try startedFence.authorize(nextHost, panel: panel, primary: nextPrimary, target: nextPrimary)
+        }
+        let completion = try await DirectTurnService.run(messages: successor.messages, model: nextPrimary.model,
+            transport: successorTransport, sessionID: session, phases: phases, turn: newTurn,
+            historyCapture: successor.capture) { event in
+            await MainActor.run {
+                if case .requestStarted = event {
+                    startedFence.observeRequestStarted(turn: newTurn, phases: phases, prepared: successor, store: store)
+                    starts.withLock { $0 += 1 }
+                    #expect(throws: Never.self) {
+                        try startedFence.authorize(nextHost, panel: panel, primary: nextPrimary, target: nextPrimary)
+                    }
+                    store.update(id: previousID, in: session) { $0.content = "Changed during synthetic request" }
+                    #expect(throws: DirectRouteInvalidated.self) {
+                        try startedFence.authorize(nextHost, panel: panel, primary: nextPrimary, target: nextPrimary)
+                    }
+                    store.update(id: previousID, in: session) { $0.content = prompt }
+                    #expect(throws: DirectRouteInvalidated.self) {
+                        try startedFence.authorize(nextHost, panel: panel, primary: nextPrimary, target: nextPrimary)
+                    }
+                }
+                if case .finished = event { return }
+                _ = phases.receive(event, for: newTurn)
+            }
+        }
+        #expect(starts.withLock { $0 } == 1)
+        try #require(completion == .finalAnswer)
+        try #require(panel.commitOpenAIDirectReply(for: newTurn, terminal: .finished) {
+            $0.content = successorAnswer
+            $0.isFinished = true
+            $0.setStreaming(false)
+        })
+        panel.clearOpenAIDirectPresentation(for: newTurn)
+    }
+
+    private struct LineageFixtureTransport: ChatTransport {
+        let answer: String
+        let authorize: @MainActor @Sendable (TurnRequest) throws -> Void
+
+        func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+            try await authorize(request)
+            return AsyncThrowingStream { out in
+                out.yield(.requestStarted)
+                out.yield(.text(answer))
+                out.yield(.finish(reason: "stop"))
+                out.finish()
+            }
+        }
     }
 
     /// - Input: the mounted final host and current phase, before any physical start.

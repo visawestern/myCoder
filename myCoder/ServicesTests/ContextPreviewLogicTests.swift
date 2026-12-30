@@ -6,8 +6,8 @@ import Testing
 
 /// The built-in API is how every claim in this project is verified
 /// (user directive 2026-11-03: «все проверяй через встроенное апи»).
-/// `POST /api/context-preview` returns exactly what the model would receive,
-/// split into the same tabs the viewer shows — so a live check needs no GUI.
+/// `POST /api/context-preview` returns a read-only estimate in viewer format.
+/// It must not rewrite an existing compiled pack or claim physical wire parity.
 @MainActor
 @Suite("API предпросмотра контекста")
 struct ContextPreviewLogicTests {
@@ -49,6 +49,20 @@ struct ContextPreviewLogicTests {
         let included = try #require(payload["included"] as? [String])
         #expect(included == ["Store.swift"])
         #expect(payload["modelTextBytes"] as? Int ?? 0 > 0)
+    }
+
+    @Test("A separate presentation locale does not rewrite an already compiled audit artifact")
+    func existingAuditRemainsExact() throws {
+        let preparation = try compiledPreparation()
+        let pack = try #require(preparation.pack)
+        let payload = ContextPreviewLogic.payload(message: "reload save", preparation: preparation,
+            stages: [.files], systemPrompt: "unused", language: .english)
+        let audit = try #require(payload["auditText"] as? String)
+        let modelText = try #require(payload["modelText"] as? String)
+        #expect(Data(audit.utf8) == Data(pack.auditText.utf8))
+        #expect(Data(modelText.utf8) == Data(preparation.modelText.utf8))
+        #expect(payload["stages"] as? [String] == ["Reading selected files and assembling context"])
+        #expect(payload["previewKind"] as? String == "estimate")
     }
 
     @Test("Пейлоад без проекта честно называет причину и не выдумывает вкладки")

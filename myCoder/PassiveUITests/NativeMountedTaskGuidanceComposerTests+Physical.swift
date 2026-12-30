@@ -50,6 +50,48 @@ enum MountedGuidancePhysicalEvidence {
         }
     }
 
+    /// Exact actual physical POST for an approved editorial appendix. Unlike
+    /// ordinary preparation this keeps the compiler base and enriched user bytes separate.
+    static func acceptedEditorial(target: RotationTarget, messages: [DirectChatMessage], tools: [ToolSchema]?,
+        preparation: SendContextPreparation, enriched: PointGuidePreparation.Result, system: String, savedAudit: String,
+        defaults: UserDefaults, authorize: @escaping @MainActor @Sendable (RotationTarget) throws -> Void,
+        requestStarted: @escaping @MainActor () -> Void) async throws {
+        let captured = try await request(target: target, messages: messages, tools: tools,
+            shouldSend: true, defaults: defaults, authorize: authorize, requestStarted: requestStarted)
+        let body = try #require(captured)
+        let rows = try #require(body["messages"]?.arrayValue)
+        try #require(rows.count == 2)
+        let actualSystem = try #require(rows[0].objectValue?["content"]?.stringValue)
+        let user = try exactUserText(rows[1])
+        let pack = try #require(preparation.pack)
+        let editorial = try #require(enriched.editorial)
+        #expect(rows.compactMap { $0.objectValue?["role"]?.stringValue } == ["system", "user"])
+        #expect(actualSystem.utf8.elementsEqual(system.utf8) && user.utf8.elementsEqual(enriched.text.utf8))
+        #expect(user.utf8.starts(with: preparation.modelText.utf8))
+        #expect(user.hasSuffix(editorial.supplement.renderedNote) && !actualSystem.contains(editorial.supplement.renderedNote))
+        #expect(!actualSystem.contains("SYNTHETIC_UNTRUSTED_EDITORIAL_DECOY"))
+        #expect(!user.contains("SYNTHETIC_UNTRUSTED_EDITORIAL_DECOY"))
+        #expect(savedAudit.utf8.elementsEqual(CompiledContextPack.join(system: system,
+            text: user, language: pack.language).utf8))
+    }
+
+    /// Exact physical ordinary wire is distinct from its local metadata report.
+    static func acceptedOrdinaryMetadata(target: RotationTarget, messages: [DirectChatMessage], tools: [ToolSchema]?,
+        system: String, rawPrompt: String, excluded: [String], defaults: UserDefaults,
+        authorize: @escaping @MainActor @Sendable (RotationTarget) throws -> Void,
+        requestStarted: @escaping @MainActor () -> Void) async throws {
+        let captured = try await request(target: target, messages: messages, tools: tools,
+            shouldSend: true, defaults: defaults, authorize: authorize, requestStarted: requestStarted)
+        let body = try #require(captured)
+        let rows = try #require(body["messages"]?.arrayValue)
+        try #require(rows.count == 2)
+        let actualSystem = try #require(rows[0].objectValue?["content"]?.stringValue)
+        let user = try exactUserText(rows[1])
+        #expect(rows.compactMap { $0.objectValue?["role"]?.stringValue } == ["system", "user"])
+        #expect(actualSystem.utf8.elementsEqual(system.utf8) && user.utf8.elementsEqual(rawPrompt.utf8))
+        #expect(excluded.allSatisfy { !actualSystem.contains($0) && !user.contains($0) })
+    }
+
     /// A stale or foreign prepared row may not reach either fake HTTP or its
     /// fallback. Both the guard invocation and terminal error are observed.
     static func denied(target: RotationTarget, messages: [DirectChatMessage], tools: [ToolSchema]?,
@@ -71,7 +113,8 @@ enum MountedGuidancePhysicalEvidence {
     /// unexpected URL. The exact synthetic loopback target cannot be forwarded.
     private static func request(target: RotationTarget, messages: [DirectChatMessage], tools: [ToolSchema]?,
                                 shouldSend: Bool, defaults: UserDefaults,
-                                authorize: @escaping @MainActor @Sendable (RotationTarget) throws -> Void)
+                                authorize: @escaping @MainActor @Sendable (RotationTarget) throws -> Void,
+                                requestStarted: (@MainActor () -> Void)? = nil)
         async throws -> [String: JSONValue]? {
         let ownedDefaults = try #require(defaults as? TestDefaults)
         try #require(ownedDefaults.suiteName.hasPrefix(TestDefaults.domainPrefix))
@@ -105,7 +148,10 @@ enum MountedGuidancePhysicalEvidence {
         var events: [TransportEvent] = []
         var denied = false
         do {
-            for try await event in stream { events.append(event) }
+            for try await event in stream {
+                events.append(event)
+                if case .requestStarted = event { requestStarted?() }
+            }
         } catch let error as DirectRouteInvalidated {
             denied = true
             #expect(error == DirectRouteInvalidated())

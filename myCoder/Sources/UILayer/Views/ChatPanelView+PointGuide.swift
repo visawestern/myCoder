@@ -14,6 +14,16 @@ struct PointGuideDraft: Equatable {
     let mode: ContextMode
     let agentMode: AgentMode
 
+    /// - Input: whether a pinned first-party topic matched and the captured routing mode.
+    /// - Output: true only when the actual single direct host can send an editorial supplement.
+    /// - What: per-role routing offers optional inert metadata, not a misleading guide inclusion.
+    /// - Dependencies: the same direct-route restriction used at preparation.
+    static func offersEditorial(matchedTopic: Bool, routing: ModelRoutingMode) -> Bool {
+        matchedTopic && routing == .single
+    }
+
+    var label: PointCopy { hasApprovedTopic ? .useGuide : .relatedGuides }
+
     /// - Input: the current draft's exact one-time toggle override.
     /// - Output: reviewed editorial default or an explicit metadata-only opt-in.
     /// - What: no different prompt, route mode, saved chat or visit can inherit an opt-in.
@@ -43,19 +53,20 @@ extension ChatPanelView {
                   PointActualTaskMetadata.isDraftEligible(prompt: messageText, mode: mode,
                     agentMode: appState.agentMode) else { return nil }
         }
+        let editorial = PointGuideDraft.offersEditorial(matchedTopic: topic != nil,
+            routing: appState.modelRoutingConfiguration.mode)
         return .init(visit: appState.workspaceSceneBackendVisit, sessionID: appState.selectedSession.map { Data($0.id.utf8) },
-                     stack: topic.map { $0.stackLabel + " · " + $0.approvedEditionLabel }, hasApprovedTopic: topic != nil,
+                     stack: topic.map { $0.stackLabel + " · " + $0.approvedEditionLabel }, hasApprovedTopic: editorial,
                      promptDigest: PointRequestSnapshot.digest(messageText), mode: mode, agentMode: appState.agentMode)
     }
 
     @ViewBuilder var pointGuideControls: some View {
         if let draft = pointGuideDraft, !appState.isLoading {
-            let label = draft.hasApprovedTopic ? PointCopy.useGuide : PointCopy.relatedGuides
             Toggle(isOn: Binding(get: { draft.includes(override: pointGuidePreferenceOverride) }, set: { included in
                 guard pointGuideDraft == draft else { return }
                 pointGuidePreferenceOverride = draft.preferenceOverride(included: included)
             })) {
-                Text(verbatim: label.text + (draft.stack.map { " · " + $0 } ?? ""))
+                Text(verbatim: draft.label.text + (draft.stack.map { " · " + $0 } ?? ""))
                     .interfaceFont(size: 12, weight: .medium)
                     .foregroundStyle(Color.mimo.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

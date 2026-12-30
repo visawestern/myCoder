@@ -164,8 +164,10 @@ package enum PromptArchiveSelector {
                                     isContinuation: isContinuation,
                                     isGoalTurn: isGoalTurn,
                                     plannerPicks: plannerPicks)
-        let ids = candidates.map(\.id)
-        let fragments = try PromptArchiveStore.fragments(ids: ids, from: db)
+        // A planner's arbitrary archive ID remains in omitted, but its body
+        // is not even requested from SQLite. Bound read size before decoding.
+        let ids = candidates.map(\.id).filter { PromptArchiveReview.isAllowed(id: $0) }
+        let fragments = try PromptArchiveStore.fragments(ids: ids, from: db, maximumBodyBytes: PromptArchiveReview.maxFragmentBytes)
         let byID = Dictionary(uniqueKeysWithValues: fragments.map { ($0.id, $0) })
         return select(candidates: candidates, fragmentsByID: byID)
     }
@@ -177,14 +179,23 @@ package enum PromptArchiveSelector {
     ///   проекта; тело каждого фрагмента идёт со своим id.
     /// - Dependencies: `Selection`, `PromptFragment`.
     package static func render(_ selection: Selection) -> String {
-        guard !selection.fragments.isEmpty else { return "" }
+        // Selection is a value, not an authority token. Independently validate
+        // externally prepared values too before adding any system prose.
+        var byID: [String: PromptFragment] = [:]
+        var candidates: [(id: String, reason: String)] = []
+        for fragment in selection.fragments.prefix(maxFragments) where byID[fragment.id] == nil {
+            byID[fragment.id] = fragment
+            candidates.append((id: fragment.id, reason: selection.reasons[fragment.id] ?? ""))
+        }
+        let checked = select(candidates: candidates, fragmentsByID: byID)
+        guard !checked.fragments.isEmpty else { return "" }
         var lines = [
             "# Reference guidance (selected for this task from a review registry — Claude Code system prompts, MIT)",
             "These rules refine, never override, the project rules and the safety contract above."
         ]
-        for fragment in selection.fragments {
+        for fragment in checked.fragments {
             lines.append("")
-            lines.append("## \(fragment.name) (archive: \(fragment.id))")
+            lines.append("## \(fragment.name) (archive: \(fragment.id)) · Claude Code \(fragment.ccVersion)")
             lines.append(fragment.body.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return lines.joined(separator: "\n")

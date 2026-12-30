@@ -19,10 +19,12 @@ package struct MessageSendInfo: Codable, Equatable, Hashable, Sendable {
     package var recordedContextCollection: RecordedContextCollectionFact? = nil
 
     package var pointRequest: PointRequestSnapshot? = nil
+    /// Durable local lineage; never an authorization or a duplicate transcript.
+    package var taskGuidanceLineage: TaskGuidanceLineageRecord? = nil
 
     private enum CodingKeys: String, CodingKey {
         case modelID, providerID, temperature, topP, maxTokens, systemPrompt, variant, tools, sentAt
-        case recordedContextCollection, pointRequest
+        case recordedContextCollection, pointRequest, taskGuidanceLineage
     }
 
     /// - Input: independent stored send metadata, possibly with a damaged observation.
@@ -51,6 +53,13 @@ package struct MessageSendInfo: Codable, Equatable, Hashable, Sendable {
             pointRequest = try values.decodeIfPresent(PointRequestSnapshot.self, forKey: .pointRequest)
         } catch {
             pointRequest = nil
+        }
+        do {
+            let lineage = try values.decodeIfPresent(TaskGuidanceLineageRecord.self, forKey: .taskGuidanceLineage)
+            taskGuidanceLineage = lineage?.current == true ? lineage : nil
+        } catch {
+            // Malformed or unsupported lineage must not erase other send evidence.
+            taskGuidanceLineage = nil
         }
     }
 

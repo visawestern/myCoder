@@ -134,11 +134,31 @@ struct TurnRulePromptTests {
         #expect(!output.contract.tools.contains(.writeFile))
     }
 
-    private func archivePrompt(_ line: String) -> TurnDelivery.Instruction {
-        let fragment = PromptFragment(id: "synthetic", file: "synthetic.md", category: "system-prompt",
-                                      topic: "t", name: "Synthetic rule", description: "",
-                                      ccVersion: "1", meta: [:], sha256: "0", body: line)
+    @Test("Reviewed archive reaches the same actual contract projection, without adding tools")
+    func genuineReferenceGuidance() throws {
+        let snapshot = try PromptArchiveBundle.load()
+        let fragment = try #require(snapshot.fragments.first { $0.id == "system-prompt-subagent-delegation-restraint" })
         let selection = PromptArchiveSelector.Selection(fragments: [fragment], reasons: [:], omitted: [])
-        return instruction(.acp, rules: "", archive: .selection(selection))
+        let output = instruction(.acp, rules: "", archive: .selection(selection))
+        let reference = try #require(output.blocks.first { $0.title == "Reference guidance" })
+        let projected = output.contract.consistentBlocks([
+            .init(title: "Reference guidance", text: PromptArchiveSelector.render(selection))
+        ])
+        #expect(projected == [reference])
+        #expect(output.contract.names == instruction(.acp, rules: "").contract.names)
+        #expect(!output.contract.tools.contains(.task))
+    }
+
+    private struct ScopedArchiveFixture {
+        let text: String
+        let contract: TurnToolContract
+    }
+
+    /// Synthetic grammar examples test the actual post-review contract projection,
+    /// not an invented archive edition that should never pass the reviewed pin.
+    private func archivePrompt(_ line: String) -> ScopedArchiveFixture {
+        let actual = instruction(.acp, rules: "")
+        let projected = actual.contract.consistentBlocks([.init(title: "Reference guidance", text: line)])
+        return .init(text: projected.first?.text ?? "", contract: actual.contract)
     }
 }

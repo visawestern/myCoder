@@ -142,12 +142,18 @@ package enum PromptArchiveStore {
     /// - Output: [PromptFragment]
     /// - What: Фрагмент по id; порядок результата соответствует `ids`.
     /// - Dependencies: `Connection`, `PromptFragment`, `SQLiteSafeQuery.rows`, `SELECT`, `FROM`, `WHERE`
-    package static func fragments(ids: [String], from db: Connection) throws -> [PromptFragment] {
-        guard !ids.isEmpty else { return [] }
+    package static func fragments(ids: [String], from db: Connection,
+                                  maximumBodyBytes: Int? = nil) throws -> [PromptFragment] {
+        guard !ids.isEmpty, maximumBodyBytes.map({ $0 > 0 }) ?? true else { return [] }
         let placeholders = ids.map { _ in "?" }.joined(separator: ",")
+        var values: [Binding?] = ids.map { $0 }
+        let bounded = maximumBodyBytes.map { limit -> String in
+            values.append(Int64(limit))
+            return " AND typeof(body)='text' AND length(CAST(body AS BLOB))<=?"
+        } ?? ""
         let rows = try SQLiteSafeQuery.rows(db.prepare(
-            "SELECT id, file, category, topic, name, description, cc_version, body, is_template FROM prompt_fragment WHERE id IN (\(placeholders))",
-            ids.map { Optional($0) }))
+            "SELECT id, file, category, topic, name, description, cc_version, body, is_template FROM prompt_fragment WHERE id IN (\(placeholders))\(bounded)",
+            values))
         var byID: [String: PromptFragment] = [:]
         for row in rows { byID[row.string(0)] = fragment(from: row) }
         return ids.compactMap { byID[$0] }

@@ -129,7 +129,7 @@ extension ChatPanelView {
             )
         }
         // Capture compiler inputs once for the actual stage log.
-        let skillsDirectory = MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+        let stageLanguage = appState.appLanguage
         let mergedPlan = TurnContextCompiler.merged(ContextQueryPlanner.plan(for: text), with: localPlan?.plan)
         let boundedQuery = PointContextQueryLogic.bounded(message: text, plan: mergedPlan)
         let contextQuery = boundedQuery.searchText
@@ -161,7 +161,7 @@ extension ChatPanelView {
             isPlanMode: agentMode == .plan,
             systemPrompt: sysPrompt,
             hasTaskInstructions: true, toolNames: instruction.contract.names,
-            skillsDirectory: skillsDirectory,
+            skillsDirectory: nil,
             impact: impactReport,
             graphRead: .owned(database: appState.databaseBridge.db, scope: prepared.ordinaryPredecessorScope),
             runningBackgroundTasks: await appState.environment.toolServices.backgroundCommands.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },
@@ -170,7 +170,7 @@ extension ChatPanelView {
                 let line = ContextStageLogLogic.line(for: stage)
                 let request = ContextActionText.compilerStageRequest(
                     stage, message: text, query: boundedQuery,
-                    skillsDirectoryPath: skillsDirectory.path, indexedFileCount: indexedFileCount
+                    skillsDirectoryPath: nil, indexedFileCount: indexedFileCount, language: stageLanguage
                 )
                 DispatchQueue.main.async {
                     if let sendSessionID {

@@ -3,7 +3,6 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
-import MyCoderTestSupport
 
 @MainActor
 @Suite("Turn model and retrieval integration")
@@ -54,16 +53,46 @@ struct TurnPlannerWiringRegressionTests {
         #expect(prompt.contains("Граф недоступен") == graphFails)
     }
 
-    @Test func viewSendWiring() throws {
-        let source = try RepoRoot.chatPanelSourceText
-        #expect(source.contains("semanticTerms:"))
-        // Direct API sends the finalized instructions as a separate system message.
-        // The bound context preparation and per-role route still use the same text.
-        #expect(source.contains("let sysPrompt = instruction.text"))
-        #expect(source.contains("systemPrompt: sysPrompt"))
-        #expect(source.contains("preparation: preparation, instruction: instruction"))
-        #expect(source.contains("request: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText)"))
-        #expect(source.contains("systemPrompt: instruction.text, priorTurns: prior, userText: modelText"))
+    @Test("Actual compiler, direct body and routed joined request retain the same final instruction and authored bytes")
+    func actualDirectAndRoutedAssembly() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wire-fixture-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = DatabaseManager.createInMemory()
+        let prompt = "Review Swift pagination e\u{0301}"
+        let ownerRules = "Exact fixture owner rule"
+        let instruction = TurnDelivery.build(route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1",
+            apiKey: nil, model: "fixture"), userRules: ownerRules, projectRoot: root.path, isProject: true,
+            agentMode: .plan, homeDirectory: root, message: prompt, archive: .disabled, contextMode: .pointContext)
+        let board = ContextBoard(projectPath: root.path, entries: [], builtAt: .distantPast)
+        let semantic = LocalQueryPlan(intent: .review, terms: ["pagination"], symbols: [], files: [], memoryTags: [],
+            questions: ["Fixture question from current planner"], skills: [])
+        let context = SendContextPreparationLogic.prepare(message: prompt, records: [], projectPath: root.path,
+            isEnabled: true, localPlan: .init(plan: semantic, status: .local(model: "fixture"), dropped: []),
+            board: board, isPlanMode: true, systemPrompt: instruction.text, hasTaskInstructions: true,
+            toolNames: instruction.contract.names, skillsDirectory: nil, graphRead: .owned(database: db, scope: nil),
+            language: .english)
+        let pack = try #require(context.pack)
+        #expect(pack.systemPrompt?.utf8.elementsEqual(instruction.text.utf8) == true)
+        #expect(pack.sections.filter { $0.title == ContextDeduplication.requestTitle }.map { Data($0.body.utf8) }
+            == [Data(prompt.utf8)])
+        #expect(context.modelText.contains("Fixture question from current planner"))
+        let direct = ChatHistoryBuilder.messages(systemPrompt: instruction.text, priorTurns: [],
+            userText: context.modelText, parts: MessagePartsBuilder.build(text: context.modelText, files: [], images: []))
+        #expect(direct.map(\.role) == ["system", "user"])
+        #expect(direct.first?.content.utf8.elementsEqual(instruction.text.utf8) == true)
+        #expect(direct.last?.content.utf8.elementsEqual(context.modelText.utf8) == true)
+        #expect(!context.modelText.contains(ownerRules))
+        let body = DirectChatClient.requestBody(model: "fixture", messages: direct, stream: true,
+            tools: instruction.contract.nativeTools(supported: true))
+        #expect(body.objectValue?["messages"] == .array(direct.map { $0.openAIWireJSON() }))
+        let routed = TurnDelivery.withSystem(instruction.text, modelText: context.modelText, language: .english)
+        #expect(routed.utf8.elementsEqual(pack.auditText.utf8))
+        #expect(routed.contains(ownerRules) && routed.utf8.suffix(context.modelText.utf8.count)
+            .elementsEqual(context.modelText.utf8))
+        // The mounted Native actual physical send and the cold graph semantic
+        // impact regression cover the real transports and graph dependencies.
     }
     @Test func modelQuestionsReachTheMainModelPack() {
         let plan = LocalQueryPlan(intent: .refactor, terms: [], symbols: [], files: [], memoryTags: [], questions: ["Is the folder picker still needed?"], skills: [])

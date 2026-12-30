@@ -33,7 +33,8 @@ extension ChatPanelView {
         mcpUnavailable: [String] = [],
         contextMode: ContextMode? = nil,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-        capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil
+        capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil,
+        verifiedContinuationSubject: String? = nil
     ) -> TurnDelivery.Instruction {
         TurnDelivery.build(
             route: route,
@@ -47,7 +48,7 @@ extension ChatPanelView {
             homeDirectory: homeDirectory,
             message: message,
             localPlan: localPlan,
-            previousRequest: HarnessDecisionLogic.previousRequest(
+            previousRequest: verifiedContinuationSubject ?? HarnessDecisionLogic.previousRequest(
                 turns: priorTurns, current: message),
             isGoalTurn: isGoalTurn,
             archive: .automatic(archive),
@@ -84,7 +85,8 @@ extension ChatPanelView {
             mcpTools: mcpTools,
             mcpUnavailable: mcpUnavailable,
             contextMode: prepared.collectionMode,
-            capturedMCPBindings: capturedMCPBindings
+            capturedMCPBindings: capturedMCPBindings,
+            verifiedContinuationSubject: prepared.composerGuidance?.continuationLegacySubject
         )
     }
 

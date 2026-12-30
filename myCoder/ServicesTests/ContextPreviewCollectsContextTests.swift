@@ -43,8 +43,9 @@ struct ContextPreviewCollectsContextTests {
         return root
     }
 
-    @Test("Preview возвращает compiled с непустым included")
-    func previewCompilesRealContext() async throws {
+    @Test("Compiled preview uses selected presentation language without changing source or authored bytes",
+          arguments: [AppLanguage.english, .russian, .german])
+    func previewCompilesRealContext(language: AppLanguage) async throws {
         let root = try makeProject()
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -63,7 +64,8 @@ struct ContextPreviewCollectsContextTests {
             isPlannerEnabled: false,   // no internal model / network in tests
             systemPrompt: "You are a test assistant.",
             skillsDirectory: nil,
-            isPlanMode: false
+            isPlanMode: false,
+            presentationLanguage: language
         )
         let payload = await ContextPreviewService.run(request)
 
@@ -73,19 +75,37 @@ struct ContextPreviewCollectsContextTests {
         #expect(included.contains { $0.contains("UserStore.swift") })
         #expect((payload["estimatedTokens"] as? Int ?? 0) > 0)
         // The viewer surface is present.
-        let tabs = payload["tabs"] as? [[String: Any]] ?? []
-        #expect(!tabs.isEmpty)
+        let tabs = try #require(payload["tabs"] as? [[String: String]])
+        let systemTitle = language == .russian ? "Системная инструкция" : "System instruction"
+        let requestTitle = language == .russian ? "Запрос" : "Request"
+        #expect(tabs.first?["title"] == systemTitle)
+        #expect(tabs.last?["title"] == requestTitle)
+        #expect(tabs.last?["body"] == request.message)
+        let audit = try #require(payload["auditText"] as? String)
+        #expect(audit.hasPrefix("## \(systemTitle)\nYou are a test assistant."))
+        #expect(audit.contains("func load(id: String) -> Int { 0 }"))
+        let tail = "## \(requestTitle)\n" + request.message
+        #expect(Data(audit.utf8).suffix(tail.utf8.count) == Data(tail.utf8))
+        let stages = try #require(payload["stages"] as? [String])
+        let filesStage: String = switch language {
+        case .russian: "Читаю выбранные файлы и собираю контекст"
+        case .german: "Ausgewählte Dateien werden gelesen und der Kontext wird aufgebaut"
+        default: "Reading selected files and assembling context"
+        }
+        #expect(stages.contains(filesStage))
+        #expect(payload["previewKind"] as? String == "estimate")
+        #expect(payload["isPhysicalWire"] as? Bool == false)
     }
 
     @Test("Actual context preview response explicitly reports an estimate, not physical guided wire",
-          arguments: [false, true])
-    func actualPreviewIsNotPhysicalWire(enabled: Bool) async throws {
-        let message = "Synthetic read-only preview e\u{0301}"
+          arguments: [false, true], [AppLanguage.english, .russian, .german])
+    func actualPreviewIsNotPhysicalWire(enabled: Bool, language: AppLanguage) async throws {
+        let message = "Synthetic read-only preview e\u{0301} русский ไทย\n{\"literal\":\"## Запрос\"}"
         let legacyInstruction = "SYNTHETIC_LEGACY_INSTRUCTION"
         // No project, skills directory, internal model, catalog or provider.
         let request = ContextPreviewService.Request(message: message, projectPath: "",
             isEnabled: enabled, isPlannerEnabled: false, systemPrompt: legacyInstruction,
-            skillsDirectory: nil, isPlanMode: false)
+            skillsDirectory: nil, isPlanMode: false, presentationLanguage: language)
         let response = await ContextPreviewService.run(request)
         let data = try JSONSerialization.data(withJSONObject: response)
         let decoded = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -99,7 +119,13 @@ struct ContextPreviewCollectsContextTests {
         #expect(Data(returned.utf8) == Data(message.utf8))
         #expect(decoded["systemPromptBytes"] as? Int == legacyInstruction.utf8.count)
         let audit = try #require(decoded["auditText"] as? String)
-        #expect(audit.contains(legacyInstruction))
+        let systemTitle = language == .russian ? "Системная инструкция" : "System instruction"
+        let requestTitle = language == .russian ? "Запрос" : "Request"
+        let expected = "## \(systemTitle)\n" + legacyInstruction + "\n\n## \(requestTitle)\n" + message
+        #expect(Data(audit.utf8) == Data(expected.utf8))
+        let tabs = try #require(decoded["tabs"] as? [[String: String]])
+        #expect(tabs.map { $0["title"] } == [systemTitle, requestTitle])
+        #expect(Data((tabs.last?["body"] ?? "").utf8) == Data(message.utf8))
         #expect(!audit.contains(TaskGuidanceProfileSelection.responseLanguageInvariant))
     }
 

@@ -32,6 +32,13 @@ extension NativeMountedTaskGuidanceComposerTests {
         #expect(preflight.provisional.plan.receipt.recommendation.recommendedProfile == expectedProfile)
         if expectedProfile == .brainstorm { #expect(!actual.text.contains("TDD")) }
         else { #expect(actual.text.contains(TurnDelivery.projectWorkflow)) }
+        if prepared.agentMode == .build && expectedProfile.isExecutionOriented {
+            #expect(actual.text.contains("≥95% measured line coverage of each changed module"))
+            #expect(actual.text.contains("changed executable-line coverage separately"))
+            #expect(actual.blocks.filter { $0.title == "engineering-coverage-measurement" }.count == 1)
+        } else {
+            #expect(!actual.blocks.contains { $0.title == "engineering-coverage-measurement" })
+        }
         let records: [FileIndexRecord]
         if let languageScenario {
             #expect(state.appLanguage == languageScenario.uiLanguage)
@@ -85,7 +92,7 @@ extension NativeMountedTaskGuidanceComposerTests {
         let fence = PointTaskGuidanceDispatchFence()
         try fence.authorize(input, panel: panel, turn: turn, primary: primary, target: primary,
             instruction: actual, nativeTools: preflight.nativeTools, modelText: context.modelText)
-        let checksPhysical = expectedProfile == .brainstorm || languageScenario != nil
+        let checksPhysical = expectedProfile == .brainstorm || expectedProfile.isExecutionOriented || languageScenario != nil
         if checksPhysical {
             let saved = try #require(store.messages(in: session).first { $0.id == human })
             let savedAudit = try #require(MessageContextSheetLogic.compiledContext(in: saved.parts))

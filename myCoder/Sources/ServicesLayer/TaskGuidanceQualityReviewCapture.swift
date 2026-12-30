@@ -154,6 +154,8 @@ package struct TaskGuidanceQualityReviewCapture: Sendable, Equatable {
 package struct DispatchedTaskGuidanceReviewReceipt: Sendable, Equatable {
     package let bound: TaskGuidanceOwnerReceipt.Bound
     private let plan: TaskGuidanceCardPlan.Plan
+    private let appliedSystemSHA256: String
+    private let priorLineage: TaskGuidanceLineageRecord?
 
     package var mayUseProjectPlan: Bool {
         switch plan.receipt.recommendation.recommendedProfile {
@@ -166,6 +168,34 @@ package struct DispatchedTaskGuidanceReviewReceipt: Sendable, Equatable {
         guard final.bound.identifies(plan), final.guidance == plan.receipt else { return nil }
         bound = final.bound
         self.plan = plan
+        priorLineage = final.priorLineage
+        appliedSystemSHA256 = SHA256.hash(data: final.wirePrefix.systemBytes).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// - Input: original dispatched guidance, current exact completed H05 snapshot and active completed turn.
+    /// - Output: one durable lineage observation or a refusal; never a new phase or action.
+    /// - What: use the retained actual dispatch receipt and completed source proof, not a newly selected profile.
+    /// - Dependencies: bound.completedRows and transactional original-human metadata persistence.
+    @MainActor package func persistCompletedOrdinaryLineage(bridge: DatabaseBridge,
+        snapshot: OrdinaryStoredHistorySnapshot, turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter) throws
+        -> TaskGuidanceLineageRecord? {
+        let scope = bound.pending.scope
+        guard scope.contextMode == .normal, bound.pending.human.origin == .human,
+              scope.bridge == ObjectIdentifier(bridge), !Task.isCancelled,
+              let original = bound.completedRows(snapshot: snapshot, turn: turn, phases: phases),
+              let evidence = TaskGuidanceLineagePlanEvidence(plan: plan, continuing: priorLineage),
+              evidence.matchesOriginalRequest(original.human.record.content)
+        else { return nil }
+        let candidate = TaskGuidanceLineageWriteCandidate(plan: evidence, originalUserID: original.human.record.id,
+            assistantID: original.answer.record.id, attemptID: bound.attemptID,
+            userRowID: original.human.rowID, assistantRowID: original.answer.rowID,
+            userCreatedAt: original.human.createdAtSeconds, assistantCreatedAt: original.answer.createdAtSeconds,
+            answerSHA256: TaskGuidanceLineagePlanEvidence.digest(original.answer.record.content),
+            appliedSystemSHA256: appliedSystemSHA256)
+        guard phases.turn(for: turn.sessionID) == turn, phases.phase(for: turn.sessionID) == .finished
+        else { return nil }
+        return try bridge.db.persistOrdinaryTaskGuidanceLineage(owner: scope.storedOwner,
+            expectedStorage: scope.storage, candidate: candidate)
     }
 
     /// - Input: original completed attempt, actual bridge, visible answer and applicable plan items.
