@@ -12,6 +12,25 @@ package struct TaskGuidancePointStoredObservation: Sendable, Equatable {
     package let assistantRowID: Int64
     package let assistantCreated: Int64
     fileprivate let suffixIdentity: String
+    fileprivate let authoredSuffixIdentity: String
+
+    /// - Input: current persisted terminal suffix observation.
+    /// - Output: whether original authored and physical row identities remain exact.
+    /// - What: allow the actual assistant answer, but never a replaced human or assistant incarnation.
+    /// - Dependencies: captured owner/stamp and immutable authored-suffix digest.
+    fileprivate func matchesCompletedSource(_ current: Self) -> Bool {
+        owner == current.owner && storage == current.storage
+            && humanRowID == current.humanRowID && humanCreated == current.humanCreated
+            && humanTextPartID == current.humanTextPartID && assistantRowID == current.assistantRowID
+            && assistantCreated == current.assistantCreated && authoredSuffixIdentity == current.authoredSuffixIdentity
+    }
+}
+
+/// Exact bounded completed Point body and actual persisted tool parts. No ordinary wire ledger is created.
+package struct CompletedPointGuidanceStoredObservation: Sendable {
+    package let authoredText: String
+    package let answer: String
+    package let assistantParts: [MessagePartRecord]
 }
 
 /// Already produced compiler data, never a command or provider cache receipt.
@@ -107,6 +126,47 @@ extension DatabaseManager {
     }
 }
 
+extension DatabaseManager {
+    /// - Input: retained pre-POST stored receipt and original compiler expectation.
+    /// - Output: bounded exact current authored/assistant pair and actual persisted tool parts.
+    /// - What: re-read the completed Point suffix, without creating an H05 ledger or adopting a changed source.
+    /// - Dependencies: lifecycle lock, deferred SQL transaction, raw pair and report validation.
+    package func readCompletedTaskGuidancePoint(_ captured: TaskGuidancePointStoredObservation,
+        expected: TaskGuidancePointExpected) throws -> CompletedPointGuidanceStoredObservation {
+        try Task.checkCancellation()
+        return try lifecycleLock.withLock {
+            guard let connection = db else { throw DatabaseError.notInitialized }
+            var result: CompletedPointGuidanceStoredObservation?
+            try connection.transaction(.deferred) {
+                let owner = captured.owner
+                guard localCommandStorageStamp(on: connection, expectedGeneration: captured.storage.generation) == captured.storage,
+                      try PointGuidanceStoredSQL.ownerMatches(connection, owner: owner) else { throw OrdinaryStoredHistoryReadError.storageChanged }
+                let observed = try PointGuidanceStoredSQL.observe(connection, owner: owner, storage: captured.storage,
+                    expected: expected, completed: true)
+                guard captured.matchesCompletedSource(observed),
+                      try PointGuidanceStoredSQL.completedReviewFits(connection, assistantID: expected.request.assistantID)
+                else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+                let pair = try wireOwnedPair(connection, owner: owner, userID: expected.request.userID,
+                    assistantID: expected.request.assistantID, includeAssistantParts: true)
+                // Refuse a conflicting ordinary route receipt rather than manufacturing one for a Point turn.
+                guard pair.userRowID == captured.humanRowID, pair.assistantRowID == captured.assistantRowID,
+                      pair.authoredBody.utf8.elementsEqual(expected.rawPrompt.utf8), pair.finished, !pair.body.isEmpty,
+                      pair.assistantParts.enumerated().allSatisfy({ $0.offset == $0.element.sequenceOrder }),
+                      try connection.scalar("SELECT 1 FROM ordinary_wire_ledger WHERE assistant_id=? COLLATE BINARY AND is_current=1 LIMIT 1",
+                          expected.request.assistantID) == nil,
+                      try PointGuidanceStoredSQL.matchesCompletedReport(pair.assistantParts, expected: expected)
+                else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+                result = .init(authoredText: pair.authoredBody, answer: pair.body, assistantParts: pair.assistantParts)
+            }
+            guard localCommandStorageStamp(on: connection, expectedGeneration: captured.storage.generation) == captured.storage
+            else { throw OrdinaryStoredHistoryReadError.storageChanged }
+            try Task.checkCancellation()
+            guard let result else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+            return result
+        }
+    }
+}
+
 private enum PointGuidanceStoredSQL {
     /// - Input: exact captured session/project identity and the same prepared connection.
     /// - Output: true only if persisted session, project registry and optional route still agree.
@@ -170,27 +230,12 @@ private enum PointGuidanceStoredSQL {
     /// - What: compare the typed stored request, compiler body and known host notice/assistant report.
     /// - Dependencies: ordered LIMIT and bounded part projections.
     static func observe(_ db: Connection, owner: OrdinaryStoredHistoryOwner, storage: LocalCommandStorageStamp,
-                        expected: TaskGuidancePointExpected) throws -> TaskGuidancePointStoredObservation {
+                        expected: TaskGuidancePointExpected, completed: Bool = false) throws -> TaskGuidancePointStoredObservation {
         let count: Int64 = expected.knownNoticeID == nil ? 2 : 3
-        let query = try db.prepare("""
-          SELECT rowid,created_at,CASE WHEN length(CAST(id AS BLOB))<=4096 THEN CAST(id AS BLOB) END,
-            CASE WHEN length(CAST(role AS BLOB))<=32 THEN CAST(role AS BLOB) END,
-            CASE WHEN length(CAST(content AS BLOB))<=262144 THEN CAST(content AS BLOB) END,is_finished,
-            CASE WHEN length(CAST(metadata AS BLOB))<=262144 THEN CAST(metadata AS BLOB) END,metadata IS NULL,
-            typeof(id)='text' AND typeof(role)='text' AND typeof(content)='text'
-              AND (metadata IS NULL OR typeof(metadata)='text'),
-            reasoning IS NULL AND model_id IS NULL AND provider_id IS NULL AND prompt_tokens IS NULL
-              AND completion_tokens IS NULL AND cost_usd IS NULL
-              AND typeof(is_streaming)='integer' AND is_streaming=0
-              AND parent_message_id IS NULL AND edit_of_message_id IS NULL
-          FROM main.messages WHERE session_id=? COLLATE BINARY
-          ORDER BY created_at DESC,rowid DESC LIMIT ?
-          """, owner.sessionID, count)
-        var rows: [Row] = []
-        while let row = try query.failableNext() { rows.append(try readRow(row)) }
+        let rows = try suffixRows(db, owner: owner, expected: expected, count: count, completed: completed)
         guard rows.count == Int(count), let shell = rows.first, let human = rows.last,
               shell.id.utf8.elementsEqual(expected.request.assistantID.utf8), shell.role == "assistant",
-              shell.body.isEmpty, !shell.finished,
+              completed ? (shell.finished && !shell.body.isEmpty) : (!shell.finished && shell.body.isEmpty),
               human.id.utf8.elementsEqual(expected.request.userID.utf8), human.role == "user",
               human.body.utf8.elementsEqual(expected.rawPrompt.utf8),
               let info = MessageMetadataCodec.decode(human.metadata).sendInfo,
@@ -211,17 +256,45 @@ private enum PointGuidanceStoredSQL {
             guard humanParts[1].type == "compiled_context", humanParts[1].body.utf8.elementsEqual(compiled.utf8)
             else { throw OrdinaryStoredHistoryReadError.invalidRecord }
         }
-        let shellParts = try parts(db, id: shell.id, maximum: expected.assistantReport == nil ? 0 : 1)
-        if let report = expected.assistantReport {
-            guard shellParts.count == 1, shellParts[0].type == "context_assembly",
-                  try canonical(JSONDecoder().decode(ContextAssemblyReport.self, from: Data(shellParts[0].body.utf8)))
-                    == canonical(report) else { throw OrdinaryStoredHistoryReadError.invalidRecord }
-        } else if !shellParts.isEmpty { throw OrdinaryStoredHistoryReadError.invalidRecord }
+        let shellParts = try initialShellParts(db, shell: shell, expected: expected, completed: completed)
         let identity = try suffixIdentity(human: human, humanParts: humanParts,
                                           notice: noticeRow, shell: shell, shellParts: shellParts)
+        let authoredIdentity = try authoredSuffixIdentity(human: human, humanParts: humanParts, notice: noticeRow)
         return .init(owner: owner, storage: storage, humanRowID: human.rowID, humanCreated: human.created,
                      humanTextPartID: Data(text.id.utf8), assistantRowID: shell.rowID, assistantCreated: shell.created,
-                     suffixIdentity: identity)
+                     suffixIdentity: identity, authoredSuffixIdentity: authoredIdentity)
+    }
+
+    /// - Input: original owner, compiler expectation, required suffix size and phase kind.
+    /// - Output: exact newest bounded suffix rows, or refusal.
+    /// - What: before POST require the empty-shell suffix; terminal review may ignore later system notices, not a newer human/assistant or changed known notice.
+    /// - Dependencies: ordered BINARY SQL query with bounded field projections.
+    private static func suffixRows(_ db: Connection, owner: OrdinaryStoredHistoryOwner,
+        expected: TaskGuidancePointExpected, count: Int64, completed: Bool) throws -> [Row] {
+        let query = try db.prepare("""
+          SELECT rowid,created_at,CASE WHEN length(CAST(id AS BLOB))<=4096 THEN CAST(id AS BLOB) END,
+            CASE WHEN length(CAST(role AS BLOB))<=32 THEN CAST(role AS BLOB) END,
+            CASE WHEN length(CAST(content AS BLOB))<=262144 THEN CAST(content AS BLOB) END,is_finished,
+            CASE WHEN length(CAST(metadata AS BLOB))<=262144 THEN CAST(metadata AS BLOB) END,metadata IS NULL,
+            typeof(id)='text' AND typeof(role)='text' AND typeof(content)='text'
+              AND (metadata IS NULL OR typeof(metadata)='text'),
+            (CASE WHEN ? AND role='assistant' COLLATE BINARY THEN
+               (reasoning IS NULL OR typeof(reasoning)='text')
+               AND (model_id IS NULL OR typeof(model_id)='text') AND (provider_id IS NULL OR typeof(provider_id)='text')
+               AND (prompt_tokens IS NULL OR typeof(prompt_tokens)='integer')
+               AND (completion_tokens IS NULL OR typeof(completion_tokens)='integer')
+               AND (cost_usd IS NULL OR typeof(cost_usd) IN ('integer','real'))
+             ELSE reasoning IS NULL AND model_id IS NULL AND provider_id IS NULL AND prompt_tokens IS NULL
+               AND completion_tokens IS NULL AND cost_usd IS NULL END)
+              AND typeof(is_streaming)='integer' AND is_streaming=0
+              AND parent_message_id IS NULL AND edit_of_message_id IS NULL
+          FROM main.messages WHERE session_id=? COLLATE BINARY
+            AND (NOT ? OR role IN ('user','assistant') OR id=? COLLATE BINARY)
+          ORDER BY created_at DESC,rowid DESC LIMIT ?
+          """, Int64(completed ? 1 : 0), owner.sessionID, Int64(completed ? 1 : 0), expected.knownNoticeID, count)
+        var rows: [Row] = []
+        while let row = try query.failableNext() { rows.append(try readRow(row)) }
+        return rows
     }
 
     /// - Input: validated newest suffix and the optional actual host notice.
@@ -237,6 +310,77 @@ private enum PointGuidanceStoredSQL {
               try parts(db, id: id, maximum: 0).isEmpty
         else { throw OrdinaryStoredHistoryReadError.invalidRecord }
         return rows[1]
+    }
+
+    /// - Input: actual assistant row, original compiler report and terminal-state indicator.
+    /// - Output: original shell parts if initial, or empty when the terminal pair is checked separately.
+    /// - What: the original R7 shell-parts check remains mandatory before first POST or retirement CAS.
+    /// - Dependencies: bounded part query and canonical ContextAssemblyReport.
+    private static func initialShellParts(_ db: Connection, shell: Row, expected: TaskGuidancePointExpected,
+                                          completed: Bool) throws -> [Part] {
+        guard !completed else { return [] }
+        let shellParts = try parts(db, id: shell.id, maximum: expected.assistantReport == nil ? 0 : 1)
+        if let report = expected.assistantReport {
+            guard shellParts.count == 1, shellParts[0].type == "context_assembly",
+                  try canonical(JSONDecoder().decode(ContextAssemblyReport.self, from: Data(shellParts[0].body.utf8)))
+                    == canonical(report) else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+        } else if !shellParts.isEmpty { throw OrdinaryStoredHistoryReadError.invalidRecord }
+        return shellParts
+    }
+
+    /// - Input: same read transaction and exact completed assistant ID.
+    /// - Output: true only within bounded reasoning, part count and aggregate part bytes.
+    /// - What: refuse excessive terminal material before allocation; never treat truncation as verified evidence.
+    /// - Dependencies: indexed SQLite length/count aggregation and fixed caps.
+    static func completedReviewFits(_ db: Connection, assistantID: String) throws -> Bool {
+        guard try db.scalar("""
+            SELECT 1 FROM main.messages WHERE id=? COLLATE BINARY
+              AND (reasoning IS NULL OR length(CAST(reasoning AS BLOB))<=4194304)
+            """, assistantID) as? Int64 == 1 else { return false }
+        let rows = try SQLiteSafeQuery.rows(db.prepare("""
+            SELECT count(*),coalesce(sum(bytes),0) FROM (
+              SELECT coalesce(length(CAST(id AS BLOB)),0)+coalesce(length(CAST(message_id AS BLOB)),0)
+                +coalesce(length(CAST(type AS BLOB)),0)+coalesce(length(CAST(content AS BLOB)),0)
+                +coalesce(length(CAST(tool_name AS BLOB)),0)+coalesce(length(CAST(tool_args AS BLOB)),0)
+                +coalesce(length(CAST(tool_result AS BLOB)),0)+coalesce(length(CAST(tool_call_id AS BLOB)),0) AS bytes
+              FROM main.message_parts WHERE message_id=? COLLATE BINARY LIMIT 1025
+            )
+            """, assistantID))
+        guard rows.count == 1, let row = rows.first, row.count == 2,
+              let count = row[0] as? Int64, let bytes = row[1] as? Int64 else { return false }
+        return count <= 1024 && bytes <= 8_388_608
+    }
+
+    /// - Input: exact completed assistant parts and original expected compiler report.
+    /// - Output: whether the original context assembly report remains unchanged.
+    /// - What: allow real text/reasoning/tool additions, not substituted compiler evidence.
+    /// - Dependencies: canonical typed ContextAssemblyReport and exact report count.
+    static func matchesCompletedReport(_ parts: [MessagePartRecord], expected: TaskGuidancePointExpected) throws -> Bool {
+        let reports = parts.filter { $0.type == "context_assembly" }
+        guard let report = expected.assistantReport else { return reports.isEmpty }
+        guard reports.count == 1, let text = reports.first?.content else { return false }
+        return try canonical(JSONDecoder().decode(ContextAssemblyReport.self, from: Data(text.utf8))) == canonical(report)
+    }
+
+    private struct AuthoredSuffixIdentity: Encodable {
+        let humanFinished: Bool
+        let humanMetadata: Data?
+        let humanPartIDs: [Data]
+        let noticeRowID: Int64?
+        let noticeCreated: Int64?
+        let noticeMetadataDigest: String?
+    }
+
+    /// - Input: validated authored row, ordered human parts and known optional host notice.
+    /// - Output: canonical immutable authored/notice identity digest.
+    /// - What: keep terminal provenance independent of the initial mutable assistant shell.
+    /// - Dependencies: canonical metadata, exact part identities and PointRequestSnapshot.digest.
+    private static func authoredSuffixIdentity(human: Row, humanParts: [Part], notice: Row?) throws -> String {
+        let humanMetadata = try human.metadata.map { try JSONValue.decode(Data($0.utf8)).encoded() }
+        let value = AuthoredSuffixIdentity(humanFinished: human.finished, humanMetadata: humanMetadata,
+            humanPartIDs: humanParts.map { Data($0.id.utf8) }, noticeRowID: notice?.rowID,
+            noticeCreated: notice?.created, noticeMetadataDigest: notice?.metadata.map(PointRequestSnapshot.digest))
+        return PointRequestSnapshot.digest(String(decoding: try canonical(value), as: UTF8.self))
     }
 
     private struct SuffixIdentity: Encodable {

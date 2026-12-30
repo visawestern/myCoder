@@ -10,7 +10,7 @@ struct LegacyQualityReviewOwner {
     let contextMode: CompletedQualityReviewGuard.ContextModeReceipt
     let agentMode: AgentMode
     let bridge: ObjectIdentifier
-    let dispatchedGuidance: DispatchedTaskGuidanceReviewReceipt?
+    let dispatchedGuidance: RetainedTaskGuidanceReviewReceipt?
 }
 
 /// Main-actor lifetime shared by status, logical review and each physical fallback.
@@ -114,14 +114,14 @@ extension ChatPanelView {
         guard standalone || root.map({ !$0.isEmpty }) == true else { return nil }
 
         if let receipt = owner.dispatchedGuidance {
-            let scope = receipt.bound.pending.scope
+            let scope = receipt.scope
             guard scope.storedOwner == owner.predecessor.owner, scope.storage == owner.predecessor.storage,
                   scope.owner.projectRoot == root.map({ Data($0.utf8) }), scope.agentMode == owner.agentMode,
                   scope.contextMode == owner.contextMode.effectiveMode else { return nil }
             let planItems = receipt.mayUseProjectPlan ? root.map { PlanTodoBridge.planItems(projectPath: $0) } ?? [] : []
             guard let capture = receipt.completedCapture(bridge: appState.databaseBridge, turn: owner.turn,
                 phases: appState.environment.turnPhases, visibleAnswer: terminal.content, planItems: planItems) else { return nil }
-            return .init(terminalAnswer: Data(terminal.content.utf8), humanID: receipt.bound.pending.human.rowID,
+            return .init(terminalAnswer: Data(terminal.content.utf8), humanID: receipt.humanID,
                 answer: capture.answer, toolEvidence: capture.toolEvidence, alreadyDone: capture.alreadyDone,
                 effectiveRequest: capture.request, acceptance: capture.acceptance, projectRoot: root,
                 planItems: planItems, capturedReview: capture)

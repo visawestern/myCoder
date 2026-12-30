@@ -8,48 +8,26 @@ final class ChatCompletionCandidate {
     @TaskLocal static var current: ChatCompletionCandidate?
     var turn: TurnPhaseCenter.Turn?
     enum DispatchedGuidance {
-        case retained(DispatchedTaskGuidanceReviewReceipt)
-        case heldPoint(HeldPointGuidanceReview)
+        case retained(RetainedTaskGuidanceReviewReceipt)
         case unavailable
     }
     private(set) var dispatchedGuidance: DispatchedGuidance?
 
-    /// Retained point/orchestrator review provenance, not an H05 proof or permission to run a reviewer.
-    struct HeldPointGuidanceReview: Equatable {
-        let scope: TaskGuidanceOwnerReceipt.Scope
-        let receipt: TaskGuidanceCardPlan.Receipt
-        let humanID: Data
-        let assistantID: Data
-        let attemptID: UUID
-    }
-
     /// - Input: originally admitted Point/Orchestrator dispatch and actual request-start evidence.
-    /// - Output: held typed provenance, or sticky unavailable state.
-    /// - What: no ordinary H05 terminal ledger or legacy human-shaped assessment is fabricated.
+    /// - Output: retained typed Point provenance, or sticky unavailable state.
+    /// - What: retain the actual physically admitted compiled receipt, never fabricate ordinary H05.
     /// - Dependencies: captured task plan, stored Point request, exact live attempt.
     func observeDispatchedPointGuidance(_ input: PointTaskGuidanceDispatchInput,
                                         turn: TurnPhaseCenter.Turn, physicallyStarted: Bool) {
         if case .unavailable? = dispatchedGuidance { return }
-        let original = input.preflight.provisional.authored.pending
-        let plan = input.preflight.provisional.plan.receipt
-        guard physicallyStarted, original.scope.contextMode != .normal,
-              turn.ordinaryWireAttemptID == input.attemptID,
-              turn.sessionID.map({ Data($0.utf8) }) == original.scope.owner.sessionID,
-              turn.assistantID.map({ Data($0.utf8) }) == Data(input.expected.request.assistantID.utf8),
-              original.human.rowID == Data(input.expected.request.userID.utf8),
-              plan.taskOwner == original.scope.owner, plan.mode == original.scope.agentMode,
-              plan.stageContext == original.scope.stage, plan.currentRequestSHA256 == original.human.promptSHA256
-        else {
+        guard turn.ordinaryWireAttemptID == input.attemptID,
+              let receipt = PointDispatchedTaskGuidanceReviewReceipt(authored: input.preflight.provisional.authored,
+                  plan: input.preflight.provisional.plan, stored: input.stored, expected: input.expected,
+                  turn: turn, physicallyStarted: physicallyStarted) else {
             dispatchedGuidance = .unavailable
             return
         }
-        let held = HeldPointGuidanceReview(scope: original.scope, receipt: plan, humanID: original.human.rowID,
-            assistantID: Data(input.expected.request.assistantID.utf8), attemptID: input.attemptID)
-        switch dispatchedGuidance {
-        case nil: dispatchedGuidance = .heldPoint(held)
-        case .heldPoint(let earlier)? where earlier == held: break
-        default: dispatchedGuidance = .unavailable
-        }
+        retainReview(.point(receipt))
     }
 
     /// - Input: exact ordinary prepared history, original plan, live attempt, phases and store.
@@ -66,6 +44,14 @@ final class ChatCompletionCandidate {
             dispatchedGuidance = .unavailable
             return
         }
+        retainReview(.ordinary(receipt))
+    }
+
+    /// - Input: exact typed guidance receipt from the actual request-start event.
+    /// - Output: retained candidate state or sticky refusal if provenance conflicts.
+    /// - What: allow the same receipt on later events, never replace an already-dispatched owner.
+    /// - Dependencies: RetainedTaskGuidanceReviewReceipt equality.
+    private func retainReview(_ receipt: RetainedTaskGuidanceReviewReceipt) {
         switch dispatchedGuidance {
         case nil: dispatchedGuidance = .retained(receipt)
         case .retained(let earlier)? where earlier == receipt: break

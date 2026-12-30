@@ -234,7 +234,8 @@ struct PointMaterialPhysicalWireTests {
     /// - Output: one isolated physical fake request, exact roles/text and tools.
     /// - What: no provider, project outside scratch, user DB, or real tool calls.
     /// - Dependencies: persisted authored receipt, actual TurnDelivery/H05/point compiler.
-    private func languageModeCase(context: ContextMode, agent: AgentMode, prompt: String) async throws -> Data {
+    func languageModeCase(context: ContextMode, agent: AgentMode, prompt: String,
+                          expected: PointMaterialMixedIntentWireTests.Expectation = .init()) async throws -> Data {
         let temporary = FileManager.default.temporaryDirectory.standardizedFileURL
         let home = temporary.appendingPathComponent("mycoder-guidance-language-" + UUID().uuidString,
                                                         isDirectory: true).standardizedFileURL
@@ -279,7 +280,7 @@ struct PointMaterialPhysicalWireTests {
         let scope = try #require(TaskGuidanceOwnerReceipt.Scope(owner: owner, backendProjectEpoch: UUID(),
             backendChatEpoch: 1, bridge: ObjectIdentifier(bridge), storedOwner: persisted.owner,
             storage: persisted.storage, contextMode: context, agentMode: agent, route: routeID,
-            stage: TaskGuidanceStageContext(), verifiedStack: nil))
+            stage: expected.stage, verifiedStack: nil))
         let human = Message(id: taskID.uuidString, role: .user, content: prompt,
                             parts: [.text(prompt)], isFinished: true)
         let pending = try #require(TaskGuidanceOwnerReceipt.capture(scope: scope, origin: .human,
@@ -288,8 +289,21 @@ struct PointMaterialPhysicalWireTests {
         let raw = try db.readTaskGuidanceLatestHuman(owner: persisted.owner,
             expectedStorage: persisted.storage, userID: human.id, rawAuthoredText: prompt)
         let authored = try #require(TaskGuidanceOwnerReceipt.observePersistedHuman(pending, scope: scope, observation: raw))
-        let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: agent, taskOwner: owner)
-        #expect(plan.receipt.recommendation.recommendedProfile == .research)
+        let continuation: TaskGuidanceProfileSelection.ContinuationReceipt? = expected.foreignPrior
+            ? .init(owner: .init(sceneID: owner.sceneID, sceneVisit: owner.sceneVisit, feedVisit: owner.feedVisit,
+                databaseVisit: owner.databaseVisit, sessionID: owner.sessionID, projectRoot: owner.projectRoot,
+                taskID: UUID()), priorProfile: .repair) : nil
+        let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: agent,
+            taskOwner: owner, context: expected.stage, explicitChoice: expected.explicitChoice,
+            continuation: continuation)
+        #expect(plan.receipt.recommendation.requestedProfile == expected.requested)
+        #expect(plan.receipt.recommendation.recommendedProfile == expected.profile)
+        #expect(plan.receipt.selectedCards == expected.cards)
+        #expect(plan.receipt.recommendation.blockedByLatestRequest == expected.vetoed)
+        #expect(plan.receipt.recommendation.blockedByReadOnlyMode == (expected.requested.isExecutionOriented && agent != .build))
+        if expected.foreignPrior {
+            #expect(plan.receipt.recommendation.source != .continuationReceipt)
+        }
         let existing = TurnDelivery.build(route: route, userRules: "", projectRoot: root, isProject: true,
             agentMode: agent, homeDirectory: home, message: prompt, isMyCoderProject: false,
             archive: .disabled, contextMode: context, capturedMCPBindings: [])
@@ -305,7 +319,15 @@ struct PointMaterialPhysicalWireTests {
             isGitRepository: false, capturedDate: Date(timeIntervalSince1970: 0),
             timeZone: try #require(TimeZone(secondsFromGMT: 0)))
         if agent != .build {
+            let denied = [WebEmulatedTool.gitCommit, .gitPush, .gitCheckout, .task]
             #expect(existing.contract.tools.allSatisfy { PlanModeToolPolicy.advertises($0, mode: agent) })
+            #expect(existing.contract.tools.allSatisfy { !denied.contains($0) })
+            let diskWrite = WebToolCall(name: "write_file", arguments: ["path": "Sources/Fixture.swift", "content": "fixture"])
+            #expect(PlanModeToolPolicy.decision(for: diskWrite, mode: agent) != .execute)
+        }
+        if agent == .compose {
+            let denied = [WebEmulatedTool.writeFile, .editFile, .appendFile, .todoWrite, .taskCreate, .taskUpdate]
+            #expect(existing.contract.tools.allSatisfy { !denied.contains($0) })
         }
         if context == .normal {
             try await ordinaryLanguageCase(db: db, bridge: bridge, scope: scope, authored: authored, plan: plan,
@@ -316,17 +338,18 @@ struct PointMaterialPhysicalWireTests {
                 currentOwner: owner, mode: agent, contract: existing.contract,
                 toolInterface: interface, environment: environment, ownerRules: "", interactionMode: .askWhenUncertain)
             #expect(composed.nativeTools == schemas)
-            #expect(composed.guidanceReceipt.recommendation.recommendedProfile == .research)
+            #expect(composed.guidanceReceipt == plan.receipt)
             #expect(composed.text.utf8.starts(with: plan.renderedText.utf8))
             let compiled = SendContextPreparationLogic.prepare(message: prompt, records: [], projectPath: root,
                 isEnabled: true, priorTurns: [.init(role: "user", content: priorHuman, isFinished: true),
                     .init(role: "assistant", content: priorAssistant, isFinished: true)], isPlanMode: agent == .plan,
                 systemPrompt: composed.text, toolNames: existing.contract.names, skillsDirectory: home,
-                graphRead: .owned(database: db, scope: persisted), language: .english)
+                graphRead: .owned(database: db, scope: persisted), language: expected.uiLanguage)
             let ordered = await PointMaterialPreparation.prepare(compiled, previous: [], workers: 8)
             let current = ordered.preparation
             try #require(current.onlyCurrentRequest && current.pack != nil)
-            #expect(current.modelText.hasSuffix("## Request\n" + prompt))
+            let heading = expected.uiLanguage == .russian ? "Запрос" : "Request"
+            #expect(current.modelText.hasSuffix("## " + heading + "\n" + prompt))
             #expect(current.modelText.contains(rule))
             #expect(!current.modelText.contains(priorHuman) && !current.modelText.contains(priorAssistant))
             let parts = MessagePartsBuilder.build(text: current.modelText, files: [], images: [])
@@ -367,7 +390,7 @@ struct PointMaterialPhysicalWireTests {
             })
         defer { store.unbindOrdinaryWirePresentation(prepared.binding) }
         let final = try #require(prepared.taskGuidance)
-        #expect(final.guidance.recommendation.recommendedProfile == .research)
+        #expect(final.guidance == plan.receipt)
         #expect(final.instruction.text.utf8.starts(with: plan.renderedText.utf8))
         let body = try await matrixPost(prepared.messages, schemas: final.advertisedNativeTools, target: target,
             authorize: { _ in try prepared.admitDispatch(store: store, phases: phases) })

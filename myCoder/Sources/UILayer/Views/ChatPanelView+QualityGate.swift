@@ -54,14 +54,9 @@ extension ChatPanelView {
         guard depth < AnswerQualityGate.maxAutoContinues, let sessionID,
               !sessionID.isEmpty, let completedTurn, let predecessor, let contextMode,
               !appState.isStreaming else { return dispatchedGuidance != nil }
-        let guidance: DispatchedTaskGuidanceReviewReceipt?
+        let guidance: RetainedTaskGuidanceReviewReceipt?
         switch dispatchedGuidance {
         case .retained(let receipt)?: guidance = receipt
-        case .heldPoint(let receipt)?:
-            // Point guidance deliberately holds its review until the distinct terminal proof is implemented.
-            // A valid finished answer may sound completion, but Turn must not enter legacy goal verification.
-            return !isCurrentHeldPointCompletion(receipt, turn: completedTurn, predecessor: predecessor,
-                contextMode: contextMode, agentMode: agentMode, bridge: bridge, sessionID: sessionID)
         case .unavailable?: return true // Never silently downgrade a dispatched guided task.
         case nil: guidance = nil
         }
@@ -102,29 +97,6 @@ extension ChatPanelView {
         if case .continueTurn = outcome.decision { return true }
         if case .hostReviewContinuation = outcome.decision { return true }
         return lifetime.retired
-    }
-
-    /// - Input: held dispatch witness, completed turn and original owner/scope/mode.
-    /// - Output: whether this is still the exact completed Point/Orchestrator answer.
-    /// - What: allow a legitimate completion without starting a misleading legacy review.
-    /// - Dependencies: bound phase, stored scope and current answer guard.
-    @MainActor private func isCurrentHeldPointCompletion(_ held: ChatCompletionCandidate.HeldPointGuidanceReview,
-        turn: TurnPhaseCenter.Turn, predecessor: OrdinaryStoredHistoryScope,
-        contextMode: CompletedQualityReviewGuard.ContextModeReceipt, agentMode: AgentMode,
-        bridge: ObjectIdentifier, sessionID: String) -> Bool {
-        let scope = held.scope
-        guard scope.bridge == bridge, ObjectIdentifier(appState.databaseBridge) == bridge,
-              scope.contextMode == contextMode.effectiveMode, scope.agentMode == agentMode,
-              scope.storedOwner == predecessor.owner, scope.storage == predecessor.storage,
-              turn.ordinaryWireAttemptID == held.attemptID,
-              turn.sessionID.map({ Data($0.utf8) }) == scope.owner.sessionID,
-              turn.assistantID.map({ Data($0.utf8) }) == held.assistantID,
-              contextMode.remainsCurrent(sessionID: sessionID, database: appState.databaseBridge.db,
-                  hasInternalModel: !appState.environment.internalModels.models.isEmpty),
-              isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: sessionID)
-        else { return false }
-        return CompletedQualityReviewGuard.latestAnswer(sessionID: sessionID, completedTurn: turn,
-            phases: appState.environment.turnPhases, messages: messageStore.messages(in: sessionID)) != nil
     }
 
     /// - Input: exact initial review observation, original session and retry/lifetime evidence.
