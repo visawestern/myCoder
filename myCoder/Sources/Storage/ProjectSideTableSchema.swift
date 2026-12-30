@@ -2,7 +2,7 @@ import Foundation
 import SQLite
 import MyCoderCore
 
-/// Таблицы namespace проекта, которые не создаёт `ProjectDatabaseManager.createSchema`:
+/// Таблицы namespace проекта, которые заранее создаёт `ProjectDatabaseManager.createSchema`:
 /// чеклист, снимки для отката, индекс файлов и кодграф (с 2026-12-13 они живут
 /// в основной базе, а не в `<project>/.mycoder`).
 ///

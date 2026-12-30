@@ -179,9 +179,6 @@ package enum ProjectNamespaceTransfer {
         try manager.db.transaction {
             try dropNamespace(manager)
             try manager.createSchema()
-            // Чеклист, снимки, индекс файлов и кодграф — тоже таблицы
-            // namespace (с 2026-12-13); без них строки бэкапа не копировались.
-            try ProjectSideTableSchema.createAll(db: manager.db, tablePrefix: manager.tablePrefix)
             let ownTables = try namespaceObjects(manager.db, prefix: manager.tablePrefix)
                 .filter { $0.type == "table" && !$0.sql.contains("USING fts5") }
             for table in ownTables where sourceTables.contains(table.name) {

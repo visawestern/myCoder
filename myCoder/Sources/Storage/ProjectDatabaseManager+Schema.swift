@@ -138,6 +138,9 @@ extension ProjectDatabaseManager {
         // captured by ordinary history admission on the shared database.
         try ProjectMemoryStore.createSchema(db, prefix: tablePrefix)
         try TaskLedgerStore.createSchema(db, prefix: tablePrefix)
+        // Snapshot capture happens between planning and model dispatch.
+        // Prepare all auxiliary tables before the turn pins schema_version.
+        try ProjectSideTableSchema.createAll(db: db, tablePrefix: tablePrefix)
         try createFTS5Index()
     }
 

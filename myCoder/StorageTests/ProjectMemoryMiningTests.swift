@@ -15,6 +15,9 @@ struct ProjectMemoryMiningTests {
         let before = try #require(try project.db.scalar("PRAGMA schema_version") as? Int64)
         let memory = try project.makeMemoryStore().all()
         let ledger = try project.makeLedgerStore().load(sessionID: "first")
+        // Exercise the same first snapshot DDL and the other lazy stores.
+        try ProjectSnapshotManager.createTable(db: project.db, table: project.tableName(base: "snapshots"))
+        try ProjectSideTableSchema.createAll(db: project.db, tablePrefix: project.tablePrefix)
         #expect(memory.isEmpty)
         #expect(ledger == nil)
         let after = try project.db.scalar("PRAGMA schema_version") as? Int64
