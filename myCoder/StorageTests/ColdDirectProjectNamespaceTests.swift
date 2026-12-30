@@ -48,12 +48,53 @@ struct ColdDirectProjectNamespaceTests {
         #expect(program.totalChanges == changed)
         #expect(try observer.scalar("PRAGMA schema_version") as? Int64 == captured.storage.schemaVersion)
 
+        let upgraded = try replaceObsoleteTriggerWithinOwnedPreflight(manager: manager, database: db,
+            owner: owner, root: root, generation: generation)
+
         // A changed persisted route with the same root/session/schema cannot reuse the cache.
         try db.setSessionRoute(sessionId: owner, projectPath: "/foreign-synthetic")
         #expect(throws: OrdinaryStoredHistoryReadError.ownerNotFound) {
-            try db.prepareDirectProjectNamespace(before: captured)
+            try db.prepareDirectProjectNamespace(before: upgraded)
         }
-        #expect(try observer.scalar("PRAGMA schema_version") as? Int64 == captured.storage.schemaVersion)
+        #expect(try observer.scalar("PRAGMA schema_version") as? Int64 == upgraded.storage.schemaVersion)
+    }
+
+    /// - Input: the already opened synthetic file namespace with a genuine saved direct owner.
+    /// - Output: actual post-upgrade scope with working search, not a nested SQLite transaction failure.
+    /// - What: exercise old unconditional FTS update trigger replacement under the owner's immediate lock.
+    /// - Dependencies: existing real project message/search behavior and prepared namespace capture.
+    private func replaceObsoleteTriggerWithinOwnedPreflight(manager: ProjectDatabaseManager, database: DatabaseManager,
+        owner: String, root: String, generation: DatabaseStartupReadReceipt) throws -> OrdinaryStoredHistoryScope {
+        let table = manager.tableName(base: "messages")
+        let index = manager.tableName(base: "messages_fts")
+        let trigger = manager.tableName(base: "messages_au")
+        try manager.insertSession(id: "fts-session", title: "Fixture", directory: root)
+        try manager.insertMessage(id: "fts-message", sessionId: "fts-session", role: "assistant",
+            content: "originalword", isFinished: false)
+        #expect(try manager.searchMessages(query: "originalword") == ["fts-message"])
+        try manager.db.run("UPDATE \(index) SET session_title='receipt'")
+        try manager.db.execute("DROP TRIGGER \(trigger)")
+        try manager.db.execute("""
+            CREATE TRIGGER \(trigger) AFTER UPDATE ON \(table) BEGIN
+                DELETE FROM \(index) WHERE rowid=old.rowid;
+                INSERT INTO \(index)(rowid,content,session_title,file_paths,tool_names) VALUES(new.rowid,new.content,'','','');
+            END
+            """)
+        let before = try database.readOrdinaryHistoryScope(sessionID: owner, expectedDirectory: root, expectedGeneration: generation)
+        let upgraded = try database.prepareDirectProjectNamespace(before: before)
+        #expect(upgraded.storage.schemaVersion > before.storage.schemaVersion)
+        let changes = manager.db.totalChanges
+        try manager.db.run("UPDATE \(table) SET content=content WHERE id='fts-message'")
+        #expect(manager.db.totalChanges - changes == 1)
+        #expect(try manager.db.scalar("SELECT session_title FROM \(index)") as? String == "receipt")
+        try manager.insertMessage(id: "fts-message", sessionId: "fts-session", role: "assistant",
+            content: "newword", isFinished: true)
+        #expect(try manager.searchMessages(query: "newword") == ["fts-message"])
+        #expect(try manager.searchMessages(query: "originalword").isEmpty)
+        let reopened = try ProjectDatabaseManager.openConnection(atFileURL: manager.databaseFileURL,
+            projectPath: root, tablePrefix: manager.tablePrefix)
+        #expect(try reopened.db.scalar("PRAGMA schema_version") as? Int64 == upgraded.storage.schemaVersion)
+        return upgraded
     }
 
     @Test("Foreign/archived/managed exact registered owner fails before creating any namespace")
