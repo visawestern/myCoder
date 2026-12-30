@@ -8,8 +8,25 @@ import MyCoderServices
 struct PointGuideDraft: Equatable {
     let visit: WorkspaceSceneBackendVisit
     let sessionID: Data?
-    let stack: String
+    let stack: String?
     let hasApprovedTopic: Bool
+    let promptDigest: String
+    let mode: ContextMode
+    let agentMode: AgentMode
+
+    /// - Input: the current draft's exact one-time toggle override.
+    /// - Output: reviewed editorial default or an explicit metadata-only opt-in.
+    /// - What: no different prompt, route mode, saved chat or visit can inherit an opt-in.
+    /// - Dependencies: immutable draft identity.
+    func includes(override: Self?) -> Bool {
+        hasApprovedTopic ? override != self : override == self
+    }
+
+    /// - Input: user-selected checkbox value.
+    /// - Output: retain only an override differing from the current draft default.
+    /// - What: default never makes a newly eligible metadata search implicit.
+    /// - Dependencies: the current draft's exact identity.
+    func preferenceOverride(included: Bool) -> Self? { included == hasApprovedTopic ? nil : self }
 }
 
 extension ChatPanelView {
@@ -19,20 +36,26 @@ extension ChatPanelView {
               let workspace = appState.selectedWorkspace, !workspace.path.isEmpty,
               attachmentStore.attachedFiles.isEmpty, attachmentStore.attachedImages.isEmpty else { return nil }
         let topic = ReviewedLocalReferenceTopic.match(messageText, mode: mode)
-        guard let stack = topic?.stackLabel ?? ReviewedLocalReferenceTopic.metadataQuery(messageText, mode: mode)?.stack
-        else { return nil }
+        if topic == nil {
+            // A bare new/queued task has no captured saved owner. Offer only
+            // the explicit local metadata toggle for an established project chat.
+            guard appState.selectedSession != nil, !appState.isLoading,
+                  PointActualTaskMetadata.isDraftEligible(prompt: messageText, mode: mode,
+                    agentMode: appState.agentMode) else { return nil }
+        }
         return .init(visit: appState.workspaceSceneBackendVisit, sessionID: appState.selectedSession.map { Data($0.id.utf8) },
-                     stack: stack, hasApprovedTopic: topic != nil)
+                     stack: topic?.stackLabel, hasApprovedTopic: topic != nil,
+                     promptDigest: PointRequestSnapshot.digest(messageText), mode: mode, agentMode: appState.agentMode)
     }
 
     @ViewBuilder var pointGuideControls: some View {
         if let draft = pointGuideDraft, !appState.isLoading {
             let label = draft.hasApprovedTopic ? PointCopy.useGuide : PointCopy.relatedGuides
-            Toggle(isOn: Binding(get: { pointGuideExclusion != draft }, set: { included in
+            Toggle(isOn: Binding(get: { draft.includes(override: pointGuidePreferenceOverride) }, set: { included in
                 guard pointGuideDraft == draft else { return }
-                pointGuideExclusion = included ? nil : draft
+                pointGuidePreferenceOverride = draft.preferenceOverride(included: included)
             })) {
-                Text(verbatim: label.text + " · " + draft.stack)
+                Text(verbatim: label.text + (draft.stack.map { " · " + $0 } ?? ""))
                     .interfaceFont(size: 12, weight: .medium)
                     .foregroundStyle(Color.mimo.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -70,7 +93,7 @@ extension ChatPanelView {
     /// - Dependencies: live chat owner, exact user row, versioned index and context budget.
     func preparePointGuide(_ prepared: DirectSendPreparationResult, prompt: String, base: SendContextPreparation,
                            observation: RecordedContextCollectionFact?, system: String, limit: Int,
-                           include: Bool?) -> PointGuidePreparation.Result {
+                           include: Bool?, records: [FileIndexRecord] = []) -> PointGuidePreparation.Result {
         let unchanged = PointGuidePreparation.Result(text: base.modelText)
         guard let include, base.onlyCurrentRequest, let observation, observation.enteredPointCollection,
               let visit = prepared.collectionRecordingOwner?.visit,
@@ -94,7 +117,9 @@ extension ChatPanelView {
                     feedVisit: visit.feedVisitID, bridgeIdentity: visit.bridgeIdentity, catalogRevision: revision,
                     catalogPresentationRevision: UUID()) else { return unchanged }
             return try PointGuidePreparation.prepare(prompt: prompt, base: base, system: system, limit: limit,
-                database: db, owner: owner, includeNote: include) {
+                database: db, owner: owner, includeNote: include,
+                actualMetadataScope: prepared.ordinaryPredecessorScope, actualRecords: records,
+                agentMode: prepared.agentMode) {
                     guard !Task.isCancelled, stillOwnsPointSelection(prepared),
                           appState.effectiveContextMode == prepared.collectionMode,
                           selection == appState.presentation.projectlessBindingSelectionGeneration,

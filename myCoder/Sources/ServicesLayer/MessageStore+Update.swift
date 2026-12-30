@@ -48,6 +48,49 @@ extension MessageStore {
     }
 
 
+    /// - Input: exact still-live attempt and its host failure, plus an optional separately proved CAS.
+    /// - Output: whether its empty in-memory shell stopped streaming.
+    /// - What: do not enqueue a generic DB write for a possibly replaced storage owner.
+    ///   Keep other feeds and successor turns intact, including detached stream rows.
+    /// - Dependencies: exact feed origin, phase gate, synchronous publication recheck.
+    @MainActor @discardableResult
+    package func retireUnsentPointAssistantShell(for turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter,
+                                                reason: String, persist: () -> Void) -> Bool {
+        guard phases.isActive(turn), let id = turn.assistantID, let session = turn.sessionID,
+              let origin = uniqueMessageUpdate(id: id, in: session), origin.role == .assistant,
+              ordinaryWireBinding(sessionID: session, assistantID: id) == nil
+        else { return false }
+        if session.utf8.elementsEqual(visibleKey.utf8) { objectWillChange.send() }
+        guard phases.isActive(turn), let slot = findCurrentMessageUpdate(origin),
+              ordinaryWireBinding(sessionID: session, assistantID: id) == nil,
+              let feed = feeds[session] else { return false }
+        var row: Message
+        switch slot {
+        case .rendered(let index): row = feed.messages[index]
+        case .detached(let index): row = feed.detachedStreaming[index]
+        }
+        guard row.isStreaming, !row.isFinished, row.content.isEmpty, row.reasoning.isEmpty,
+              row.pendingApprovals.isEmpty, row.parts.count <= 1,
+              row.parts.allSatisfy({
+                  if case .contextAssembly = $0 { return true }
+                  return false
+              })
+        else { return false }
+        streamingWriter.cancel(id: id, sessionID: session)
+        persist()
+        guard phases.isActive(turn), let current = findCurrentMessageUpdate(origin),
+              ordinaryWireBinding(sessionID: session, assistantID: id) == nil else { return false }
+        row.content = reason
+        row.isFinished = true
+        row.setStreaming(false)
+        switch current {
+        case .rendered(let index): feeds[session]?.messages[index] = row
+        case .detached(let index): feeds[session]?.detachedStreaming[index] = row
+        }
+        refreshStreamingSessions()
+        return true
+    }
+
     /// - Input: the requested message ID and its mutation.
     /// - Output: no result; only the same row in the original chat is updated or queued.
     /// - What: keeps the original publication schedule, but discards offsets invalidated by synchronous observers.

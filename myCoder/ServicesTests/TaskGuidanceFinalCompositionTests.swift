@@ -63,7 +63,7 @@ struct TaskGuidanceFinalCompositionTests {
         /// - Output: real persisted provisional human/shell and live attempt.
         /// - What: follows actual bounded authored observation; no fabricated rows.
         /// - Dependencies: DatabaseBridge, TaskGuidanceOwnerReceipt, TurnPhaseCenter.
-        func admit(_ prompt: String) throws -> Admitted {
+        func admit(_ prompt: String, store: MessageStore? = nil) throws -> Admitted {
             let taskID = UUID()
             let owner = Owner(sceneID: scene, sceneVisit: sceneVisit, feedVisit: feedVisit,
                 databaseVisit: stamp.generation.guidanceVisitIdentity,
@@ -76,13 +76,15 @@ struct TaskGuidanceFinalCompositionTests {
             let pending = try #require(Gate.capture(scope: scope, origin: .human, userID: row, prompt: prompt))
             let human = Message(id: row, role: .user, content: prompt,
                 parts: MessagePartsBuilder.displayParts(text: prompt, images: []))
-            try #require(bridge.saveMessageReportingFailure(human, sessionId: stored.sessionID))
+            if let store { store.append(human, to: stored.sessionID) }
+            else { try #require(bridge.saveMessageReportingFailure(human, sessionId: stored.sessionID)) }
             let observation = try db.readTaskGuidanceLatestHuman(owner: stored,
                 expectedStorage: stamp, userID: row, rawAuthoredText: prompt)
             let authored = try #require(Gate.observePersistedHuman(pending, scope: scope, observation: observation))
             let assistant = "assistant-" + taskID.uuidString
             let phase = phases.begin(sessionID: stored.sessionID, assistantID: assistant)
-            try db.insertMessage(id: assistant, sessionId: stored.sessionID, role: "assistant", content: "", isFinished: false)
+            if let store { store.append(.init(id: assistant, role: .assistant, content: "", isStreaming: true), to: stored.sessionID) }
+            else { try db.insertMessage(id: assistant, sessionId: stored.sessionID, role: "assistant", content: "", isFinished: false) }
             let plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: .build, taskOwner: owner)
             let snapshot = try db.readOrdinaryStoredHistory(owner: stored, expectedStorage: stamp,
                                                               includeOrdinaryWireLedger: true)
@@ -211,6 +213,60 @@ struct TaskGuidanceFinalCompositionTests {
                                                         includeOrdinaryWireLedger: true)
         #expect(stored.entries.map(\.record.content) == ["Prior human.", "Synthetic answer.", "Hello!", ""])
         #expect(stored.recordedTurns.isEmpty)
+    }
+
+    @Test("Dispatched guidance reobserves only a durably completed exact H05 attempt; typed follow-on stays nonhuman")
+    func exactCompletedGuidanceReview() async throws {
+        let f = try Fixture()
+        let store = MessageStore(bridge: f.bridge, historyTurnPhases: f.phases, initialRenderAppearance: (.black, true))
+        store.currentSessionID = f.stored.sessionID
+        let a = try f.admit("Implement a Swift API", store: store)
+        let prepared = try await OrdinaryDirectHistorySendService.prepare(
+            .init(userID: a.scope.owner.taskID.uuidString, directory: f.stored.storedDirectory,
+                rawAuthoredText: a.raw, knownNotices: []),
+            turn: a.phase, modelText: a.raw, directParts: [], system: f.existing.text,
+            dialect: .native, bridge: f.bridge, store: store, phases: f.phases,
+            resolveGuidance: { _ in try #require(f.compose(a).prepared) })
+        defer { store.unbindOrdinaryWirePresentation(prepared.binding) }
+        let final = try #require(prepared.taskGuidance)
+        let receipt = try #require(DispatchedTaskGuidanceReviewReceipt(final: final, plan: a.plan))
+        let items = [PlanTodoItem(id: "T1", title: "API", status: "pending", todoStatus: "pending",
+            dependsOn: [], acceptanceCriteria: ["Compile"], isActive: true)]
+        let answer = "Synthetic API answer."
+        func current(_ visible: String? = nil) -> TaskGuidanceQualityReviewCapture? {
+            receipt.completedCapture(bridge: f.bridge, turn: a.phase, phases: f.phases,
+                visibleAnswer: visible ?? answer, planItems: items)
+        }
+        #expect(current() == nil)
+        try await prepared.capture.start(prepared.messages.last)
+        #expect(f.phases.move(to: .requesting, for: a.phase))
+        try await prepared.capture.assistant(answer)
+        try await prepared.capture.finish(.completed)
+        #expect(current() == nil) // Durable wire outcome is not yet the finished saved body.
+        try #require(store.deliverTerminalAssistantReply(for: a.phase, phases: f.phases, ordinaryTerminal: .completed,
+            finish: { f.phases.move(to: .finished, for: $0) }, fill: { $0.content = answer }))
+        let captured = try #require(current())
+        #expect(captured.latestHumanPrompt == a.raw && captured.answer == answer)
+        #expect(captured.receipt == final.guidance)
+        #expect(current("Other visible answer") == nil)
+        var dispatches = 0
+        let result = await AnswerQualityGateRunner.evaluateCaptured(capture: captured, planItems: items,
+            current: { current() }, noStopOrdered: true, complete: { messages in
+                dispatches += 1
+                #expect(messages[0].content.contains("Captured review profile:"))
+                return "{\"score\":30,\"findings\":[],\"missing\":[\"Compile\"],\"requiresUser\":false,\"reason\":\"Fixture\"}"
+            })
+        #expect(dispatches == 1)
+        guard case .hostReviewContinuation(let feedback)? = result?.decision else {
+            Issue.record("Expected typed nonhuman assessment, not an automatic user row")
+            return
+        }
+        #expect(feedback.origin == .automaticAssessment && feedback.receipt == final.guidance)
+        let stored = try f.db.readOrdinaryStoredHistory(owner: f.stored, expectedStorage: f.stamp,
+            includeOrdinaryWireLedger: true)
+        #expect(stored.entries.map(\.record.content) == [a.raw, answer])
+        try f.db.insertMessage(id: "new-human", sessionId: f.stored.sessionID, role: "user", content: "Next actual task")
+        #expect(current() == nil)
     }
 
     @Test("Actual H05 preparation cannot fall back or bind when final guidance refuses")

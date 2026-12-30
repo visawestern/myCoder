@@ -94,7 +94,7 @@ extension ChatPanelView {
         // (owner report 2026-12-07): обычное задание цель не плодит. План
         // существующей активной цели при этом достраивается при пустом плане.
         guard !Task.isCancelled, queuedWasAdmitted else { return }
-        await ensureOrchestratorGoal(sessionID: gateSessionID, request: text)
+        if candidate.dispatchedGuidance == nil { await ensureOrchestratorGoal(sessionID: gateSessionID, request: text) }
         // Одна цепочка продолжений на ход (оркестрация, 2026-12-15): если
         // приёмщик вернул работу на доработку, вложенный ход уже прошёл и
         // приёмку, и проверку цели по своему итоговому ответу. Повторная
@@ -103,12 +103,13 @@ extension ChatPanelView {
         let gateContinued = await runAnswerQualityGate(
             sessionID: gateSessionID, request: text, depth: qualityGateDepth,
             goalVerifyDepth: goalVerifyDepth, completedTurn: candidate.turn, predecessor: predecessor,
-            contextMode: reviewContextMode, agentMode: reviewAgentMode, bridge: reviewBridge)
+            contextMode: reviewContextMode, agentMode: reviewAgentMode, bridge: reviewBridge,
+            dispatchedGuidance: candidate.dispatchedGuidance)
         guard !gateContinued else { return }
         if let turn = candidate.turn, appState.environment.turnPhases.turn(for: turn.sessionID) == turn {
             announceCompletion(sessionID: turn.sessionID)
         }
-        await runGoalVerification(sessionID: gateSessionID, noProgressCount: goalVerifyDepth)
+        if candidate.dispatchedGuidance == nil { await runGoalVerification(sessionID: gateSessionID, noProgressCount: goalVerifyDepth) }
     }
 
     /// Создаёт цель оркестратора, если её ещё нет.

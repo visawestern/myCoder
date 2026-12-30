@@ -90,11 +90,7 @@ extension ChatPanelView {
         let preparedBoard = directContext.preparedBoard
         let impactReport = directContext.impactReport
         let impactTimedOut = directContext.impactTimedOut
-        // The system instruction is built BEFORE the context is compiled: the
-        // pack carries it, so the context viewer can show the whole payload
-        // (system + point context + request) instead of only the evidence half.
-        // It is still sent as its own system message, never inside the user
-        // text, so nothing is duplicated on the wire.
+        // Freeze the system before compilation and send it only as its own role.
         await MainActor.run {
             appState.startContextAction(
                 key: ContextAssemblyLogLogic.systemKey,
@@ -114,29 +110,31 @@ extension ChatPanelView {
             providerID: prepared.capturedRoute.providerID.isEmpty ? nil : prepared.capturedRoute.providerID,
             serverProviders: appState.serverProviders
         )
-        let instruction = directSendInstruction(prepared: prepared, message: text, localPlan: localPlan,
+        let legacyInstruction = directSendInstruction(prepared: prepared, message: text, localPlan: localPlan,
             fullWindowTokens: fullWindowTokens, mcpTools: mcpDiscovery.tools, mcpUnavailable: mcpDiscovery.unavailable,
             capturedMCPBindings: prepared.capturedMCPBindingsForDirectTurn(mcpDiscovery.bindings))
+        let initialPlain = retryCount == 0 && retryPlan == nil && retryTurn == nil
+            && existingUserMessageID == nil && queuedAdmission == nil && queuedSince == nil
+            && files.isEmpty && images.isEmpty
+        let pointGuidance = makePointTaskGuidancePreflight(prepared: prepared, prompt: text,
+            instruction: legacyInstruction, initialPlainComposer: initialPlain, capturedDate: Date(), timeZone: .current)
+        let instruction = pointGuidance?.instruction ?? legacyInstruction
         let sysPrompt = instruction.text
         await announceContract(instruction.contract, sessionID: sendSessionID ?? turnSessionID)
-        // Prior turns already computed above (before any potentially heavy
-        // project scan) — do not recompute.
+        // Prior turns were captured before the project scan; do not recompute.
         await MainActor.run {
             appState.setContextStage(
                 ContextStageLogLogic.line(for: .files),
                 sessionID: sendSessionID
             )
         }
-        // What the compiler is about to look at — captured once so the log can
-        // name the real inputs of every stage.
+        // Capture compiler inputs once for the actual stage log.
         let skillsDirectory = MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
         let mergedPlan = TurnContextCompiler.merged(ContextQueryPlanner.plan(for: text), with: localPlan?.plan)
         let boundedQuery = PointContextQueryLogic.bounded(message: text, plan: mergedPlan)
         let contextQuery = boundedQuery.searchText
         let indexedFileCount = pointContextRecords.count
-        // Plan item 10: LSP-assisted point context — probe diagnostics for the
-        // most relevant candidate files; unavailable servers simply yield no
-        // section (honest skip), never fabricated data.
+        // LSP diagnostics for candidate files; unavailable servers yield an honest skip.
         let lspCandidates = LSPPointContextLogic.candidatePaths(
             records: pointContextRecords,
             query: contextQuery
@@ -191,7 +189,7 @@ extension ChatPanelView {
             fullWindowTokens: fullWindowTokens,
             lspSection: lspSection, attachedFiles: files,
             priorAttachedFiles: prepared.priorAttachedFiles, focusFiles: prepared.focusFiles,
-            language: promptLanguage
+            language: pointGuidance == nil ? promptLanguage : .english
         )
         let ordered: PointMaterialPreparation.Result?
         if prepared.collectionMode != .normal {
@@ -219,11 +217,10 @@ extension ChatPanelView {
         }
         let ordinaryGuidance = makeOrdinaryTaskGuidanceHost(prepared: prepared, prompt: text,
             preparation: preparation, instruction: instruction,
-            initialPlainComposer: retryCount == 0 && retryPlan == nil && retryTurn == nil
-                && existingUserMessageID == nil && queuedAdmission == nil && queuedSince == nil
-                && files.isEmpty && images.isEmpty,
+            initialPlainComposer: initialPlain,
             capturedDate: Date(), timeZone: .current, finishReport: finishReport)
-        let contextAssemblyReport = ordinaryGuidance == nil ? finishReport(instruction, nil) : nil
+        let contextAssemblyReport = ordinaryGuidance == nil
+            ? finishReport(instruction, pointGuidance?.provisional.plan.receipt) : nil
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {
                 await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
@@ -237,7 +234,8 @@ extension ChatPanelView {
         case .openAICompatible:
             let enriched = preparePointGuide(prepared, prompt: text, base: preparation,
                 observation: directContext.recordedCollection, system: sysPrompt, limit: fullWindowTokens,
-                include: files.isEmpty && images.isEmpty && retryPlan == nil ? includeGuide : nil)
+                include: files.isEmpty && images.isEmpty && retryPlan == nil ? includeGuide : nil,
+                records: pointContextRecords)
             modelText = enriched.text
             guides = enriched.guides
         default:
@@ -254,8 +252,10 @@ extension ChatPanelView {
         let contextParts = SendContextPreparationLogic.contextParts(preparation, enrichedText: guides.isEmpty ? nil : modelText)
         // Сообщение уже показано заранее; теперь прикрепляем результат
         // сборки контекста к нему.
+        var pointSnapshot: PointRequestSnapshot?
         if let appendedUserMessageID {
-            await MainActor.run {
+            pointSnapshot = await MainActor.run {
+                var saved: PointRequestSnapshot?
                 self.messageStore.update(id: appendedUserMessageID, in: sendSessionID) { message in
                     guard stillOwnsPointSelection(prepared) else { return }
                     message.parts = MessagePartsBuilder.displayParts(text: text, images: images) + contextParts
@@ -278,9 +278,11 @@ extension ChatPanelView {
                                 omitted: preparation.pack?.manifest.dropped.count ?? 0,
                                 references: PointMaterialPreparation.references(pack: preparation.pack,
                                     candidates: projectMemories, goal: taskLedger?.goal), guides: guides)
+                            saved = message.sendInfo?.pointRequest
                         }
                     }
                 }
+                return saved
             }
         }
         // Keep this exact current UI-only notice out of ordinary prior history.
@@ -328,6 +330,13 @@ extension ChatPanelView {
         }
         guard isSettledOrdinaryPredecessorCurrent(prepared.ordinaryPredecessorScope, sessionID: sendSessionID) else {
             failUnsettledOrdinaryDispatch(turn)
+            return
+        }
+        let pointDispatch = pointGuidance?.bindCompilation(preparation: preparation, snapshot: pointSnapshot,
+            rawPrompt: text, modelText: modelText, parts: contextParts, knownNotice: currentNotice,
+            report: contextAssemblyReport, panel: self, turn: turn)
+        if pointGuidance != nil, pointDispatch == nil {
+            retireUnsentPointGuidance(turn)
             return
         }
         // M1: per-role routing executes the whole role graph locally. It runs
@@ -393,7 +402,8 @@ extension ChatPanelView {
                     projectContinuationHandoff: prepared.projectContinuationHandoff,
                     projectContinuationNotice: currentNotice,
                     ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
-                    ordinaryGuidance: ordinaryGuidance, capturedToolRoot: capturedToolRoot
+                    ordinaryGuidance: ordinaryGuidance, capturedToolRoot: capturedToolRoot,
+                    pointGuidance: pointDispatch
                 )
                 // Stop or supersession before dispatch leaves preparation open.
                 // A normal or handled failure already consumed its receipt.

@@ -50,9 +50,14 @@ package struct PointRequestSnapshot: Hashable, Codable, Sendable {
         package let note: String?
         package let noteSHA256: String?
         package let preparedTextSHA256: String?
+        // Metadata-only recommendation provenance. Older snapshots omit these optional fields.
+        package let editionSHA256: String?
+        package let declaredStack: String?
+        package let matchedTopics: [String]?
 
         package init(id: String, version: String, title: String, source: String, revision: String,
-                     status: Status, note: String? = nil, noteSHA256: String? = nil, preparedTextSHA256: String? = nil) {
+                     status: Status, note: String? = nil, noteSHA256: String? = nil, preparedTextSHA256: String? = nil,
+                     editionSHA256: String? = nil, declaredStack: String? = nil, matchedTopics: [String]? = nil) {
             self.id = id
             self.version = version
             self.title = PointTaskEvent.excerpt(title)
@@ -62,6 +67,9 @@ package struct PointRequestSnapshot: Hashable, Codable, Sendable {
             self.note = status == .included ? note : nil
             self.noteSHA256 = status == .included ? noteSHA256 : nil
             self.preparedTextSHA256 = status == .included ? preparedTextSHA256 : nil
+            self.editionSHA256 = editionSHA256
+            self.declaredStack = status == .metadata ? declaredStack : nil
+            self.matchedTopics = status == .metadata ? matchedTopics : nil
         }
     }
 

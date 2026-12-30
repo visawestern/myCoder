@@ -38,27 +38,44 @@ extension ChatPanelView {
     }
 
     /// The existing post-terminal legacy reviewer, now bound to the exact
-    /// completed attempt and saved owner. This does not activate task-guidance
-    /// follow-ons: those require their separately retained authored receipt.
+    /// completed attempt and saved owner. A physically dispatched task receipt
+    /// controls its review; a typed follow-on remains a held host assessment.
     /// - Input: actual completion candidate, originally captured storage/mode and legacy review settings.
     /// - Output: true if the current chain continued or a retired/cancelled review must not run a second goal check.
     /// - What: never review an older success after failed send; deny stale dispatch, verdict and continuation.
     /// - Dependencies: exact terminal observation and AnswerQualityGateRunner.
     @MainActor @discardableResult
-    package func runAnswerQualityGate(sessionID: String?, request: String, depth: Int,
+    func runAnswerQualityGate(sessionID: String?, request: String, depth: Int,
                                       goalVerifyDepth: Int = 0, completedTurn: TurnPhaseCenter.Turn?,
                                       predecessor: OrdinaryStoredHistoryScope?,
                                       contextMode: CompletedQualityReviewGuard.ContextModeReceipt?,
-                                      agentMode: AgentMode, bridge: ObjectIdentifier) async -> Bool {
+                                      agentMode: AgentMode, bridge: ObjectIdentifier,
+                                      dispatchedGuidance: ChatCompletionCandidate.DispatchedGuidance? = nil) async -> Bool {
         guard depth < AnswerQualityGate.maxAutoContinues, let sessionID,
               !sessionID.isEmpty, let completedTurn, let predecessor, let contextMode,
-              !appState.isStreaming else { return false }
-        let owner = LegacyQualityReviewOwner(turn: completedTurn, predecessor: predecessor,
-            contextMode: contextMode, agentMode: agentMode, bridge: bridge)
-        guard let initial = legacyQualityReviewObservation(owner: owner, sessionID: sessionID, request: request) else {
-            return false
+              !appState.isStreaming else { return dispatchedGuidance != nil }
+        let guidance: DispatchedTaskGuidanceReviewReceipt?
+        switch dispatchedGuidance {
+        case .retained(let receipt)?: guidance = receipt
+        case .heldPoint(let receipt)?:
+            // Point guidance deliberately holds its review until the distinct terminal proof is implemented.
+            // A valid finished answer may sound completion, but Turn must not enter legacy goal verification.
+            return !isCurrentHeldPointCompletion(receipt, turn: completedTurn, predecessor: predecessor,
+                contextMode: contextMode, agentMode: agentMode, bridge: bridge, sessionID: sessionID)
+        case .unavailable?: return true // Never silently downgrade a dispatched guided task.
+        case nil: guidance = nil
         }
         let orchestrated = ContextModeLogic.runsDevilsAdvocate(contextMode.effectiveMode)
+        // A captured standalone ordinary send has no project plan; preserve its zero-review policy.
+        if let guidance, !orchestrated,
+           (!guidance.mayUseProjectPlan || predecessor.owner.storedProjectID.utf8.elementsEqual(ChatSession.standaloneProjectKey.utf8)) {
+            return false
+        }
+        let owner = LegacyQualityReviewOwner(turn: completedTurn, predecessor: predecessor,
+            contextMode: contextMode, agentMode: agentMode, bridge: bridge, dispatchedGuidance: guidance)
+        guard let initial = legacyQualityReviewObservation(owner: owner, sessionID: sessionID, request: request) else {
+            return guidance != nil
+        }
         guard orchestrated || !AnswerQualityGate.planIsComplete(items: initial.planItems) else { return false }
         let noStopOrdered = NoStopOrderStore.isOrdered(sessionID: sessionID) || orchestrated
         let lifetime = LegacyQualityReviewLifetime {
@@ -67,24 +84,8 @@ extension ChatPanelView {
                     .map { initial.matches($0) } == true
         }
 
-        let outcome = await AnswerQualityGateRunner.evaluate(request: initial.effectiveRequest, answer: initial.answer,
-            planItems: initial.planItems, noStopOrdered: noStopOrdered, reviewWithoutPlan: orchestrated,
-            toolEvidence: initial.toolEvidence, alreadyDone: initial.alreadyDone, acceptance: initial.acceptance,
-            previousScore: QualityGateRoundStore.previousScore(sessionID: sessionID, depth: depth),
-            retries: reviewRetries(sessionID: sessionID, isCurrent: { lifetime.check() }), complete: { messages in
-                guard lifetime.check() else { throw CancellationError() }
-                let text: String
-                do {
-                    text = try await InternalModelRunner.complete(messages: messages, rounds: 1,
-                        admitDispatch: { @MainActor in lifetime.check() })
-                }
-                catch {
-                    guard lifetime.check() else { throw CancellationError() }
-                    throw error
-                }
-                guard lifetime.check() else { throw CancellationError() }
-                return text
-            })
+        guard let outcome = await evaluateOwnedQualityReview(initial, sessionID: sessionID, depth: depth,
+            noStopOrdered: noStopOrdered, orchestrated: orchestrated, lifetime: lifetime) else { return true }
         guard lifetime.check() else { return true }
         clearReviewStatus(sessionID: sessionID)
         let decision = legacyReviewPresentationDecision(outcome.decision, contextMode: contextMode)
@@ -99,7 +100,64 @@ extension ChatPanelView {
         }
         // A held background continuation must not trigger a second goal-verification send.
         if case .continueTurn = outcome.decision { return true }
+        if case .hostReviewContinuation = outcome.decision { return true }
         return lifetime.retired
+    }
+
+    /// - Input: held dispatch witness, completed turn and original owner/scope/mode.
+    /// - Output: whether this is still the exact completed Point/Orchestrator answer.
+    /// - What: allow a legitimate completion without starting a misleading legacy review.
+    /// - Dependencies: bound phase, stored scope and current answer guard.
+    @MainActor private func isCurrentHeldPointCompletion(_ held: ChatCompletionCandidate.HeldPointGuidanceReview,
+        turn: TurnPhaseCenter.Turn, predecessor: OrdinaryStoredHistoryScope,
+        contextMode: CompletedQualityReviewGuard.ContextModeReceipt, agentMode: AgentMode,
+        bridge: ObjectIdentifier, sessionID: String) -> Bool {
+        let scope = held.scope
+        guard scope.bridge == bridge, ObjectIdentifier(appState.databaseBridge) == bridge,
+              scope.contextMode == contextMode.effectiveMode, scope.agentMode == agentMode,
+              scope.storedOwner == predecessor.owner, scope.storage == predecessor.storage,
+              turn.ordinaryWireAttemptID == held.attemptID,
+              turn.sessionID.map({ Data($0.utf8) }) == scope.owner.sessionID,
+              turn.assistantID.map({ Data($0.utf8) }) == held.assistantID,
+              contextMode.remainsCurrent(sessionID: sessionID, database: appState.databaseBridge.db,
+                  hasInternalModel: !appState.environment.internalModels.models.isEmpty),
+              isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: sessionID)
+        else { return false }
+        return CompletedQualityReviewGuard.latestAnswer(sessionID: sessionID, completedTurn: turn,
+            phases: appState.environment.turnPhases, messages: messageStore.messages(in: sessionID)) != nil
+    }
+
+    /// - Input: exact initial review observation, original session and retry/lifetime evidence.
+    /// - Output: accepted review outcome, or nil when not current or unavailable.
+    /// - What: same reviewer transport; captured path preserves typed authorship without a new human send.
+    /// - Dependencies: AnswerQualityGateRunner, InternalModelRunner and lifetime revalidation.
+    @MainActor private func evaluateOwnedQualityReview(_ initial: LegacyQualityReviewObservation, sessionID: String,
+        depth: Int, noStopOrdered: Bool, orchestrated: Bool, lifetime: LegacyQualityReviewLifetime)
+        async -> AnswerQualityGateRunner.Outcome? {
+        let retries = reviewRetries(sessionID: sessionID, isCurrent: { lifetime.check() })
+        let previousScore = QualityGateRoundStore.previousScore(sessionID: sessionID, depth: depth)
+        let complete: ([DirectChatMessage]) async throws -> String = { messages in
+            guard lifetime.check() else { throw CancellationError() }
+            do {
+                let text = try await InternalModelRunner.complete(messages: messages, rounds: 1,
+                    admitDispatch: { @MainActor in lifetime.check() })
+                guard lifetime.check() else { throw CancellationError() }
+                return text
+            } catch {
+                guard lifetime.check() else { throw CancellationError() }
+                throw error
+            }
+        }
+        if let capture = initial.capturedReview {
+            // check() re-observes all exact typed and legacy facts, and revokes permanently on mismatch.
+            return await AnswerQualityGateRunner.evaluateCaptured(capture: capture, planItems: initial.planItems,
+                current: { lifetime.check() ? capture : nil }, noStopOrdered: noStopOrdered,
+                reviewWithoutPlan: orchestrated, previousScore: previousScore, retries: retries, complete: complete)
+        }
+        return await AnswerQualityGateRunner.evaluate(request: initial.effectiveRequest, answer: initial.answer,
+            planItems: initial.planItems, noStopOrdered: noStopOrdered, reviewWithoutPlan: orchestrated,
+            toolEvidence: initial.toolEvidence, alreadyDone: initial.alreadyDone, acceptance: initial.acceptance,
+            previousScore: previousScore, retries: retries, complete: complete)
     }
 
     /// - Input: accepted current verdict and retained original context mode.

@@ -36,11 +36,20 @@ extension PointRequestSheet {
                        PointSkillRecommendationProjection.digest(note) == guide.noteSHA256 {
                         Text(verbatim: PointRecordedDisplay.text(note, language: language))
                     }
+                    // Observed project family is not a claim about installed version compatibility.
+                    if let stack = guide.declaredStack, let topics = guide.matchedTopics, !topics.isEmpty {
+                        Text(verbatim: PointRecordedDisplay.identifier(stack, language: language)
+                            + " · " + topics.map { PointRecordedDisplay.text($0, language: language) }.joined(separator: ", "))
+                            .foregroundStyle(.secondary)
+                    }
                     Text(PointCopy.stackUnknown.localized(language)).foregroundStyle(.secondary)
                     DisclosureGroup(PointCopy.source.localized(language)) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(verbatim: PointRecordedDisplay.identifier(guide.source, language: language))
                             Text(verbatim: PointRecordedDisplay.identifier(guide.revision, language: language))
+                            if let digest = guide.editionSHA256 {
+                                Text(verbatim: "SHA-256 · " + PointRecordedDisplay.identifier(digest, language: language))
+                            }
                             if let digest = guide.preparedTextSHA256 {
                                 Text(verbatim: PointCopy.input.localized(language) + " SHA-256 · "
                                     + PointRecordedDisplay.identifier(digest, language: language))

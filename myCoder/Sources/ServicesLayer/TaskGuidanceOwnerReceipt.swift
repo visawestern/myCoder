@@ -141,6 +141,16 @@ package enum TaskGuidanceOwnerReceipt {
             self.pending = pending
             self.row = row
         }
+        /// - Input: separately verified post-compiler point/orchestrator observation.
+        /// - Output: true only for the original pre-compiler human incarnation and display part.
+        /// - What: keep ordinary H05's raw-only binder unchanged.
+        /// - Dependencies: exact bounded Storage suffix receipt.
+        package func matchesPointStored(_ observation: TaskGuidancePointStoredObservation) -> Bool {
+            pending.scope.contextMode != .normal && observation.owner == pending.scope.storedOwner
+                && observation.storage == pending.scope.storage
+                && row.row == .init(rowID: observation.humanRowID, createdAtSeconds: observation.humanCreated)
+                && row.textPartID == observation.humanTextPartID
+        }
     }
 
     package struct Bound: Sendable, Equatable {
@@ -177,6 +187,37 @@ package enum TaskGuidanceOwnerReceipt {
                   !MessageMetadataCodec.decode(assistant.record.metadata).wasInterrupted
             else { return false }
             return row == humanRow && RowIdentity(entry: assistant) == assistantRow
+        }
+
+        /// - Input: current owner-scoped snapshot, exact completed turn and phase center.
+        /// - Output: exact persisted human/answer pair or nil.
+        /// - What: a prepared shell, stale attempt or interrupted answer cannot be reviewed.
+        /// - Dependencies: current completed ordinary wire ledger and immutable bound row identities.
+        @MainActor package func completedRows(snapshot: OrdinaryStoredHistorySnapshot,
+                                                turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter)
+            -> (human: OrdinaryStoredHistoryEntry, answer: OrdinaryStoredHistoryEntry)? {
+            let scope = pending.scope
+            guard !Task.isCancelled, snapshot.includesOrdinaryWireLedger,
+                  phases.turn(for: turn.sessionID) == turn, phases.phase(for: turn.sessionID) == .finished,
+                  turn.ordinaryWireAttemptID == attemptID,
+                  turn.sessionID.map({ Data($0.utf8) }) == scope.owner.sessionID,
+                  turn.assistantID.map({ Data($0.utf8) }) == assistantID,
+                  let human = TaskGuidanceOwnerReceipt.latestOwnedHuman(pending, snapshot: snapshot), human == humanRow,
+                  let user = snapshot.entries.last(where: { $0.record.role == "user" }),
+                  let answer = snapshot.entries.last(where: { $0.record.role == "user" || $0.record.role == "assistant" }),
+                  answer.record.role == "assistant", Data(answer.record.id.utf8) == assistantID,
+                  Data(answer.record.sessionId.utf8) == scope.owner.sessionID,
+                  RowIdentity(entry: answer) == assistantRow, answer.record.isFinished,
+                  !MessageMetadataCodec.decode(answer.record.metadata).wasInterrupted,
+                  snapshot.recordedTurns.contains(where: {
+                      $0.isCurrent && $0.turn.state == .completed && $0.bodyRevision >= 0
+                          && $0.turn.owner.attemptID == attemptID && $0.userRowID == user.rowID
+                          && $0.assistantRowID == answer.rowID
+                          && Data($0.turn.owner.sessionID.utf8) == scope.owner.sessionID
+                          && Data($0.turn.owner.userID.utf8) == pending.human.rowID
+                          && Data($0.turn.owner.assistantID.utf8) == assistantID
+                  }) else { return nil }
+            return (user, answer)
         }
 
         /// - Input: a plan rendered from the currently retained original human request.

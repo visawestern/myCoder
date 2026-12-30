@@ -267,8 +267,8 @@ extension ChatPanelView {
             reservation = owned
         }
         let text = messageText
-        let includeGuide = pointGuideDraft.map { pointGuideExclusion != $0 }
-        pointGuideExclusion = nil
+        let includeGuide = pointGuideDraft.map { $0.includes(override: pointGuidePreferenceOverride) }
+        pointGuidePreferenceOverride = nil
         let files = attachmentStore.attachedFiles
         let images = attachmentStore.attachedImages
         // Capture advisory task identity before any draft clear or detached

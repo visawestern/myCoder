@@ -3,8 +3,26 @@ import MyCoderCore
 import MyCoderServices
 import MyCoderStorage
 
-/// Initial saved, standalone, plain ordinary composer only. Holds no key,
-/// no new grant, and no provider/client; one frozen final system composition.
+/// Project-specific host policy must not disappear merely because the new
+/// recommendation uses a narrower lexical vocabulary than the existing harness.
+package enum ProjectTaskGuidanceAdmission {
+    /// - Input: current typed recommendation and actual legacy project decision.
+    /// - Output: whether the bounded discussion profile may replace legacy instructions.
+    /// - What: keep specifically classified engineering policy when the new profile falls back neutrally.
+    /// - Dependencies: TaskGuidanceProfileSelection and HarnessDecision.
+    static func permits(_ recommendation: TaskGuidanceProfileSelection.Recommendation,
+                        legacyDecision: HarnessDecision) -> Bool {
+        let discussion: [TaskGuidanceProfile] = [.conversation, .brainstorm, .research, .deepResearch]
+        guard discussion.contains(recommendation.recommendedProfile) else { return false }
+        // The general fallback can advertise write tools and change modules even
+        // for ordinary conversation. Only a specific existing engineering
+        // decision is enough to preserve its policy against a neutral fallback.
+        return recommendation.source != .neutralFallback || legacyDecision.isGeneral || !legacyDecision.changesCode
+    }
+}
+
+/// Initial saved plain ordinary composer. Standalone requests and exact
+/// project discussion/research requests; no key, grant, or provider/client.
 @MainActor
 package struct OrdinaryTaskGuidanceHostInput {
     let provisional: ComposerTaskGuidanceCapture.Prepared
@@ -110,8 +128,9 @@ extension ChatPanelView {
 
     /// - Input: original composer preparation, actual plain context and unchanged legacy contract.
     /// - Output: optional initially eligible guidance host; unsupported routes keep their existing path.
-    /// - What: no project, goal, retry, queued request, attachments, notice, or rotation;
-    ///   a bare continuation is not a new task profile.
+    /// - What: no goal, retry, queued request, attachments, notice or rotation.
+    ///   Project discussion may use its exact captured root; engineering profiles
+    ///   retain the existing project-specific policy until separately verified.
     /// - Dependencies: G-A1 saved authored proof and normal send preparation.
     @MainActor func makeOrdinaryTaskGuidanceHost(
         prepared: DirectSendPreparationResult, prompt: String, preparation: SendContextPreparation,
@@ -120,7 +139,7 @@ extension ChatPanelView {
         finishReport: @escaping @MainActor (TurnDelivery.Instruction, TaskGuidanceCardPlan.Receipt?) -> ContextAssemblyReport?
     ) -> OrdinaryTaskGuidanceHostInput? {
         guard initialPlainComposer, prepared.collectionMode == .normal,
-              prepared.capturedRoutingMode == .single, prepared.capturedProjectRoot.isEmpty,
+              prepared.capturedRoutingMode == .single,
               prepared.priorAttachedFiles.isEmpty, prepared.projectContinuationHandoff == nil,
               prepared.sendSessionID != nil, appState.sessionGoal(forSession: prepared.sendSessionID) == nil,
               appState.modelRoutingConfiguration.rotation.isEmpty,
@@ -130,9 +149,27 @@ extension ChatPanelView {
               let provisional = prepared.composerGuidance, let predecessor = prepared.ordinaryPredecessorScope,
               let primary = prepared.capturedRoute.primary
         else { return nil }
+        let environment: TaskGuidanceSystemComposition.Environment
+        if prepared.capturedProjectRoot.isEmpty {
+            guard provisional.authored.pending.scope.owner.projectRoot == nil,
+                  instruction.directProjectEnvironment == nil else { return nil }
+            environment = .init(workingDirectory: nil, isGitRepository: false,
+                                capturedDate: capturedDate, timeZone: timeZone)
+        } else {
+            let root = prepared.capturedProjectRoot
+            guard ProjectTaskGuidanceAdmission.permits(provisional.plan.receipt.recommendation,
+                                                        legacyDecision: instruction.decision),
+                  let observed = instruction.directProjectEnvironment,
+                  observed.workingDirectory.utf8.elementsEqual(root.utf8),
+                  prepared.capturedToolRoot.utf8.elementsEqual(root.utf8),
+                  predecessor.owner.storedDirectory.utf8.elementsEqual(root.utf8),
+                  provisional.authored.pending.scope.owner.projectRoot == Data(root.utf8) else { return nil }
+            // Reuse the very same Git result already observed by TurnDelivery; do not rescan the project.
+            environment = .init(workingDirectory: root, isGitRepository: observed.isGitRepository,
+                                capturedDate: capturedDate, timeZone: timeZone)
+        }
         let candidate = OrdinaryTaskGuidanceHostInput(provisional: provisional, predecessor: predecessor,
-            prompt: prompt, environment: .init(workingDirectory: nil, isGitRepository: false,
-                capturedDate: capturedDate, timeZone: timeZone),
+            prompt: prompt, environment: environment,
             ownerRules: prepared.capturedParameters.systemPrompt ?? "",
             interaction: appState.settings.interactionMode, finishReport: finishReport)
         return candidate.permits(primary) ? candidate : nil

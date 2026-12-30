@@ -139,7 +139,8 @@ package enum TaskGuidanceFinalComposition {
             // Existing decision is dispatch/console metadata, not the model
             // profile. The new guidance receipt and exact blocks describe wire.
             let instruction = TurnDelivery.Instruction(text: composition.text,
-                decision: existing.decision, blocks: blocks, contract: existing.contract)
+                decision: existing.decision, blocks: blocks, contract: existing.contract,
+                directProjectEnvironment: existing.directProjectEnvironment)
             let result = Prepared(bound: bound, guidance: composition.guidanceReceipt,
                 instruction: instruction, advertisedNativeTools: actualNativeTools,
                 wirePrefix: .init(scope: current, systemBytes: Data(instruction.text.utf8),

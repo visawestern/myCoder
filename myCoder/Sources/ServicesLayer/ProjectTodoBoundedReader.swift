@@ -1,5 +1,6 @@
 import Foundation
 import MyCoderCore
+import MyCoderStorage
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -73,10 +74,18 @@ final class ProjectTodoBoundedReader {
     private let rootURL: URL
     private var capturedRootPolicy: RootPolicyStamp?
 
-    init?(root: URL) {
-        let fd = root.withUnsafeFileSystemRepresentation { path in
-            guard let path else { return Int32(-1) }
-            return open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    init?(root: URL, exactOwnedRoot: String? = nil) {
+        let fd: Int32
+        if let exactOwnedRoot {
+            // An admitted root is already the saved owner. Do not resolve
+            // an arbitrary symlink in its path before opening it.
+            guard root.path.utf8.elementsEqual(exactOwnedRoot.utf8) else { return nil }
+            fd = OwnedPointGraphFiles.openRootDirectory(exactOwnedRoot)
+        } else {
+            fd = root.withUnsafeFileSystemRepresentation { path in
+                guard let path else { return Int32(-1) }
+                return open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            }
         }
         guard fd >= 0 else { return nil }
         var info = stat()

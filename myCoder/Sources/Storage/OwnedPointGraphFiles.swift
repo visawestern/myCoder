@@ -42,7 +42,7 @@ package enum OwnedPointGraphFiles {
     /// - What: reconciles read-only, never follows nested links or prunes graph state.
     /// - Dependencies: POSIX descriptors, ProjectFileIndexLogic and ProjectFileScanner.
     package static func reconciled(_ stored: [FileIndexRecord], projectPath: String) -> [FileIndexRecord] {
-        let root = openRoot(projectPath)
+        let root = openRootDirectory(projectPath)
         guard root >= 0 else { return [] }
         defer { _ = close(root) }
         var remaining = ProjectFileIndexLogic.defaultMaxScanBytes
@@ -81,10 +81,10 @@ package enum OwnedPointGraphFiles {
     }
 
     /// - Input: exact stored absolute root.
-    /// - Output: open directory descriptor or -1 on denial.
+    /// - Output: caller-owned open directory descriptor (caller closes it), or -1 on denial.
     /// - What: locks the physical path from filesystem root, allowing only Darwin's two fixed aliases.
     /// - Dependencies: open, openPath.
-    private static func openRoot(_ path: String) -> Int32 {
+    package static func openRootDirectory(_ path: String) -> Int32 {
         guard path.hasPrefix("/"), let raw = components(String(path.dropFirst())) else { return -1 }
         var parts = raw
         #if canImport(Darwin)

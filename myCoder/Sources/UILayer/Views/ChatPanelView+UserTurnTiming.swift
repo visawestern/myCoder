@@ -15,4 +15,15 @@ extension ChatPanelView {
             Task { await console.record(session, line) }
         }
     }
+
+    /// - Input: one turn's timer, its captured session, and commit outcome.
+    /// - Output: none; appends the timing receipt once.
+    /// - What: Stop may invalidate the phase reducer before teardown; logging
+    ///   still goes only to the original session and never updates its phase.
+    /// - Dependencies: TurnTimeline.summary, ChatConsole.record.
+    package func recordDirectTiming(_ timeline: TurnTimeline, sessionID: String?, completed: Bool) async {
+        if let line = timeline.summary(completed: completed) {
+            await appState.environment.console.record(sessionID, line)
+        }
+    }
 }

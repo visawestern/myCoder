@@ -22,7 +22,9 @@ package enum ContextDeduplication {
 
     /// Секция запроса неприкосновенна: слова пользователя не выкидываются
     /// даже если совпали с чем-то ещё.
-    package static let protectedTitles: Set<String> = ["Запрос"]
+    /// Stable compiler section identity; not a UI localization or wire heading.
+    package static let requestTitle = "Запрос"
+    package static let protectedTitles: Set<String> = [requestTitle]
 
     /// Короче такой строка не считается правилом: короткие обрывки
     /// («1.», «— Да») совпадают случайно и из пакета не удаляются.

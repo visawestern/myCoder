@@ -23,7 +23,8 @@ package enum PointGuidePreparation {
     /// - Dependencies: existing SQLite lookup, allowance and encoder budget.
     package static func prepare(prompt: String, base: SendContextPreparation, system: String,
         limit: Int, database: DatabaseManager, owner: Projection.Owner, includeNote: Bool,
-        current: () -> Projection.Owner?) throws -> Result {
+        actualMetadataScope: OrdinaryStoredHistoryScope? = nil, actualRecords: [FileIndexRecord] = [],
+        agentMode: AgentMode? = nil, current: () -> Projection.Owner?) throws -> Result {
         let unmodified = Result(text: base.modelText)
         guard base.onlyCurrentRequest, owner == current(), owner.matchesPrompt(prompt),
               database.startupReadReceipt == owner.generation,
@@ -44,39 +45,30 @@ package enum PointGuidePreparation {
             guides.append(.init(id: edition.guideID, version: edition.versionLabel,
                 title: result.name ?? edition.guideID, source: edition.sourceOrigin + "/" + edition.sourceLocator,
                 revision: edition.sourceRevision, status: status, note: supplement?.renderedNote ?? result.referenceNote?.text,
-                noteSHA256: supplement.map { Projection.digest($0.renderedNote) }, preparedTextSHA256: supplement?.preparedUserTextSHA256))
+                noteSHA256: supplement.map { Projection.digest($0.renderedNote) }, preparedTextSHA256: supplement?.preparedUserTextSHA256,
+                editionSHA256: edition.bodySHA256))
             text = supplement?.userText ?? text
         }
         guard owner == current() else { return unmodified }
-        if includeNote, let query = ReviewedLocalReferenceTopic.metadataQuery(prompt, mode: owner.mode),
-           let page = try database.searchVersionedSkillsForTask(query, expectedGeneration: owner.generation),
-           page.generation == owner.generation, page.catalogRevision == owner.catalogRevision,
-           page.query == query, current() == owner {
-            appendMatches(page, to: &guides)
-        }
-        guard current() == owner, try database.readCurrentVersionedSkillCatalogRevision(
+        let stagedMetadata: PointActualTaskMetadata.Prepared?
+        if includeNote, let actualMetadataScope, let agentMode {
+            // Metadata is advisory. A failed owner/manifest/read must not block the reviewed note.
+            stagedMetadata = try? PointActualTaskMetadata.prepareRecommendations(prompt: prompt, agentMode: agentMode, // best-effort: optional metadata; keep the original request on read failure
+                storedScope: actualMetadataScope, records: actualRecords, owner: owner,
+                database: database, current: current)
+        } else { stagedMetadata = nil }
+        let finalOwner = current()
+        guard finalOwner == owner, try database.readCurrentVersionedSkillCatalogRevision(
             expectedGeneration: owner.generation) == owner.catalogRevision else { return unmodified }
+        if let stagedMetadata,
+           let matches = try? PointActualTaskMetadata.metadataForPublication(stagedMetadata, prompt: prompt, // best-effort: stale or unavailable metadata must never be published
+                records: actualRecords, database: database, currentOwner: finalOwner) {
+            for suggestion in matches where !guides.contains(where: { $0.id.utf8.elementsEqual(suggestion.id.utf8) }) {
+                guard guides.count < Projection.maximumRecommendations else { break }
+                guides.append(suggestion)
+            }
+        }
         return Result(text: text, guides: guides)
     }
 
-    /// - Input: current indexed metadata observations, never imported bodies.
-    /// - Output: at most five distinct guide identities in stable search order.
-    /// - What: show additional lexical matches only as suggestions for reading.
-    /// - Dependencies: current-edition filter, literal term matches and scoped search.
-    private static func appendMatches(_ page: VersionedSkillTaskRelevancePage,
-                                      to guides: inout [PointRequestSnapshot.Guide]) {
-        for match in page.matches {
-            guard guides.count < Projection.maximumRecommendations else { break }
-            let hit = match.edition
-            guard hit.isCurrent, match.hasMultipleTopics, let edition = Projection.Edition(hit: hit),
-                  !guides.contains(where: { $0.id == edition.guideID }),
-                  hit.licenseID?.isEmpty == false, edition.sourceOrigin.hasPrefix("github:"),
-                  !hit.name.isEmpty, PointTaskEvent.excerpt(hit.name) == hit.name else { continue }
-            let source = edition.sourceOrigin + "/" + edition.sourceLocator
-            guard PointTaskEvent.excerpt(source) == source, PointTaskEvent.excerpt(edition.sourceRevision) == edition.sourceRevision
-            else { continue }
-            guides.append(.init(id: edition.guideID, version: edition.versionLabel, title: hit.name, source: source,
-                                revision: edition.sourceRevision, status: .metadata))
-        }
-    }
 }

@@ -57,7 +57,7 @@ package struct ChatPanelView: View {
     @StateObject package var messageQueue = MessageQueue()
     @StateObject package var attachmentStore = MessageAttachmentStore()
     @State package var messageText = ""
-    @State var pointGuideExclusion: PointGuideDraft?
+    @State var pointGuidePreferenceOverride: PointGuideDraft?
     @State package var stashedComposerDraft: ComposerDraftSnapshot?
     @State package var restoreStashedDraftAfterSend = false
     @State package var composerHoldsQueuedMessage = false

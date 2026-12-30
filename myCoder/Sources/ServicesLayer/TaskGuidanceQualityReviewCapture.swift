@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import MyCoderCore
+import MyCoderStorage
 
 /// Owner-scoped *review* evidence. This is a pure receipt, not an active
 /// post-turn UI binding and not permission to call a model or execute tools.
@@ -145,6 +146,53 @@ package struct TaskGuidanceQualityReviewCapture: Sendable, Equatable {
             ? "Build mode is not authorization; require only permitted work that the request actually demands."
             : "Respect the captured non-building mode. Do not demand real repository changes or execution that the mode prohibits."
         return "Captured review profile: \(profile.rawValue). Captured host mode: \(receipt.mode.rawValue). \(rubric) \(modeRule)"
+    }
+}
+
+/// Final bound guidance retained only from an actual requestStarted host event.
+/// The plan is never recalculated from a selected chat or automatic assessment.
+package struct DispatchedTaskGuidanceReviewReceipt: Sendable, Equatable {
+    package let bound: TaskGuidanceOwnerReceipt.Bound
+    private let plan: TaskGuidanceCardPlan.Plan
+
+    package var mayUseProjectPlan: Bool {
+        switch plan.receipt.recommendation.recommendedProfile {
+        case .conversation, .brainstorm, .research, .deepResearch, .codeReview: false
+        case .projectArchitecture, .atomicTaskPlanning, .implementation, .repair, .testing: true
+        }
+    }
+
+    package init?(final: TaskGuidanceFinalComposition.Prepared, plan: TaskGuidanceCardPlan.Plan) {
+        guard final.bound.identifies(plan), final.guidance == plan.receipt else { return nil }
+        bound = final.bound
+        self.plan = plan
+    }
+
+    /// - Input: original completed attempt, actual bridge, visible answer and applicable plan items.
+    /// - Output: typed quality-review evidence of the exact persisted request and answer, or nil.
+    /// - What: reobserve the durable attempt; never borrow a later human or loaded lite result.
+    /// - Dependencies: original bound guidance receipt and owner-scoped ordinary wire ledger.
+    @MainActor package func completedCapture(bridge: DatabaseBridge, turn: TurnPhaseCenter.Turn,
+                                               phases: TurnPhaseCenter, visibleAnswer: String,
+                                               planItems: [PlanTodoItem]) -> TaskGuidanceQualityReviewCapture? {
+        let scope = bound.pending.scope
+        guard ObjectIdentifier(bridge) == scope.bridge,
+              let snapshot = try? bridge.readOrdinaryStoredHistory(owner: scope.storedOwner, // best-effort: unreadable or stale evidence denies review.
+                  expectedStorage: scope.storage, includeOrdinaryWireLedger: true),
+              let rows = bound.completedRows(snapshot: snapshot, turn: turn, phases: phases),
+              rows.answer.record.content.utf8.elementsEqual(visibleAnswer.utf8) else { return nil }
+        let tools = rows.answer.parts.filter { $0.type == "tool_call" }
+        guard tools.allSatisfy({ $0.toolName != nil && $0.toolArgs != nil }) else { return nil }
+        let parts: [MessagePartContent] = tools.compactMap { row in
+            guard let name = row.toolName, let args = row.toolArgs else { return nil }
+            return .toolCall(name: name, args: args, result: row.toolResult, callID: row.toolCallId)
+        }
+        // This admitted composer is plain authored text; no invented historical acceptance clauses.
+        return .init(plan: plan, currentOwner: scope.owner, currentMode: scope.agentMode,
+            currentStage: scope.stage, latestHumanPrompt: rows.human.record.content,
+            request: rows.human.record.content, answer: rows.answer.record.content,
+            toolEvidence: TurnToolEvidence.toolsSection(parts: parts), acceptance: [],
+            alreadyDone: TurnToolEvidence.successfulCallsSummary(parts: parts), planItems: planItems)
     }
 }
 

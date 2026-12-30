@@ -12,20 +12,29 @@ package enum TurnDelivery {
     package static let projectWorkflow = "Project workflow: inspect contracts and graph dependencies; write a failing test first; update the mechanism, callers, UI/settings, persistence and tests; remove obsolete flows only with evidence; verify behavior and state remaining gaps."
 
     /// Готовая инструкция хода: текст для модели и разметка для зрителя контекста.
+    /// Typed evidence from the already performed direct project prompt preparation.
+    package struct DirectProjectEnvironment: Equatable {
+        package let workingDirectory: String
+        package let isGitRepository: Bool
+    }
+
     package struct Instruction {
         package let text: String
         package let decision: HarnessDecision
         /// Блоки в порядке следования: имя, текст и размер.
         package let blocks: [HarnessPromptQuality.NamedBlock]
         package let contract: TurnToolContract
+        package let directProjectEnvironment: DirectProjectEnvironment?
         package var contractLine: String { contract.consoleLines.joined(separator: " · ") }
 
         package init(text: String, decision: HarnessDecision,
-                     blocks: [HarnessPromptQuality.NamedBlock], contract: TurnToolContract) {
+                     blocks: [HarnessPromptQuality.NamedBlock], contract: TurnToolContract,
+                     directProjectEnvironment: DirectProjectEnvironment? = nil) {
             self.text = text
             self.decision = decision
             self.blocks = blocks
             self.contract = contract
+            self.directProjectEnvironment = directProjectEnvironment
         }
     }
 
@@ -120,12 +129,16 @@ package enum TurnDelivery {
             .filter(\.isEnabled).map(\.id)
 
         var parts: [NamedBlock]
+        let directProjectEnvironment: DirectProjectEnvironment?
         switch route {
         case .openAICompatible:
+            let isGitRepository = !conversationFirst && (try? GitRepository.repositoryRoot(for: projectRoot)) != nil // best-effort: an unreadable or absent repository provides no positive Git evidence.
+            directProjectEnvironment = isProject
+                ? .init(workingDirectory: projectRoot, isGitRepository: isGitRepository) : nil
             // Keep the direct text-tool preamble compact for smaller API models.
             parts = [NamedBlock(title: "Tool preamble", text: WebToolProtocolEmulator.systemPreamble(
                 tools: tools, userSystemPrompt: rules, projectRoot: projectRoot,
-                isGitRepo: !conversationFirst && (try? GitRepository.repositoryRoot(for: projectRoot)) != nil,
+                isGitRepo: isGitRepository,
                 conversationFirst: conversationFirst))]
             parts.append(NamedBlock(title: "Tool guide", text: ToolInstructionGuide.build(
                 tools: tools, agentMode: agentMode,
@@ -154,6 +167,7 @@ package enum TurnDelivery {
             }
             parts.append(contentsOf: HarnessPromptQuality.webBlocks(for: decision, size: sizeClass))
         default:
+            directProjectEnvironment = nil
             // Blended: OpenCode-style collaboration core + Claude Code evidence
             // discipline, on top of the native tool contract.
             parts = [
@@ -226,7 +240,7 @@ package enum TurnDelivery {
         let text = PlanModePromptBuilder.resolve(
             agentMode: agentMode, baseSystemPrompt: base, tools: tools, conversationFirst: conversationFirst)
         return Instruction(text: text, decision: decision, blocks: parts,
-                           contract: contract)
+                           contract: contract, directProjectEnvironment: directProjectEnvironment)
     }
 
     /// Текст системной инструкции хода — тот же результат, что `build`.

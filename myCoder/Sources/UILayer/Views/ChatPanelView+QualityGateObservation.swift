@@ -10,6 +10,7 @@ struct LegacyQualityReviewOwner {
     let contextMode: CompletedQualityReviewGuard.ContextModeReceipt
     let agentMode: AgentMode
     let bridge: ObjectIdentifier
+    let dispatchedGuidance: DispatchedTaskGuidanceReviewReceipt?
 }
 
 /// Main-actor lifetime shared by status, logical review and each physical fallback.
@@ -44,13 +45,14 @@ struct LegacyQualityReviewObservation {
     let acceptance: [String]
     let projectRoot: String?
     let planItems: [PlanTodoItem]
+    let capturedReview: TaskGuidanceQualityReviewCapture?
 
     /// - Input: another complete observation of the same retained exact owner.
     /// - Output: whether all facts actually sent to the legacy reviewer still match.
     /// - What: compare ordered UTF-8 facts without canonical-equivalence aliases.
     /// - Dependencies: exact terminal bytes and complete plan items.
     func matches(_ other: Self) -> Bool {
-        terminalAnswer == other.terminalAnswer && humanID == other.humanID
+        terminalAnswer == other.terminalAnswer && humanID == other.humanID && capturedReview == other.capturedReview
             && answer.utf8.elementsEqual(other.answer.utf8)
             && toolEvidence.utf8.elementsEqual(other.toolEvidence.utf8)
             && alreadyDone.utf8.elementsEqual(other.alreadyDone.utf8)
@@ -111,12 +113,26 @@ extension ChatPanelView {
         }?.path
         guard standalone || root.map({ !$0.isEmpty }) == true else { return nil }
 
+        if let receipt = owner.dispatchedGuidance {
+            let scope = receipt.bound.pending.scope
+            guard scope.storedOwner == owner.predecessor.owner, scope.storage == owner.predecessor.storage,
+                  scope.owner.projectRoot == root.map({ Data($0.utf8) }), scope.agentMode == owner.agentMode,
+                  scope.contextMode == owner.contextMode.effectiveMode else { return nil }
+            let planItems = receipt.mayUseProjectPlan ? root.map { PlanTodoBridge.planItems(projectPath: $0) } ?? [] : []
+            guard let capture = receipt.completedCapture(bridge: appState.databaseBridge, turn: owner.turn,
+                phases: appState.environment.turnPhases, visibleAnswer: terminal.content, planItems: planItems) else { return nil }
+            return .init(terminalAnswer: Data(terminal.content.utf8), humanID: receipt.bound.pending.human.rowID,
+                answer: capture.answer, toolEvidence: capture.toolEvidence, alreadyDone: capture.alreadyDone,
+                effectiveRequest: capture.request, acceptance: capture.acceptance, projectRoot: root,
+                planItems: planItems, capturedReview: capture)
+        }
+        let planItems = root.map { PlanTodoBridge.planItems(projectPath: $0) } ?? []
         let finished = messages.filter(CompletedQualityReviewGuard.isCompletedAnswer)
         let aggregated = AnswerQualityGate.aggregateWork(turns: finished.map { message in
             (answer: message.content, evidence: TurnToolEvidence.toolsSection(parts: message.parts),
              alreadyDone: TurnToolEvidence.successfulCallsSummary(parts: message.parts))
         })
-        // Legacy provenance only; typed task-guidance follow-ons are not activated here.
+        // Existing uncaptured legacy path only; do not reinterpret retained typed authorship.
         let human = messages.filter {
             $0.role == .user && !$0.content.isEmpty && !AnswerQualityGate.isAutomaticContinuation($0.content)
         }
@@ -131,6 +147,6 @@ extension ChatPanelView {
         return .init(terminalAnswer: Data(terminal.content.utf8), humanID: current.map { Data($0.id.utf8) },
             answer: aggregated.answer, toolEvidence: aggregated.evidence, alreadyDone: aggregated.alreadyDone,
             effectiveRequest: effective, acceptance: acceptance, projectRoot: root,
-            planItems: root.map { PlanTodoBridge.planItems(projectPath: $0) } ?? [])
+            planItems: planItems, capturedReview: nil)
     }
 }

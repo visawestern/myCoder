@@ -29,7 +29,8 @@ extension ChatPanelView {
         projectContinuationHandoff: ProjectContinuationHandoff? = nil,
         projectContinuationNotice: Message? = nil,
         ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil,
-        ordinaryGuidance: OrdinaryTaskGuidanceHostInput? = nil, capturedToolRoot: String? = nil
+        ordinaryGuidance: OrdinaryTaskGuidanceHostInput? = nil, capturedToolRoot: String? = nil,
+        pointGuidance: PointTaskGuidanceDispatchInput? = nil
     ) async {
         let baseURL = primary.baseURL
         let apiKey = primary.apiKey
@@ -68,7 +69,6 @@ extension ChatPanelView {
                 }
             }
         }
-        // The actual current human wire keeps attachments exactly once.
         let directParts = MessagePartsBuilder.build(text: modelText, files: files, images: images)
             .compactMap(\.openAICompatible)
         let nativeTools = instruction.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(
@@ -127,7 +127,6 @@ extension ChatPanelView {
                     clearOpenAIDirectPresentation(for: turn)
                     return
                 }
-                // Never fall back to the visible last messages or another chat.
                 guard phases.isActive(turn), !Task.isCancelled else { return }
                 let reason = (error as? OrdinaryDirectHistoryFailure) == .unresolvedPriorAttempt
                     ? OrdinaryHistoryFailureCopy.priorAttemptHeld(appState.appLanguage, settling: false)
@@ -154,7 +153,6 @@ extension ChatPanelView {
             }
             preparedOrdinary = nil
             finalGuidanceReport = nil
-            // Separate point/routed paths retain their existing context contract.
             let prior = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
                 guard !preparation.onlyCurrentRequest else { return [] }
                 let msgs = messageStore.messages(in: sendSessionID)
@@ -169,6 +167,15 @@ extension ChatPanelView {
             msgs = ChatHistoryBuilder.messages(systemPrompt: instruction.text, priorTurns: prior,
                 userText: modelText, parts: directParts.isEmpty ? nil : directParts)
         }
+        if let pointGuidance {
+            guard preparation.onlyCurrentRequest, msgs.map(\.role) == ["system", "user"],
+                  msgs[0].content.utf8.elementsEqual(pointGuidance.preflight.instruction.text.utf8),
+                  msgs[1].content.utf8.elementsEqual(pointGuidance.modelText.utf8) else {
+                ordinaryPreparationRefused = true
+                retireUnsentPointGuidance(turn, input: pointGuidance)
+                return
+            }
+        }
         let capturedAdmission = instruction.contract.capturedAdmission
         let projectRoot: String
         if capturedAdmission != nil {
@@ -177,18 +184,11 @@ extension ChatPanelView {
         } else {
             projectRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: sendSessionID) }
         }
-        // Only publish the placeholder once a POST actually starts.
         let providerName = appState.customProviders.first(where: { $0.id == primary.providerID })?.name
         let waitingText = SendStatusText.waitingForResponse(modelID: model, providerName: providerName)
-        // Direct local/OpenAI-compatible models do not execute tools
-        // server-side. Run the same text-protocol loop used by the
-        // the selected project, and its result is fed back so the
-        // model can continue instead of stopping at a raw ```tool block.
         // Мост браузера обязателен: без него browser_fetch отвечает
         // «bridge not available» даже при живом движке (живой прогон
         // 2026-11-04: mercury-3 ушёл на web_fetch).
-        // Фоновые команды приложения (книга, п. 3.4): нужны замыканиям хода
-        // вне главного актора, поэтому берутся заранее.
         let backgroundCommands = appState.environment.toolServices.backgroundCommands
         var executor = ProjectWebToolExecutor.bridged(
             projectRoot: projectRoot,
@@ -220,17 +220,13 @@ extension ChatPanelView {
             assistantID: assistantID,
             allowedTools: Set(instruction.contract.names)
         )
-        // Mechanical commit gate: read straight from the database so it is
-        // safe off the main actor (the store itself is @MainActor).
         executor.expectedTaskGate = {
             DatabaseBridge.shared.allExpectedTasks().filter { $0.sessionID == sendSessionID }
         }
-        // Предел и решения цикла — в `DirectTurnLoopLogic`.
-        let rotationTargets = ordinaryGuidance == nil ? appState.directRotationTargets(primary: primary) : [primary]
+        let fixedGuidedRoute = ordinaryGuidance != nil || pointGuidance != nil
+        let rotationTargets = fixedGuidedRoute ? [primary] : appState.directRotationTargets(primary: primary)
         let engineState = DirectTurnEngineState()
         guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
-        // Ротация, повторы и разбор стрима живут в Services; UI только
-        // применяет события (книга, п. 2.2/3.1).
         let ordinaryCompaction = installedOrdinaryCompactionSession(admission: historyAdmission,
             prepared: preparedOrdinary, fence: recoveryFence, phases: phases)
         if case .ordinary = historyAdmission, ordinaryCompaction == nil {
@@ -245,10 +241,12 @@ extension ChatPanelView {
             return
         }
         let guidanceDispatchFence = ordinaryGuidance == nil ? nil : OrdinaryTaskGuidanceDispatchFence()
+        let pointFence = pointGuidance == nil ? nil : PointTaskGuidanceDispatchFence()
+        let guidanceReviewCandidate = ChatCompletionCandidate.current
         let transport = RotatingChatTransport(
             targets: rotationTargets,
             currentTargets: {
-                ordinaryGuidance == nil ? appState.directRotationTargets(primary: primary) : [primary]
+                fixedGuidedRoute ? [primary] : appState.directRotationTargets(primary: primary)
             },
             authorizeTarget: { target in
                 guard appState.environment.turnPhases.isActive(turn),
@@ -266,6 +264,11 @@ extension ChatPanelView {
                     }
                 } else if !isSettledOrdinaryPredecessorCurrent(ordinaryPredecessorScope, sessionID: sendSessionID) {
                     throw OrdinaryDirectHistoryFailure.unresolvedPriorAttempt
+                }
+                if let pointGuidance, let pointFence {
+                    guard preparedOrdinary == nil, preparation.onlyCurrentRequest else { throw DirectRouteInvalidated() }
+                    try pointFence.authorize(pointGuidance, panel: self, turn: turn, primary: primary, target: target,
+                        instruction: instruction, nativeTools: nativeTools, modelText: modelText)
                 }
             },
             onProviderHealth: { report in
@@ -308,8 +311,6 @@ extension ChatPanelView {
             },
             quotaGate: appState.environment.quotaGate,
             cooldowns: appState.environment.modelCooldowns)
-        // Решение и исполнение вызовов — в Services (книга, п. 3.1); вью
-        // только показывает карточки и вопросы.
         let tools = LocalTurnToolRuntime(
             executor: executor, state: engineState, presenter: ChatApprovalPresenter(view: self, turn: turn),
             assistantID: assistantID, sessionID: sendSessionID, projectRoot: projectRoot,
@@ -321,8 +322,6 @@ extension ChatPanelView {
                     preparedOrdinary: preparedOrdinary, handoff: projectContinuationHandoff,
                     knownNotice: projectContinuationNotice)
             })
-        // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
-        // в ходе без нативных tools (п. 2.1).
         let planWorkspaceRedirect = executor.planWorkspaceRedirect
         let repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
         do {
@@ -335,15 +334,24 @@ extension ChatPanelView {
                 // At requestStarted the ordinary H05 capture already started.
                 // The report now describes the actual frozen system, not the
                 // preliminary legacy contract used during context preparation.
-                if case .requestStarted = event, let guidanceDispatchFence, let preparedOrdinary {
+                if case .requestStarted = event, let guidanceDispatchFence, let preparedOrdinary, let ordinaryGuidance {
                     await MainActor.run {
                         guidanceDispatchFence.observeRequestStarted(turn: turn, phases: phases,
                             prepared: preparedOrdinary, store: self.messageStore)
+                        guidanceReviewCandidate?.observeDispatchedGuidance(plan: ordinaryGuidance.provisional.plan,
+                            prepared: preparedOrdinary, turn: turn, phases: phases, store: self.messageStore)
                         if let finalGuidanceReport {
                             _ = self.messageStore.updateLiveAssistantReply(for: turn, phases: phases) { row in
                                 MessageResponseMergeLogic.upsertContextAssemblyPart(&row.parts, report: finalGuidanceReport)
                             }
                         }
+                    }
+                }
+                if case .requestStarted = event, let pointFence, let pointGuidance {
+                    await MainActor.run {
+                        pointFence.observeRequestStarted(turn: turn, phases: phases)
+                        guidanceReviewCandidate?.observeDispatchedPointGuidance(pointGuidance,
+                            turn: turn, physicallyStarted: pointFence.physicallyStarted)
                     }
                 }
                 await self.reduceEngineEvent(
@@ -353,8 +361,6 @@ extension ChatPanelView {
                     state: engineState, turn: turn,
                     planWorkspaceRedirect: planWorkspaceRedirect, waitingText: waitingText)
             }
-            // Финальная инъекция: фоновая задача могла завершиться уже
-            // после последнего ответа модели.
             userTimeline?.beginDelivery()
             let settled = await MainActor.run {
                 let durableTerminal = phases.committedOrdinaryTerminalState(for: turn)
@@ -383,7 +389,6 @@ extension ChatPanelView {
                     }
                     self.clearOpenAIDirectPresentation(for: turn)
                 }
-                // A superseded attempt does not announce success for its successor.
                 guard committed, phases.turn(for: turn.sessionID) == turn else { return false }
                 if finishesTurn && completion == .finalAnswer { self.recordCompletion(turn) }
                 return preparedOrdinary == nil || completion == .finalAnswer
@@ -391,6 +396,12 @@ extension ChatPanelView {
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: settled) }
         } catch {
             userTimeline?.beginDelivery()
+            if let pointFence, !pointFence.physicallyStarted {
+                ordinaryPreparationRefused = true
+                retireUnsentPointGuidance(turn, input: pointGuidance)
+                if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
+                return
+            }
             let durableTerminal = phases.committedOrdinaryTerminalState(for: turn)
             // A cancellation after the exact completed ledger committed cannot
             // reinterpret that already accepted answer as a stopped reply.
@@ -426,17 +437,6 @@ extension ChatPanelView {
                                                isOrdinaryHistory: preparedOrdinary != nil)
             }
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
-        }
-    }
-
-    /// - Input: one turn's timer, its captured session, and commit outcome.
-    /// - Output: none; appends the timing receipt once.
-    /// - What: Stop may invalidate the phase reducer before teardown; logging
-    ///   still goes only to the original session and never updates its phase.
-    /// - Dependencies: TurnTimeline.summary, ChatConsole.record.
-    package func recordDirectTiming(_ timeline: TurnTimeline, sessionID: String?, completed: Bool) async {
-        if let line = timeline.summary(completed: completed) {
-            await appState.environment.console.record(sessionID, line)
         }
     }
 }
