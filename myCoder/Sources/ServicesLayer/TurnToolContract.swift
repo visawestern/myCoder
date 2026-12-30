@@ -21,6 +21,26 @@ package struct TurnToolContract: Sendable {
 
     package var names: [String] { tools.map(\.rawValue) + mcp.map(\.qualifiedName) }
 
+    /// - Input: retained and newly supplied exact execution snapshots.
+    /// - Output: true only for unchanged built-ins, advertised descriptors and captured MCP witnesses.
+    /// - What: same tool names or wire schemas alone cannot prove the original connection incarnation.
+    /// - Dependencies: byte-exact descriptor fields and MCPBinding equality.
+    package func matchesCapturedExecutionSnapshot(_ other: Self) -> Bool {
+        guard tools == other.tools, mcp.count == other.mcp.count,
+              capturedMCPBindings == other.capturedMCPBindings,
+              delegationUnavailable == other.delegationUnavailable,
+              delegationBlockedByMode == other.delegationBlockedByMode
+        else { return false }
+        return zip(mcp, other.mcp).allSatisfy { pair in
+            let (left, right) = pair
+            return left.serverID.utf8.elementsEqual(right.serverID.utf8)
+                && left.name.utf8.elementsEqual(right.name.utf8)
+                && left.qualifiedName.utf8.elementsEqual(right.qualifiedName.utf8)
+                && left.description.utf8.elementsEqual(right.description.utf8)
+                && left.inputSchemaJSON.utf8.elementsEqual(right.inputSchemaJSON.utf8)
+        }
+    }
+
     /// - Input: решение классификатора, запрос, профиль, бюджет, режим и доступные MCP.
     /// - Output: упорядоченные инструменты и причины каждого исключения.
     /// - What: явный запрос сильнее автоматического сужения. Запрет режима или

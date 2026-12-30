@@ -218,7 +218,7 @@ extension ChatPanelView {
     /// - Output: none; update the warning if this chat is still selected.
     /// - What: a completed background write may only change the visible notice for its own chat.
     /// - Dependencies: `ChatDraftWriter.hasFailedWrite`, the current session.
-    private func refreshDraftWriteStatus(sessionID: String) {
+    func refreshDraftWriteStatus(sessionID: String) {
         guard WorkspaceSceneSelectionScope.sameBytes(messageStore.currentSessionID, sessionID) else { return }
         draftWriteFailedSessionID = appState.environment.drafts.hasFailedWrite(sessionID: sessionID) ? sessionID : nil
     }

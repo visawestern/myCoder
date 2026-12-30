@@ -56,10 +56,11 @@ extension ChatPanelView {
         request: String,
         agentMode: AgentMode,
         files: [FileInfo],
-        images: [ClipboardImage]
+        images: [ClipboardImage],
+        capturedWriterRoutes: CapturedRoutedWriterRoutes? = nil
     ) -> RoutedTurnSnapshot {
-        let configuration = appState.modelRoutingConfiguration
-        let primary = appState.primaryModelAssignment()
+        let configuration = capturedWriterRoutes?.configuration ?? appState.modelRoutingConfiguration
+        let primary = capturedWriterRoutes?.primary ?? appState.primaryModelAssignment()
         let context = appState.roleTransportContext(agentMode: agentMode)
         let resolver = ModelRouteResolver(configuration: configuration, primary: primary)
         // Vision facts come from the REAL catalog per assignment; a model the

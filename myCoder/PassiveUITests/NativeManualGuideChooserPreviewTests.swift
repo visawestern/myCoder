@@ -14,7 +14,7 @@ import MyCoderStorage
        .enabled(if: ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1"
                     && ProcessInfo.processInfo.environment["MYCODER_NATIVE_MANUAL_GUIDE_CHOOSER"] == "1"))
 struct NativeManualGuideChooserPreviewTests {
-    @Test("Actual Read and Prepare controls on a non-key synthetic scene show literal text and leave its draft unchanged")
+    @Test("Actual Read, Prepare and Add controls require the exact preview and alter only the explicit editable fixture draft")
     func mountedStableOwner() async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
@@ -45,7 +45,8 @@ struct NativeManualGuideChooserPreviewTests {
         let selected = WorkspaceSceneSelectionScope(projectID: nil, projectPath: nil,
             chatID: "manual-fixture-chat", chatDirectory: sentinel)
         let backend = WorkspaceSceneSelectionSnapshot(scope: selected, projectTitle: nil, chatTitle: "Synthetic local chat")
-        let panel = WorkspacePanelVisibilityPresentation(ownerID: sceneID)
+        let backing = WorkspacePanelVisibilityPresentation(ownerID: UUID())
+        let panel = WorkspacePanelVisibilityPresentation(ownerID: sceneID, primaryBacking: backing)
         let selection = WorkspaceSceneSelectionPresentation(ownerID: sceneID, bridge: bridge, initial: backend)
         let rootState = MountedRootState()
         let control = CapturedControls()
@@ -54,7 +55,8 @@ struct NativeManualGuideChooserPreviewTests {
         let fixture = ManualGuideChooserNativeFixture(palette: appearance,
             previewControl: { id, revision, action in control.preview = (id, revision, action) },
             prepareControl: { id, action in control.prepare = (id, action) },
-            preparedGeometry: { id, size in control.prepared = (id, size) })
+            preparedGeometry: { id, size in control.prepared = (id, size) },
+            addControl: { id, action in control.add = (id, action) })
         let currentOwner: @MainActor () -> ComposerCommandPresentationOwner? = {
             ComposerCommandPresentationOwner.capture(sceneID: sceneID, scene: selection, panel: panel,
                 backend: backend, backendVisit: backendVisit, feedVisitID: feedVisit, bridge: bridge, feedBridge: bridge)
@@ -86,8 +88,10 @@ struct NativeManualGuideChooserPreviewTests {
             projectID: owner.scope.projectID, projectRoot: owner.scope.projectPath, sessionDirectory: owner.scope.chatDirectory))
         let captured = try db.captureManualGuideChatPreview(scope: scope, expectedStorage: owner.storage)
         let receipt = try #require(captured)
+        rootState.draftText = "Original draft"
+        let initialTarget = try #require(rootState.draftTarget(sessionID: "manual-fixture-chat"))
         let chooser = try #require(ManualGuideChooserSession(owner: owner, receipt: receipt, database: db,
-                                                               chatTitle: "Synthetic local chat", language: .english))
+            chatTitle: "Synthetic local chat", language: .english, draftTarget: initialTarget))
         rootState.owner = owner
         rootState.chooser = chooser
         try await wait("actual preview button", window) {
@@ -105,7 +109,7 @@ struct NativeManualGuideChooserPreviewTests {
         try await wait("visible geometry of prepared literal", window) {
             guard let presented = control.prepared else { return false }
             return chooser.preparedText != nil && presented.id == prepare.id
-                && presented.size.width > 0 && presented.size.height > 0
+                && control.add?.id == prepare.id && presented.size.width > 0 && presented.size.height > 0
         }
         let literal = try #require(chooser.preparedText)
         #expect(literal.contains("Synthetic notice") && literal.contains("synthetic-r1"))
@@ -115,10 +119,21 @@ struct NativeManualGuideChooserPreviewTests {
         #expect(sql.totalChanges == beforeWrites)
         #expect(try sql.scalar("PRAGMA query_only") as? Int64 == 1)
         #expect(try sql.scalar("SELECT COUNT(*) FROM messages") as? Int64 == 0)
+        #expect(rootState.draftText == "Original draft") // Preview/Prepare did not insert.
+        let add = try #require(control.add)
+        add.action.trigger()
+        #expect(rootState.draftText.utf8.elementsEqual(("Original draft\n\n" + literal).utf8))
+        #expect(rootState.applied == 1 && chooser.preparedText == nil)
+        add.action.trigger()
+        #expect(rootState.applied == 1)
+        #expect(sql.totalChanges == beforeWrites)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM messages") as? Int64 == 0)
         rootState.chooser = nil
         try await wait("chooser unmounted and retired", window) { chooser.browser.pageStatus == .idle }
         preview.action.trigger()
         prepare.action.trigger()
+        add.action.trigger()
+        #expect(rootState.applied == 1)
         #expect(chooser.preparedText == nil && chooser.browser.page == nil && !chooser.preparing)
         #expect(NSApp.keyWindow === previousKey && window.alphaValue == 0 && !window.isKeyWindow)
     }
@@ -253,6 +268,14 @@ struct NativeManualGuideChooserPreviewTests {
     fileprivate final class MountedRootState {
         var owner: ComposerCommandPresentationOwner?
         var chooser: ManualGuideChooserSession?
+        var draftText = ""
+        let draftRevision = UUID()
+        var applied = 0
+
+        func draftTarget(sessionID: String) -> ManualGuideDraftTarget? {
+            guard let contents = ManualGuideDraftContents(text: draftText, files: [], images: []) else { return nil }
+            return .init(sessionID: sessionID, revision: draftRevision, contents: contents)
+        }
     }
 
     @MainActor
@@ -260,6 +283,7 @@ struct NativeManualGuideChooserPreviewTests {
         var preview: (id: Int64, revision: UUID, action: PrimitiveButtonStyleConfiguration)?
         var prepare: (id: UUID, action: PrimitiveButtonStyleConfiguration)?
         var prepared: (id: UUID, size: CGSize)?
+        var add: (id: UUID, action: PrimitiveButtonStyleConfiguration)?
         var taskSearch: (enabled: Bool, action: PrimitiveButtonStyleConfiguration)?
         var taskResult: (id: Int64, size: CGSize)?
     }
@@ -277,7 +301,19 @@ struct NativeManualGuideChooserPreviewTests {
                 if let chooser = state.chooser {
                     ManualGuideChooserView(session: chooser, currentOwner: currentOwner,
                         canDisplayPrepared: { panel.livePresentationID == state.owner?.attachmentID
-                            && selection.selection?.visitID == state.owner?.localVisitID }, fixture: fixture)
+                            && (panel.isPrimaryBacked || selection.selection?.visitID == state.owner?.localVisitID) },
+                        fixture: fixture,
+                        appendPrepared: { previewID in
+                            guard let session = state.owner?.scope.chatID else { return false }
+                            return chooser.appendPrepared(previewID: previewID, currentOwner: currentOwner,
+                                currentDraft: { state.draftTarget(sessionID: session) }, apply: { owner, target, text, _ in
+                                    guard currentOwner() == owner, let current = state.draftTarget(sessionID: session),
+                                          target.matches(current) else { return false }
+                                    state.draftText = text
+                                    state.applied += 1
+                                    return true
+                                })
+                        })
                 }
             }
             .environment(\.locale, Locale(identifier: "en_US"))

@@ -114,7 +114,8 @@ package enum TaskGuidanceFinalComposition {
         actualNativeTools: [ToolSchema]?,
         toolInterface: TaskGuidanceSystemComposition.ToolInterface,
         environment: TaskGuidanceSystemComposition.Environment, ownerRules: String,
-        interactionMode: PromptInteractionMode
+        interactionMode: PromptInteractionMode,
+        projectPolicy: TaskGuidanceProjectEngineeringPolicy? = nil
     ) -> Outcome {
         guard ownerCurrent(current, route: actualRoute, bridge: bridge, snapshot: snapshot)
         else { return .refused(.ownerOrRouteChanged) }
@@ -123,12 +124,13 @@ package enum TaskGuidanceFinalComposition {
         guard let bound = TaskGuidanceOwnerReceipt.bind(authored, scope: current,
                   snapshot: snapshot, turn: turn, phases: phases)
         else { return .refused(.authoredRowUnavailable) }
-        guard bound.identifies(plan) else { return .refused(.planMismatch) }
+        guard bound.identifies(plan), projectPolicy.map({ $0.matches(existing: existing, plan: plan) }) != false
+        else { return .refused(.planMismatch) }
         do {
             let composition = try TaskGuidanceSystemComposition.compose(guidance: plan,
                 latestHumanPrompt: latestHumanPrompt, currentOwner: current.owner, mode: current.agentMode,
                 contract: existing.contract, toolInterface: toolInterface, environment: environment,
-                ownerRules: ownerRules, interactionMode: interactionMode)
+                ownerRules: ownerRules, interactionMode: interactionMode, projectPolicy: projectPolicy)
             let actualBytes = try schemaBytes(actualNativeTools)
             guard try schemaBytes(composition.nativeTools) == actualBytes,
                   composition.actualToolNames.map({ Data($0.utf8) }) == existing.contract.names.map({ Data($0.utf8) })

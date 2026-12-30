@@ -388,6 +388,98 @@ struct CapturedToolExecutionBoundaryTests {
         _ = await live.discoverBound(servers: [])
     }
 
+    @Test("Registered routed writer retains the real discovered contract and exact saved root; replacement never receives its call")
+    func routedWriterCapturedMCP() async throws {
+        let path = try root()
+        defer { try? FileManager.default.removeItem(at: path) } // best-effort: fixture cleanup
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory)
+        try db.insertProject(id: path.path, name: "fixture", path: path.path)
+        try db.insertSession(id: "fixture", projectId: path.path, title: "fixture", directory: path.path)
+        let generation = try #require(db.startupReadReceipt)
+        let scope = try db.readOrdinaryHistoryScope(sessionID: "fixture", expectedDirectory: path.path,
+                                                   expectedGeneration: generation)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: path)
+        let registry = try #require(try db.captureRoutedProjectRegistry(scope))
+        let assignment = ModelAssignment(providerID: "routed-fixture", modelID: "synthetic")
+        let configuration = ModelRoutingConfiguration(mode: .perRole, assignments: [.execution: assignment, .correction: assignment])
+        let roleContext = RoleTransportContext(customProviders: [], localProviders: [
+            LocalProviderConfig(id: "routed-fixture", kind: .strata, port: 1, models: ["synthetic"])
+        ], serverProviders: [], serverConnected: false, serverPort: 1, agentMode: .build)
+        let routes = CapturedRoutedWriterRoutes(configuration: configuration, primary: assignment, context: roleContext)
+        let auth = CapturedRoutedWriterAuthorization(registry: registry, routes: routes)
+        let writer = try #require(RoutedToolTurnLogic.writerTarget(
+            for: RoleTransportResolver.kind(for: assignment, context: roleContext), providerID: assignment.providerID))
+        #expect(routes.permits(role: .execution, writer: writer) && routes.permits(role: .correction, writer: writer))
+        #expect(!routes.permits(role: .execution, writer: .init(providerID: "changed", baseURL: writer.baseURL, model: writer.model)))
+        #expect(routes.directTargets(for: writer)?.count == 1)
+        let live = LiveMCPRuntime()
+        let firstLog = path.appendingPathComponent("routed-first.jsonl")
+        let secondLog = path.appendingPathComponent("routed-second.jsonl")
+        let script = StdioMCPSessionConcurrencyTests.fakeServer
+        let first = MCPServerEntry(id: "fixture", name: "fixture", command: "/bin/sh", isEnabled: true,
+            args: ["-c", script], env: ["MCP_TEST_LOG": firstLog.path])
+        let second = MCPServerEntry(id: "fixture", name: "fixture", command: "/bin/sh", isEnabled: true,
+            args: ["-c", script], env: ["MCP_TEST_LOG": secondLog.path])
+        let discovery = await live.discoverBound(servers: [first])
+        let binding = try #require(discovery.bindings.first)
+        let instruction = TurnDelivery.build(route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1",
+            apiKey: nil, model: "synthetic"), userRules: "", projectRoot: path.path, isProject: true,
+            agentMode: .build, contextLimitTokens: 65_536, forceAllTools: true, homeDirectory: path,
+            message: "Read the fixture", mcpTools: discovery.tools, capturedMCPBindings: discovery.bindings)
+        func input(session: String, projectless: Bool, predecessor: OrdinaryStoredHistoryScope?) -> RoutedToolTurnInput {
+            .init(assistantID: "assistant", sendSessionID: session, request: "Read the fixture",
+                modelText: "Read the fixture", files: [], images: [],
+                preparation: .init(modelText: "Read the fixture", status: .disabled),
+                instruction: instruction, agentMode: .build, isProjectlessTurn: projectless,
+                ordinaryPredecessorScope: predecessor, capturedWriterAuthorization: auth)
+        }
+        let routed = input(session: "fixture", projectless: false, predecessor: scope)
+        #expect(routed.capturedWriterToolRoot == path.path)
+        #expect(input(session: "foreign", projectless: false, predecessor: scope).capturedWriterToolRoot == nil)
+        #expect(input(session: "fixture", projectless: true, predecessor: scope).capturedWriterToolRoot == nil)
+        #expect(input(session: "fixture", projectless: false, predecessor: nil).capturedWriterToolRoot == nil)
+        let captured = try #require(routed.instruction.contract.capturedAdmission)
+        #expect(routed.instruction.contract.names.contains(binding.descriptor.qualifiedName))
+        let projectRoot = try #require(routed.capturedWriterToolRoot)
+        let phases = TurnPhaseCenter()
+        let turn = phases.begin(sessionID: "fixture", assistantID: "assistant")
+        var executor = ProjectWebToolExecutor(projectRoot: projectRoot, sessionId: "fixture", messageId: "assistant",
+            accessLevel: .fullAccess, homeDirectory: path, services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: path)))
+        executor.mcpRuntime = live
+        let runtime = LocalTurnToolRuntime(executor: executor, state: DirectTurnEngineState(), presenter: Presenter(),
+            assistantID: "assistant", sessionID: "fixture", projectRoot: projectRoot, agentMode: .build,
+            accessLevel: { .fullAccess }, phases: phases, turn: turn, advertisedTools: captured,
+            capturedScopeCurrent: {
+                bridge.isOrdinaryWireOwnerCurrent(owner: scope.owner, expectedStorage: scope.storage)
+                    && ((try? db.isRoutedProjectRegistryCurrent(registry)) == true)
+            })
+        let call = WebToolCall(name: binding.descriptor.qualifiedName, nativeMCPArguments: ["q": .string("fixture")])
+        #expect(await runtime.approve(call, afterExternalRead: false) == .allow)
+        let observed = await runtime.executeOutcome(call)
+        #expect(observed.disposition == .observed && observed.text.contains("call-"))
+        let oldActual = try String(contentsOf: firstLog, encoding: .utf8)
+        #expect(oldActual.contains("tools/call") || oldActual.contains("tools\\/call"))
+        let replacement = await live.discoverBound(servers: [second])
+        #expect(replacement.tools == discovery.tools)
+        #expect(replacement.bindings.first?.connection != binding.connection)
+        // Even an identical previously successful call may not replay through a retired binding.
+        let rejected = await runtime.executeOutcome(call)
+        #expect(rejected.disposition == .denied && !rejected.cachedReplay)
+        #expect(rejected.text == CapturedTurnToolAdmission.Refusal.staleMCPBinding.modelText)
+        let secondActual = try String(contentsOf: secondLog, encoding: .utf8)
+        #expect(!secondActual.contains("tools/call") && !secondActual.contains("tools\\/call"))
+        let sql = try #require(db.db)
+        try sql.run("UPDATE projects SET stable_id=? WHERE id=?", UUID().uuidString, path.path)
+        #expect(!((try? db.isRoutedProjectRegistryCurrent(registry)) == true) && phases.isActive(turn))
+        let staleOwner = await runtime.executeOutcome(call)
+        #expect(staleOwner.disposition == .cancelled && !staleOwner.cachedReplay)
+        #expect(await runtime.approve(call, afterExternalRead: false) == .deny(reason: "cancelled"))
+        let afterRetiredRegistry = try String(contentsOf: secondLog, encoding: .utf8)
+        #expect(afterRetiredRegistry == secondActual)
+        _ = await live.discoverBound(servers: [])
+    }
+
     @Test(arguments: ["native", "text", "repair"])
     func actualTextNativeAndRepairEngineDeniedCallWithoutApproval(route: String) async throws {
         let native = route == "native"

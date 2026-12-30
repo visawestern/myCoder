@@ -3,12 +3,11 @@ import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
-/// Runs the real context pipeline for a message without sending it, and
-/// returns exactly what the model would receive — the payload behind
-/// `POST /api/context-preview`. Same pieces as `sendDirectly`: index, memory,
-/// ledger-less preview, internal planner, impact pass, system instruction,
-/// skills and graph — so a live API check verifies the actual pipeline, not a
-/// second implementation of it.
+/// Runs the real context collection pipeline for a message without sending it.
+/// POST /api/context-preview is a read-only estimate of the locally compiled
+/// context (index, memory, planner, impact, legacy instruction and graph).
+/// It has no persisted human or attempt-bound final guidance/wire receipt and
+/// must not be represented as the exact physical request.
 package enum ContextPreviewService {
 
     package struct ImpactPassInput: Sendable {

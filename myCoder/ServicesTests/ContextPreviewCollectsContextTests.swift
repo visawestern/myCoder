@@ -77,6 +77,32 @@ struct ContextPreviewCollectsContextTests {
         #expect(!tabs.isEmpty)
     }
 
+    @Test("Actual context preview response explicitly reports an estimate, not physical guided wire",
+          arguments: [false, true])
+    func actualPreviewIsNotPhysicalWire(enabled: Bool) async throws {
+        let message = "Synthetic read-only preview e\u{0301}"
+        let legacyInstruction = "SYNTHETIC_LEGACY_INSTRUCTION"
+        // No project, skills directory, internal model, catalog or provider.
+        let request = ContextPreviewService.Request(message: message, projectPath: "",
+            isEnabled: enabled, isPlannerEnabled: false, systemPrompt: legacyInstruction,
+            skillsDirectory: nil, isPlanMode: false)
+        let response = await ContextPreviewService.run(request)
+        let data = try JSONSerialization.data(withJSONObject: response)
+        let decoded = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(decoded["previewKind"] as? String == "estimate")
+        #expect(decoded["isPhysicalWire"] as? Bool == false)
+        let notice = try #require(decoded["wireNotice"] as? String)
+        #expect(notice.contains("not the final encoded model request"))
+        #expect(notice.contains("owner-bound task guidance"))
+        #expect(decoded["status"] as? String == (enabled ? "projectlessFirstTurn" : "disabled"))
+        let returned = try #require(decoded["modelText"] as? String)
+        #expect(Data(returned.utf8) == Data(message.utf8))
+        #expect(decoded["systemPromptBytes"] as? Int == legacyInstruction.utf8.count)
+        let audit = try #require(decoded["auditText"] as? String)
+        #expect(audit.contains(legacyInstruction))
+        #expect(!audit.contains(TaskGuidanceProfileSelection.responseLanguageInvariant))
+    }
+
     @Test("Preview честно сообщает о отсутствии совпадений (noEvidence)")
     func previewReportsNoEvidence() async throws {
         let root = try makeProject()

@@ -3,24 +3,6 @@ import MyCoderCore
 import MyCoderServices
 import MyCoderStorage
 
-/// Project-specific host policy must not disappear merely because the new
-/// recommendation uses a narrower lexical vocabulary than the existing harness.
-package enum ProjectTaskGuidanceAdmission {
-    /// - Input: current typed recommendation and actual legacy project decision.
-    /// - Output: whether the bounded discussion profile may replace legacy instructions.
-    /// - What: keep specifically classified engineering policy when the new profile falls back neutrally.
-    /// - Dependencies: TaskGuidanceProfileSelection and HarnessDecision.
-    static func permits(_ recommendation: TaskGuidanceProfileSelection.Recommendation,
-                        legacyDecision: HarnessDecision) -> Bool {
-        let discussion: [TaskGuidanceProfile] = [.conversation, .brainstorm, .research, .deepResearch]
-        guard discussion.contains(recommendation.recommendedProfile) else { return false }
-        // The general fallback can advertise write tools and change modules even
-        // for ordinary conversation. Only a specific existing engineering
-        // decision is enough to preserve its policy against a neutral fallback.
-        return recommendation.source != .neutralFallback || legacyDecision.isGeneral || !legacyDecision.changesCode
-    }
-}
-
 /// Initial saved plain ordinary composer. Standalone requests and exact
 /// project discussion/research requests; no key, grant, or provider/client.
 @MainActor
@@ -31,6 +13,7 @@ package struct OrdinaryTaskGuidanceHostInput {
     let environment: TaskGuidanceSystemComposition.Environment
     let ownerRules: String
     let interaction: PromptInteractionMode
+    let projectPolicy: TaskGuidanceProjectEngineeringPolicy?
     let finishReport: @MainActor (TurnDelivery.Instruction, TaskGuidanceCardPlan.Receipt?) -> ContextAssemblyReport?
 
     /// - Input: actual content-free primary/physical route.
@@ -50,7 +33,7 @@ package struct OrdinaryTaskGuidanceHostInput {
     func currentScope(panel: ChatPanelView, primary: RotationTarget) -> TaskGuidanceOwnerReceipt.Scope? {
         guard permits(primary), panel.appState.modelRoutingConfiguration.rotation.isEmpty,
               let current = panel.composerTaskGuidanceScope(predecessor: predecessor,
-                  taskID: provisional.authored.pending.scope.owner.taskID),
+                  taskID: provisional.authored.pending.scope.owner.taskID, prompt: prompt),
               current == provisional.authored.pending.scope else { return nil }
         return current
     }
@@ -71,7 +54,7 @@ package struct OrdinaryTaskGuidanceHostInput {
             plan: provisional.plan, latestHumanPrompt: prompt, scope: current, actualRoute: current.route,
             bridge: panel.appState.databaseBridge, snapshot: snapshot, turn: turn, phases: phases,
             existing: instruction, actualNativeTools: nativeTools, toolInterface: interface,
-            environment: environment, ownerRules: ownerRules, interactionMode: interaction)
+            environment: environment, ownerRules: ownerRules, interactionMode: interaction, projectPolicy: projectPolicy)
         guard let result = resolved.prepared else { throw OrdinaryDirectHistoryFailure.staleTurn }
         return result
     }
@@ -129,8 +112,8 @@ extension ChatPanelView {
     /// - Input: original composer preparation, actual plain context and unchanged legacy contract.
     /// - Output: optional initially eligible guidance host; unsupported routes keep their existing path.
     /// - What: no goal, retry, queued request, attachments, notice or rotation.
-    ///   Project discussion may use its exact captured root; engineering profiles
-    ///   retain the existing project-specific policy until separately verified.
+    ///   Project discussion uses its exact captured root; supported engineering
+    ///   retains the existing captured project-policy and tool contract.
     /// - Dependencies: G-A1 saved authored proof and normal send preparation.
     @MainActor func makeOrdinaryTaskGuidanceHost(
         prepared: DirectSendPreparationResult, prompt: String, preparation: SendContextPreparation,
@@ -150,15 +133,19 @@ extension ChatPanelView {
               let primary = prepared.capturedRoute.primary
         else { return nil }
         let environment: TaskGuidanceSystemComposition.Environment
+        let projectPolicy: TaskGuidanceProjectEngineeringPolicy?
         if prepared.capturedProjectRoot.isEmpty {
+            projectPolicy = nil
             guard provisional.authored.pending.scope.owner.projectRoot == nil,
                   instruction.directProjectEnvironment == nil else { return nil }
             environment = .init(workingDirectory: nil, isGitRepository: false,
                                 capturedDate: capturedDate, timeZone: timeZone)
         } else {
             let root = prepared.capturedProjectRoot
+            projectPolicy = TaskGuidanceProjectEngineeringPolicy.capture(plan: provisional.plan,
+                prompt: prompt, existing: instruction)
             guard ProjectTaskGuidanceAdmission.permits(provisional.plan.receipt.recommendation,
-                                                        legacyDecision: instruction.decision),
+                                                        legacyDecision: instruction.decision, originalPrompt: prompt) || projectPolicy != nil,
                   let observed = instruction.directProjectEnvironment,
                   observed.workingDirectory.utf8.elementsEqual(root.utf8),
                   prepared.capturedToolRoot.utf8.elementsEqual(root.utf8),
@@ -171,7 +158,7 @@ extension ChatPanelView {
         let candidate = OrdinaryTaskGuidanceHostInput(provisional: provisional, predecessor: predecessor,
             prompt: prompt, environment: environment,
             ownerRules: prepared.capturedParameters.systemPrompt ?? "",
-            interaction: appState.settings.interactionMode, finishReport: finishReport)
+            interaction: appState.settings.interactionMode, projectPolicy: projectPolicy, finishReport: finishReport)
         return candidate.permits(primary) ? candidate : nil
     }
 }

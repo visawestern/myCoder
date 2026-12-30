@@ -1,6 +1,7 @@
 import Foundation
 
 import MyCoderCore
+import MyCoderStorage
 import MyCoderServices
 
 /// Router turn WITH tools (owner 2026-12-13): the context is assembled once by
@@ -28,7 +29,9 @@ extension ChatPanelView {
                 request: input.request,
                 agentMode: input.agentMode,
                 files: input.files,
-                images: input.images
+                images: input.images,
+                capturedWriterRoutes: input.instruction.contract.capturedAdmission == nil
+                    ? nil : input.capturedWriterAuthorization?.routes
             )
         }
         guard isSettledOrdinaryPredecessorCurrent(input.ordinaryPredecessorScope, sessionID: input.sendSessionID) else {
@@ -39,6 +42,14 @@ extension ChatPanelView {
         let executionKind = resolver.assignment(for: .execution)
             .map { RoleTransportResolver.kind(for: $0, context: snapshot.context) } ?? .unresolved
         let reason = RoutedToolTurnLogic.textOnlyReason(agentMode: input.agentMode, executionKind: executionKind)
+        if let refusal = capturedRoutedPreflightRefusal(input, snapshot: snapshot, resolver: resolver,
+                                                        executionKind: executionKind) {
+            await MainActor.run {
+                ChatRoutedTurnPresenter(view: self, turn: turn).finish(input, messageID: input.assistantID,
+                    entries: [], text: refusal, writerAnswered: false)
+            }
+            return
+        }
         guard RoutedToolTurnLogic.toolsEnabled(snapshot.configuration), reason == nil else {
             await runRoutedTurn(
                 assistantID: input.assistantID,
@@ -60,6 +71,25 @@ extension ChatPanelView {
                                    presenter: ChatRoutedTurnPresenter(view: self, turn: turn),
                                    console: appState.environment.console,
                                    toolServices: appState.environment.toolServices).run()
+    }
+
+    /// - Input: original captured routed instruction and actual selected graph transport.
+    /// - Output: exact local refusal or nil for an admitted/legacy route.
+    /// - What: do not downgrade a captured writer into mutable text-only fallback.
+    /// - Dependencies: registered project witness, frozen writer route and existing graph resolver.
+    @MainActor private func capturedRoutedPreflightRefusal(_ input: RoutedToolTurnInput,
+        snapshot: RoutedTurnSnapshot, resolver: ModelRouteResolver, executionKind: RoleTransportKind) -> String? {
+        guard input.instruction.contract.capturedAdmission != nil else { return nil }
+        guard input.capturedWriterToolRoot != nil, let registry = input.capturedWriterAuthorization?.registry,
+              (try? appState.databaseBridge.db.isRoutedProjectRegistryCurrent(registry)) == true // best-effort: stale registry stops before any captured routed node
+        else { return RoutedToolTurnInput.capturedOwnerRefusal }
+        let writer = resolver.assignment(for: .execution).flatMap {
+            RoutedToolTurnLogic.writerTarget(for: executionKind, providerID: $0.providerID)
+        }
+        guard RoutedToolTurnLogic.toolsEnabled(snapshot.configuration), let writer,
+              input.capturedWriterAuthorization?.routes.permits(role: .execution, writer: writer) == true
+        else { return RoutedToolTurnInput.capturedRouteRefusal }
+        return nil
     }
 }
 
@@ -146,6 +176,20 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
     /// - Dependencies: `runOpenAICompatibleDirectTurn`.
     package func runWriter(target: RoutedToolTurnLogic.WriterTarget, text: String, messageID: String,
                            input: RoutedToolTurnInput) async -> String {
+        let capturedRoot = input.capturedWriterToolRoot
+        let authorization = input.instruction.contract.capturedAdmission == nil ? nil : input.capturedWriterAuthorization
+        let registry = authorization?.registry
+        let targets = authorization?.routes.directTargets(for: target)
+        if input.instruction.contract.capturedAdmission != nil {
+            // No mutable root/registry or provider fallback on the first writer
+            // or a correction. The runner carries the exact refusal to terminal delivery.
+            guard messageID == turn.assistantID, input.sendSessionID == turn.sessionID,
+                  capturedRoot != nil, let registry,
+                  (try? view.appState.databaseBridge.db.isRoutedProjectRegistryCurrent(registry)) == true, // best-effort: unavailable registry refuses before transport
+                  view.isSettledOrdinaryPredecessorCurrent(input.ordinaryPredecessorScope, sessionID: input.sendSessionID)
+            else { return RoutedToolTurnInput.capturedOwnerRefusal }
+            guard targets != nil else { return RoutedToolTurnInput.capturedRouteRefusal }
+        }
         await view.runOpenAICompatibleDirectTurn(
             primary: RotationTarget(providerID: target.providerID, baseURL: target.baseURL,
                                     apiKey: target.apiKey, model: target.model),
@@ -153,8 +197,13 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             modelText: text, files: input.files, images: input.images,
             preparation: input.preparation, instruction: input.instruction,
             agentMode: input.agentMode, isProjectlessTurn: input.isProjectlessTurn,
-            historyAdmission: .routed, ordinaryPredecessorScope: input.ordinaryPredecessorScope)
-        return view.messageStore.message(id: messageID)?.content ?? ""
+            historyAdmission: .routed, ordinaryPredecessorScope: input.ordinaryPredecessorScope,
+            capturedToolRoot: capturedRoot,
+            capturedRoutedRegistry: registry, capturedRoutedTargets: targets)
+        let answer = view.messageStore.messages(in: input.sendSessionID).first {
+            $0.role == .assistant && $0.id.utf8.elementsEqual(messageID.utf8)
+        }?.content
+        return answer ?? (authorization == nil ? "" : RoutedToolTurnInput.capturedOwnerRefusal)
     }
 
     /// Closes the turn: journal, route chips, final text where no writer
@@ -178,6 +227,8 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             terminal = .cancelled
         } else if let error = entries.last?.error {
             terminal = .failed(reason: error)
+        } else if let text, RoutedToolTurnInput.isCapturedWriterRefusal(text) {
+            terminal = .failed(reason: text)
         } else {
             terminal = .finished
         }

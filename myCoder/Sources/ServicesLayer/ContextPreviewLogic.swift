@@ -2,10 +2,9 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
-/// JSON payload for `POST /api/context-preview`. The built-in API is the
-/// project's verification surface (user directive 2026-11-03): a live check
-/// must show the same payload the model receives, split into the same tabs the
-/// viewer renders — without driving the GUI.
+/// Read-only context estimate for POST /api/context-preview, using the
+/// same presentation format as the local compiled viewer. This preview is not
+/// the owner-bound, encoded physical request and never asserts send parity.
 package enum ContextPreviewLogic {
 
     /// Stable names for the API. `String(describing:)` would leak Swift
@@ -41,6 +40,10 @@ package enum ContextPreviewLogic {
         }
         var payload: [String: Any] = [
             "message": message,
+            "previewKind": "estimate",
+            "isPhysicalWire": false,
+            "wireNotice": "This read-only context preview is an estimate, not the final encoded model request. "
+                + "Exact owner-bound task guidance, history, tool contract and route are resolved for each send.",
             "status": statusName(preparation.status),
             "summary": SendContextPreparationLogic.summary(preparation),
             "stages": stages.map { ContextStageLogLogic.line(for: $0) },

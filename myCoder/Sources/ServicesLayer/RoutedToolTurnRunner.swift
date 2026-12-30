@@ -17,6 +17,34 @@ package struct RoutedToolTurnInput {
     package let agentMode: AgentMode
     package let isProjectlessTurn: Bool
     package let ordinaryPredecessorScope: OrdinaryStoredHistoryScope?
+    package let capturedWriterAuthorization: CapturedRoutedWriterAuthorization?
+    package static let capturedOwnerRefusal = "Local model error: The captured routed tool owner is unavailable."
+    package static let capturedRouteRefusal = "Local model error: The captured routed writer route changed."
+
+    /// - Input: a local writer reply, not arbitrary provider output authority.
+    /// - Output: true for the host's two exact captured preflight refusals.
+    /// - What: route failure text belongs on the original writer bubble.
+    /// - Dependencies: fixed local refusal strings.
+    package static func isCapturedWriterRefusal(_ text: String) -> Bool {
+        text.utf8.elementsEqual(capturedOwnerRefusal.utf8) || text.utf8.elementsEqual(capturedRouteRefusal.utf8)
+    }
+
+    /// - Input: exact instruction and saved predecessor already retained by the routed graph.
+    /// - Output: confirmed original registered-project root for an activated direct writer, or nil.
+    /// - What: never borrow a later visible directory, standalone root or unrelated saved chat.
+    /// - Dependencies: captured contract, typed direct environment and exact saved scope.
+    package var capturedWriterToolRoot: String? {
+        guard instruction.contract.capturedAdmission != nil, !isProjectlessTurn,
+              let scope = ordinaryPredecessorScope, let session = sendSessionID,
+              let registry = capturedWriterAuthorization?.registry,
+              registry.owner == scope.owner, registry.storage == scope.storage,
+              let root = instruction.directProjectEnvironment?.workingDirectory,
+              root.hasPrefix("/"), !root.utf8.contains(0),
+              scope.owner.sessionID.utf8.elementsEqual(session.utf8),
+              scope.owner.storedDirectory.utf8.elementsEqual(root.utf8),
+              scope.owner.storedProjectID.utf8.elementsEqual(root.utf8) else { return nil }
+        return root
+    }
 
     /// - Input: факты хода: сообщение, чат, запрос, текст модели, файлы,
     ///   картинки, подготовка контекста, контракт, режим, флаг «без проекта».
@@ -26,7 +54,8 @@ package struct RoutedToolTurnInput {
     package init(assistantID: String, sendSessionID: String? = nil, request: String, modelText: String,
                  files: [FileInfo], images: [ClipboardImage], preparation: SendContextPreparation,
                  instruction: TurnDelivery.Instruction, agentMode: AgentMode, isProjectlessTurn: Bool,
-                 ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil) {
+                 ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil,
+                 capturedWriterAuthorization: CapturedRoutedWriterAuthorization? = nil) {
         self.assistantID = assistantID
         self.sendSessionID = sendSessionID
         self.request = request
@@ -38,6 +67,7 @@ package struct RoutedToolTurnInput {
         self.agentMode = agentMode
         self.isProjectlessTurn = isProjectlessTurn
         self.ordinaryPredecessorScope = ordinaryPredecessorScope
+        self.capturedWriterAuthorization = capturedWriterAuthorization
     }
 }
 
@@ -47,6 +77,7 @@ package struct RoutedToolTurnState {
     package var artifacts: [ModelRole: String] = [:]
     package var entries: [TurnRouteJournalEntry] = []
     package var failure: String?
+    package var writerRefusal: String?
 
     /// - Input: id текущего ответа, артефакты ролей, журнал, ошибка.
     /// - Output: состояние хода.
@@ -142,29 +173,16 @@ package struct RoutedToolTurnRunner {
     /// - Dependencies: `TurnRouteGraph`, `RoutedTurnLogic`, `RoutedImagesPolicy`,
     ///   `RoleToolExecutorFactory`, `RoutedToolTurnLogic`.
     package func run() async {
-        let graph = TurnRouteGraph.build(
-            agentMode: snapshot.agentMode, hasImages: !snapshot.images.isEmpty,
-            mainSupportsVision: snapshot.mainSupportsVision, disabledRoles: snapshot.configuration.disabledRoles)
-        let resolver = ModelRouteResolver(configuration: snapshot.configuration, primary: snapshot.primary)
-        do {
-            try RoutedTurnLogic.validateAllRoles(
-                graph: graph, resolver: resolver,
-                availableModels: snapshot.availableModels, visionSupport: snapshot.visionSupport)
-        } catch {
-            return finish(messageID: input.assistantID, entries: [], text: error.localizedDescription)
+        if input.instruction.contract.capturedAdmission != nil,
+           input.capturedWriterAuthorization?.routes.matches(snapshot) != true {
+            return finish(messageID: input.assistantID, entries: [], text: RoutedToolTurnInput.capturedRouteRefusal)
         }
-        let context = snapshot.context
-        let carriers = RoutedImagesPolicy.imageCarryingRoles(
-            roles: graph.initialRoles, primary: snapshot.primary,
-            assignments: { resolver.assignment(for: $0) },
-            visionSupport: { snapshot.visionSupport[$0] },
-            transportKind: { RoleTransportResolver.kind(for: $0, context: context) })
-        if graph.requiresVisionFallback, !carriers.contains(.vision) {
-            return finish(messageID: input.assistantID, entries: [],
-                          text: ModelRoutingError.visionUnavailable.localizedDescription)
-        }
+        let admitted: (TurnRouteGraph, ModelRouteResolver, Set<ModelRole>)
+        do { admitted = try graphAdmission() }
+        catch { return finish(messageID: input.assistantID, entries: [], text: error.localizedDescription) }
+        let (graph, resolver, carriers) = admitted
         let execute = RoleToolExecutorFactory.make(
-            projectRoot: presenter.toolWorkingDirectory(sessionID: input.sendSessionID),
+            projectRoot: input.capturedWriterToolRoot ?? presenter.toolWorkingDirectory(sessionID: input.sendSessionID),
             sessionID: input.sendSessionID, console: console, services: toolServices)
         let hasWriter = graph.initialRoles.contains { RoleToolAccess.writes($0) }
         var state = RoutedToolTurnState(assistantID: input.assistantID)
@@ -185,9 +203,14 @@ package struct RoutedToolTurnRunner {
                     role, assignment: assignment,
                     text: RoutedToolTurnLogic.executorText(modelText: input.modelText, artifacts: state.artifacts),
                     state: &state)
-                if !ok { return finish(messageID: state.assistantID, entries: state.entries, text: nil) }
+                if !ok {
+                    return finish(messageID: state.assistantID, entries: state.entries, text: state.writerRefusal)
+                }
             case .reviewCycle:
                 await runReviewCycles(graph: graph, resolver: resolver, execute: execute, state: &state)
+                if let refusal = state.writerRefusal {
+                    return finish(messageID: state.assistantID, entries: state.entries, text: refusal)
+                }
                 if let failure = state.failure {
                     // The executor's answer stays; the review error is a notice.
                     presenter.appendRouteNotice(failure, sessionID: input.sendSessionID)
@@ -197,6 +220,24 @@ package struct RoutedToolTurnRunner {
         }
         let readerAnswer = hasWriter ? nil : (state.artifacts[.finalResponse] ?? state.artifacts[.planning])
         finish(messageID: state.assistantID, entries: state.entries, text: readerAnswer, writerAnswered: hasWriter)
+    }
+
+    /// - Input: the already captured role graph snapshot.
+    /// - Output: validated graph, role resolver and actual image carriers.
+    /// - What: deny invalid role assignments or missing vision before physical role requests.
+    /// - Dependencies: TurnRouteGraph, RoutedTurnLogic, RoutedImagesPolicy.
+    private func graphAdmission() throws -> (TurnRouteGraph, ModelRouteResolver, Set<ModelRole>) {
+        let graph = TurnRouteGraph.build(agentMode: snapshot.agentMode, hasImages: !snapshot.images.isEmpty,
+            mainSupportsVision: snapshot.mainSupportsVision, disabledRoles: snapshot.configuration.disabledRoles)
+        let resolver = ModelRouteResolver(configuration: snapshot.configuration, primary: snapshot.primary)
+        try RoutedTurnLogic.validateAllRoles(graph: graph, resolver: resolver,
+            availableModels: snapshot.availableModels, visionSupport: snapshot.visionSupport)
+        let context = snapshot.context
+        let carriers = RoutedImagesPolicy.imageCarryingRoles(roles: graph.initialRoles, primary: snapshot.primary,
+            assignments: { resolver.assignment(for: $0) }, visionSupport: { snapshot.visionSupport[$0] },
+            transportKind: { RoleTransportResolver.kind(for: $0, context: context) })
+        guard !graph.requiresVisionFallback || carriers.contains(.vision) else { throw ModelRoutingError.visionUnavailable }
+        return (graph, resolver, carriers)
     }
 
     /// One reading role: one request, or a read-only tool loop.
@@ -257,7 +298,16 @@ package struct RoutedToolTurnRunner {
             presenter.markWriterTextOnly(messageID: state.assistantID)
             return false
         }
-        let answer = await presenter.runWriter(target: target, text: text, messageID: state.assistantID, input: input)
+        let answer: String
+        if input.instruction.contract.capturedAdmission != nil,
+           input.capturedWriterAuthorization?.routes.permits(role: role, writer: target) != true {
+            answer = RoutedToolTurnInput.capturedRouteRefusal
+        } else {
+            answer = await presenter.runWriter(target: target, text: text, messageID: state.assistantID, input: input)
+        }
+        if input.instruction.contract.capturedAdmission != nil, RoutedToolTurnInput.isCapturedWriterRefusal(answer) {
+            state.writerRefusal = answer
+        }
         let failed = RoutedToolTurnLogic.writerFailed(messageText: answer) || Task.isCancelled
         state.artifacts[role] = answer
         state.entries.append(RoutedToolTurnLogic.journalEntry(

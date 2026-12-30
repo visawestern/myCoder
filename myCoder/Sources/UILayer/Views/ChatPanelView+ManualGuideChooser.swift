@@ -52,6 +52,8 @@ struct ManualGuideComposerLauncher: View {
     let currentOwner: @MainActor () -> ComposerCommandPresentationOwner?
     let currentVisit: @MainActor () -> ManualGuideComposerVisit
     private let fixture: ManualGuideLauncherNativeFixture?
+    private let currentDraft: (@MainActor () -> ManualGuideDraftTarget?)?
+    private let applyDraft: (@MainActor (ComposerCommandPresentationOwner, ManualGuideDraftTarget, String, ManualGuideChatPreviewReceipt) -> Bool)?
     @State private var mountedVisit: UUID?
     @State private var openVisit = UUID()
     @State private var opening = false
@@ -68,7 +70,9 @@ struct ManualGuideComposerLauncher: View {
     init(visit: ManualGuideComposerVisit, database: DatabaseManager, chatTitle: String, language: AppLanguage,
          currentOwner: @escaping @MainActor () -> ComposerCommandPresentationOwner?,
          currentVisit: @escaping @MainActor () -> ManualGuideComposerVisit,
-         fixture: ManualGuideLauncherNativeFixture? = nil) {
+         fixture: ManualGuideLauncherNativeFixture? = nil,
+         currentDraft: (@MainActor () -> ManualGuideDraftTarget?)? = nil,
+         applyDraft: (@MainActor (ComposerCommandPresentationOwner, ManualGuideDraftTarget, String, ManualGuideChatPreviewReceipt) -> Bool)? = nil) {
         if fixture != nil {
             precondition(TestRunDetector.isRunningTests && database.isInMemory && database.dbPath == ":memory:")
         }
@@ -79,6 +83,8 @@ struct ManualGuideComposerLauncher: View {
         self.currentOwner = currentOwner
         self.currentVisit = currentVisit
         self.fixture = fixture
+        self.currentDraft = currentDraft
+        self.applyDraft = applyDraft
     }
 
     var body: some View {
@@ -130,6 +136,11 @@ struct ManualGuideComposerLauncher: View {
                     canDisplayPrepared: {
                         // A cheap view-state key, not a per-frame SQLite lookup.
                         openedForVisit?.eligible == true && openedForVisit == currentVisit()
+                    }, appendPrepared: { previewID in
+                        guard openedForVisit?.eligible == true, openedForVisit == currentVisit(),
+                              chooser?.id == selected.id, let currentDraft, let applyDraft else { return false }
+                        return selected.appendPrepared(previewID: previewID, currentOwner: currentOwner,
+                            currentDraft: currentDraft, apply: applyDraft)
                     })
             }
         } else { bar }
@@ -144,6 +155,9 @@ struct ManualGuideComposerLauncher: View {
               !opening, chooser == nil, let owner = currentOwner(),
               let scope = ManualGuideChatPreviewScope(sessionID: owner.scope.chatID, projectID: owner.scope.projectID,
                 projectRoot: owner.scope.projectPath, sessionDirectory: owner.scope.chatDirectory) else { return }
+        // The only draft snapshot is this explicit opening; no SQL draft read.
+        let target = owner.localVisitID == nil && applyDraft != nil ? currentDraft?() : nil
+        guard currentVisit() == visit, currentOwner() == owner else { return }
         fixture?.admitted(presented)
         let token = UUID(), capturedVisit = visit
         openVisit = token
@@ -163,7 +177,7 @@ struct ManualGuideComposerLauncher: View {
             guard currentVisit() == capturedVisit, currentOwner() == owner else { return }
             guard let receipt, receiptIsCurrent(receipt),
                   let next = ManualGuideChooserSession(owner: owner, receipt: receipt,
-                database: database, chatTitle: chatTitle, language: language) else {
+                database: database, chatTitle: chatTitle, language: language, draftTarget: target) else {
                 unavailable = true
                 return
             }
@@ -252,12 +266,50 @@ extension ChatPanelView {
             eligible: manualGuideChooserEligible, language: appState.appLanguage)
     }
 
+    /// - Input: the live primary editable composer.
+    /// - Output: exact local draft target or nil on any ineligible visit.
+    /// - What: deny unresolved hydration, queued/active and auxiliary presentations.
+    /// - Dependencies: current recipient authority, draft epoch and attachments.
+    private func manualGuideDraftTarget() -> ManualGuideDraftTarget? {
+        guard manualGuideChooserEligible, let owner = composerCommandRecipientOwner(), owner.localVisitID == nil,
+              let chat = owner.scope.chatID, let contents = ManualGuideDraftContents(text: messageText,
+                files: attachmentStore.attachedFiles, images: attachmentStore.attachedImages) else { return nil }
+        return .init(sessionID: chat, revision: draftEditorEpoch, contents: contents)
+    }
+
+    /// - Input: admitted chooser owner, exact original draft, literal text and physical receipt.
+    /// - Output: true for an accepted owned draft write only.
+    /// - What: edit this composer without changing attachments, sending or invoking a provider.
+    /// - Dependencies: current draft authority, owned ChatDraftWriter and hydrated baseline.
+    private func appendManualGuide(owner: ComposerCommandPresentationOwner, target: ManualGuideDraftTarget,
+                                   text: String, receipt: ManualGuideChatPreviewReceipt) -> Bool {
+        let writer = appState.environment.drafts
+        guard composerCommandRecipientOwner() == owner, receipt.storage == owner.storage,
+              writer.hasExplicitDatabaseOwner(appState.databaseBridge.db),
+              let current = manualGuideDraftTarget(), target.matches(current) else { return false }
+        let snapshot = ChatDraftWriter.makeSnapshot(text: text,
+            images: attachmentStore.attachedImages, files: attachmentStore.attachedFiles)
+        let sessionID = target.sessionID
+        guard writer.saveManualGuide(sessionID: sessionID, snapshot: snapshot, owner: receipt,
+            onStatusChange: { @MainActor @Sendable in
+                refreshDraftWriteStatus(sessionID: sessionID)
+            }) else { return false }
+        // SwiftUI's subsequent onChange must not enqueue the same text again
+        // through the ordinary, session-ID-only persistence path.
+        hydratedDraft = snapshot
+        messageText = text
+        return true
+    }
+
     var manualGuideChooserEntry: some View {
         ManualGuideComposerLauncher(visit: manualGuideComposerVisit(), database: appState.databaseBridge.db,
             chatTitle: appState.selectedSession?.title ?? "", language: appState.appLanguage,
             currentOwner: {
                 guard manualGuideChooserEligible else { return nil }
                 return commandPresentationOwner()
-            }, currentVisit: { manualGuideComposerVisit() })
+            }, currentVisit: { manualGuideComposerVisit() }, currentDraft: { manualGuideDraftTarget() },
+            applyDraft: { owner, target, text, receipt in
+                appendManualGuide(owner: owner, target: target, text: text, receipt: receipt)
+            })
     }
 }

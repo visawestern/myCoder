@@ -30,7 +30,9 @@ extension ChatPanelView {
         projectContinuationNotice: Message? = nil,
         ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil,
         ordinaryGuidance: OrdinaryTaskGuidanceHostInput? = nil, capturedToolRoot: String? = nil,
-        pointGuidance: PointTaskGuidanceDispatchInput? = nil
+        pointGuidance: PointTaskGuidanceDispatchInput? = nil,
+        capturedRoutedRegistry: CapturedRoutedProjectRegistryWitness? = nil,
+        capturedRoutedTargets: [RotationTarget]? = nil
     ) async {
         let baseURL = primary.baseURL
         let apiKey = primary.apiKey
@@ -224,7 +226,7 @@ extension ChatPanelView {
             DatabaseBridge.shared.allExpectedTasks().filter { $0.sessionID == sendSessionID }
         }
         let fixedGuidedRoute = ordinaryGuidance != nil || pointGuidance != nil
-        let rotationTargets = fixedGuidedRoute ? [primary] : appState.directRotationTargets(primary: primary)
+        let rotationTargets = capturedRoutedTargets ?? (fixedGuidedRoute ? [primary] : appState.directRotationTargets(primary: primary))
         let engineState = DirectTurnEngineState()
         guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
         let ordinaryCompaction = installedOrdinaryCompactionSession(admission: historyAdmission,
@@ -246,7 +248,7 @@ extension ChatPanelView {
         let transport = RotatingChatTransport(
             targets: rotationTargets,
             currentTargets: {
-                fixedGuidedRoute ? [primary] : appState.directRotationTargets(primary: primary)
+                capturedRoutedTargets ?? (fixedGuidedRoute ? [primary] : appState.directRotationTargets(primary: primary))
             },
             authorizeTarget: { target in
                 guard appState.environment.turnPhases.isActive(turn),
@@ -257,6 +259,8 @@ extension ChatPanelView {
                 let local = LocalProviderLogic.load(defaults: appState.defaults)
                 try DirectRequestDispatch.validate(primary, custom: custom, local: local)
                 try DirectRequestDispatch.validate(target, custom: custom, local: local)
+                try authorizeCapturedRoutedDispatch(target, registry: capturedRoutedRegistry, targets: capturedRoutedTargets,
+                    turn: turn, toolRoot: capturedToolRoot, predecessor: ordinaryPredecessorScope)
                 if let preparedOrdinary {
                     try preparedOrdinary.admitDispatch(store: messageStore, phases: phases)
                     if let ordinaryGuidance, let guidanceDispatchFence {
@@ -320,7 +324,7 @@ extension ChatPanelView {
                 self.capturedDirectToolScopeIsCurrent(turn: turn, capturedToolRoot: capturedToolRoot,
                     isProjectless: isProjectlessTurn, predecessor: ordinaryPredecessorScope,
                     preparedOrdinary: preparedOrdinary, handoff: projectContinuationHandoff,
-                    knownNotice: projectContinuationNotice)
+                    knownNotice: projectContinuationNotice, capturedRoutedRegistry: capturedRoutedRegistry)
             })
         let planWorkspaceRedirect = executor.planWorkspaceRedirect
         let repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()

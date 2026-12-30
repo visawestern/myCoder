@@ -6,16 +6,13 @@ extension MyCoderAPIServer {
     package typealias ContextPreviewCatalog = @Sendable (SendRoute) async
         -> (tools: [MCPToolDescriptor], unavailable: [String])
 
-    /// POST /api/context-preview {"message": "..."} — runs the REAL context
-    /// pipeline for a message without sending it, and returns exactly what the
-    /// model would receive, split into the viewer's tabs. This is the live
-    /// verification surface for the context directives (2026-11-03): one curl
-    /// proves the stages, the tabs, the system instruction and the harness
-    /// questions are actually assembled — no GUI automation needed.
-    /// - Input: `body` — String
-    /// - Output: String
-    /// - What: POST /api/context-preview {"message": "..."} — runs the REAL context pipeline for a message without sending it, and returns exactly what the model would receive, split into the viewer's tabs. This is the live verification surface for the context directives (2026-11-03): one curl proves the stages, the tabs, the system instruction and the harness questions are actually assembled — no GUI automation needed.
-    /// - Dependencies: `JSONSerialization.jsonObject`, `ContextPreviewService`, `Request`, `ModelParameterResolver.parameters`, `SendRouteResolver.route`, `LocalProviderLogic.load`
+    /// POST /api/context-preview runs real context collection without a send.
+    /// The returned context estimate is split into the viewer tabs and explicitly
+    /// labelled non-physical; it does not assert final owner-bound wire parity.
+    /// - Input: body string; optional synthetic catalog.
+    /// - Output: advisory JSON estimate, never an actual sent-wire receipt.
+    /// - What: collect an advisory context estimate without dispatching a model request.
+    /// - Dependencies: ContextPreviewService, previewRequest, model catalog.
     package func handleContextPreview(
         body: String,
         isolation: isolated (any Actor)? = #isolation,
@@ -93,10 +90,8 @@ extension MyCoderAPIServer {
             customProviders: appState.customProviders, localProviders: LocalProviderLogic.load(defaults: appState.defaults),
             serverProviderIDs: appState.serverProviders.map(\.id))
         let rules = params.systemPrompt ?? ""
-        // Точка parity с отправкой: превью выбирает harness по тому же
-        // «сообщение + план внутренней модели», что и реальный ход.
-        // Черновая инструкция — до планирования; после него сборщик
-        // вызывается снова и превью показывает настоящий harness.
+        // Preview reuses the legacy harness selection. Unlike a real send,
+        // it has no persisted human, attempt-owned guidance or dispatch receipt.
         let agentMode = appState.agentMode
         let isProject = !projectPath.isEmpty
         let isGoalTurn = appState.selectedSession?.sessionGoal != nil

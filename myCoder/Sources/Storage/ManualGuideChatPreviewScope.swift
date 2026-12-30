@@ -69,12 +69,21 @@ package struct ManualGuideChatPreviewScope: Sendable, Equatable {
 }
 
 /// Denial-only chooser visit: any observed intervening DB write revokes it.
-/// This is not a durable session incarnation or permission to write a draft.
+/// Not a durable incarnation or a standalone grant of edit authority. The
+/// explicit Add is admitted separately and rechecks this receipt at its write.
 package struct ManualGuideChatPreviewReceipt: Equatable, Sendable {
     package let scope: ManualGuideChatPreviewScope
     package let storage: LocalCommandStorageStamp
     fileprivate let manager: ObjectIdentifier
     fileprivate let observedWrites: PassiveVisualHistoryReadStamp
+
+    /// - Input: one supplied saved-chat identifier.
+    /// - Output: true for the byte-exact bound session only.
+    /// - What: reject an authority transfer to another identity.
+    /// - Dependencies: UTF-8 comparison.
+    package func matchesSessionID(_ sessionID: String) -> Bool {
+        scope.sessionID.utf8.elementsEqual(sessionID.utf8)
+    }
 }
 
 extension DatabaseManager {
@@ -119,4 +128,43 @@ extension DatabaseManager {
               preparedReceipt(for: connection) == generation else { return nil }
         return result
     }
+
+    /// - Input: admitted draft fields and the exact original chooser read receipt.
+    /// - Output: committed display-cache witness or nil on revoked ownership.
+    /// - What: verify the original owner inside the write transaction and update both fields only;
+    ///   a reset, same-ID replacement or intervening write revokes the old receipt.
+    /// - Dependencies: lifecycle lock, SQLite immediate transaction and exact session scope.
+    package func writeManualGuideDraft(sessionID: String, text: String?, attachmentsJSON: String?,
+        expected receipt: ManualGuideChatPreviewReceipt) throws -> ManualGuideChatPreviewReceipt? {
+        guard receipt.manager == ObjectIdentifier(self),
+              receipt.matchesSessionID(sessionID) else { return nil }
+        return try lifecycleLock.withLock {
+            guard let connection = db else { return nil }
+            var committed: ManualGuideChatPreviewReceipt?
+            try connection.transaction(.immediate) {
+                guard localCommandStorageStamp(on: connection, expectedGeneration: receipt.storage.generation)
+                        == receipt.storage,
+                      try PassiveVisualHistorySQL.readStamp(connection) == receipt.observedWrites,
+                      try receipt.scope.owns(on: connection) else { return }
+                try connection.run("""
+                    UPDATE main.sessions SET draft_text=?, draft_attachments=?
+                    WHERE id=? COLLATE BINARY
+                    """, text, attachmentsJSON, sessionID)
+                guard connection.changes == 1,
+                      localCommandStorageStamp(on: connection, expectedGeneration: receipt.storage.generation)
+                        == receipt.storage,
+                      try receipt.scope.owns(on: connection),
+                      let stamp = try PassiveVisualHistorySQL.readStamp(connection) else {
+                    throw ManualGuideDraftWriteError.ownerChanged
+                }
+                committed = .init(scope: receipt.scope, storage: receipt.storage,
+                                  manager: receipt.manager, observedWrites: stamp)
+            }
+            return committed
+        }
+    }
+}
+
+private enum ManualGuideDraftWriteError: Error {
+    case ownerChanged
 }

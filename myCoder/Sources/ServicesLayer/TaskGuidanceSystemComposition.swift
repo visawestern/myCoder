@@ -85,15 +85,17 @@ package enum TaskGuidanceSystemComposition {
     ///   contract, a pure R8 plan, captured environment and original owner rules.
     /// - Output: one deterministic system text with an explicit native schema
     ///   snapshot where applicable; all local receipt data stays separate.
-    /// - What: retain the exact approved advice prefix, never append legacy
-    ///   generic engineering guidance; never infer permissions or tools from a profile.
+    /// - What: retain the exact approved advice prefix; add only an explicitly captured project
+    ///   engineering policy if applicable, never generic engineering guidance for dialogue.
+    ///   Never infer permissions or tools from a profile.
     /// - Dependencies: TaskGuidanceCardPlan, TurnToolContract, existing safety and mode rules.
     package static func compose(guidance: TaskGuidanceCardPlan.Plan,
                                 latestHumanPrompt: String,
                                 currentOwner: TaskGuidanceProfileSelection.ContinuationOwner,
                                 mode: AgentMode, contract: TurnToolContract,
                                 toolInterface: ToolInterface, environment: Environment,
-                                ownerRules: String, interactionMode: PromptInteractionMode) throws -> Result {
+                                ownerRules: String, interactionMode: PromptInteractionMode,
+                                projectPolicy: TaskGuidanceProjectEngineeringPolicy? = nil) throws -> Result {
         try validateGuidance(guidance, latestHumanPrompt: latestHumanPrompt, currentOwner: currentOwner, mode: mode)
         try validate(contract: contract, mode: mode, interface: toolInterface)
         // A registered project root and its active tool working directory may
@@ -128,6 +130,11 @@ package enum TaskGuidanceSystemComposition {
         let git = HarnessPromptQuality.NamedBlock(title: "Git policy", text: HarnessPromptQuality.compactGitGuardrail)
         if let text = contract.consistentBlocks([git]).first?.text {
             host.append(.init(id: "git-policy", text: text))
+        }
+        if let projectPolicy {
+            guard projectPolicy.matches(plan: guidance, contract: contract, environment: environment)
+            else { throw CompositionError.staleGuidance }
+            host.append(contentsOf: projectPolicy.blocks)
         }
         if let suffix = try modeBlock(mode: mode, contract: contract, guidance: guidance) {
             host.append(suffix)

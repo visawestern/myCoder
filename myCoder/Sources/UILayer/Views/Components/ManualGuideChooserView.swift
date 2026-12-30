@@ -13,6 +13,7 @@ struct ManualGuideChooserNativeFixture {
     let preparedGeometry: @MainActor (UUID, CGSize) -> Void
     let taskMetadataControl: (@MainActor (Bool, PrimitiveButtonStyleConfiguration) -> Void)?
     let taskMetadataGeometry: (@MainActor (Int64, CGSize) -> Void)?
+    let addControl: (@MainActor (UUID, PrimitiveButtonStyleConfiguration) -> Void)?
 
     /// - Input: synthetic palette and actual native control/layout observation.
     /// - Output: offscreen fixture only when this process is running tests.
@@ -23,7 +24,8 @@ struct ManualGuideChooserNativeFixture {
          prepareControl: @escaping @MainActor (UUID, PrimitiveButtonStyleConfiguration) -> Void,
          preparedGeometry: @escaping @MainActor (UUID, CGSize) -> Void,
          taskMetadataControl: (@MainActor (Bool, PrimitiveButtonStyleConfiguration) -> Void)? = nil,
-         taskMetadataGeometry: (@MainActor (Int64, CGSize) -> Void)? = nil) {
+         taskMetadataGeometry: (@MainActor (Int64, CGSize) -> Void)? = nil,
+         addControl: (@MainActor (UUID, PrimitiveButtonStyleConfiguration) -> Void)? = nil) {
         precondition(TestRunDetector.isRunningTests)
         self.palette = palette
         self.previewControl = previewControl
@@ -31,17 +33,19 @@ struct ManualGuideChooserNativeFixture {
         self.preparedGeometry = preparedGeometry
         self.taskMetadataControl = taskMetadataControl
         self.taskMetadataGeometry = taskMetadataGeometry
+        self.addControl = addControl
     }
 }
 
 /// Composer-owned browser, not Settings. Only visible metadata and one
 /// explicitly disclosed body can be read; no seed, install, comparison, shelf
-/// mutation, automatic clipboard, draft edit, or provider action is mounted.
+/// mutation, automatic clipboard, automatic draft edit, or provider action is mounted.
 @MainActor
 struct ManualGuideChooserView: View {
     let session: ManualGuideChooserSession
     let currentOwner: @MainActor () -> ComposerCommandPresentationOwner?
     let canDisplayPrepared: @MainActor () -> Bool
+    private let appendPrepared: (@MainActor (UUID) -> Bool)?
     private let fixture: ManualGuideChooserNativeFixture?
     @Environment(\.dismiss) private var dismiss
     private var browser: SkillCatalogIndexBrowser { session.browser }
@@ -56,11 +60,13 @@ struct ManualGuideChooserView: View {
     init(session: ManualGuideChooserSession,
          currentOwner: @escaping @MainActor () -> ComposerCommandPresentationOwner?,
          canDisplayPrepared: @escaping @MainActor () -> Bool,
-         fixture: ManualGuideChooserNativeFixture? = nil) {
+         fixture: ManualGuideChooserNativeFixture? = nil,
+         appendPrepared: (@MainActor (UUID) -> Bool)? = nil) {
         self.session = session
         self.currentOwner = currentOwner
         self.canDisplayPrepared = canDisplayPrepared
         self.fixture = fixture
+        self.appendPrepared = appendPrepared
     }
 
     var body: some View {
@@ -230,6 +236,9 @@ struct ManualGuideChooserView: View {
                     if canDisplayPrepared(), let text = session.preparedText {
                         Text(verbatim: labels.prepared).font(.caption).bold()
                         preparedText(text, preview: preview.id)
+                        if session.hasDraftTarget, let appendPrepared {
+                            addButton(preview.id, append: appendPrepared)
+                        }
                     }
                 } else if browser.bodyStatus != .idle { Text(verbatim: labels.unavailable) }
             }
@@ -263,6 +272,22 @@ struct ManualGuideChooserView: View {
             .accessibilityIdentifier("manual.guide.prepare")
         if let fixture {
             button.buttonStyle(ManualGuideChooserCaptureStyle { fixture.prepareControl(preview.id, $0) })
+        } else { button }
+    }
+
+    /// - Input: actual already prepared literal and exact visible preview.
+    /// - Output: one explicit draft-only Add button, never an automatic send.
+    /// - What: uses the live launcher and chooser validation; the fixture observes this same control.
+    /// - Dependencies: real native button and exact preview identity.
+    @ViewBuilder private func addButton(_ preview: UUID, append: @escaping @MainActor (UUID) -> Bool) -> some View {
+        let button = Button(labels.addToDraft) {
+            guard canDisplayPrepared(), append(preview) else { return }
+            session.close()
+            dismiss()
+        }
+        .accessibilityIdentifier("manual.guide.addToDraft")
+        if let capture = fixture?.addControl {
+            button.buttonStyle(ManualGuideChooserCaptureStyle { capture(preview, $0) })
         } else { button }
     }
 

@@ -43,20 +43,20 @@ struct RoutedToolReplyOwnershipTests {
         var own: Message? { store.feeds["owner"]?.detachedStreaming.first }
         var foreign: Message? { store.feeds["neighbor"]?.messages.first }
 
-        init(visible: String = "neighbor") {
+        init(visible: String = "neighbor", assistantID: String = "same") {
             let recorded = self.recorded
             store = MessageStore(streamingWriter: StreamingMessageWriter(
                 write: { recorded.values.append(Write(row: $0, chat: $1)) },
                 schedule: { _, _ in Issue.record("Terminal replies are not streaming writes") }))
             store.currentSessionID = visible
-            var own = Message(id: "same", role: .assistant, content: "writer draft", isStreaming: true)
+            var own = Message(id: assistantID, role: .assistant, content: "writer draft", isStreaming: true)
             own.parts = [.text("existing part"), .routeInfo(chips: ["old chip"])]
             store.feeds["owner"] = .init(detachedStreaming: [own])
             store.feeds["neighbor"] = .init(messages: [
-                Message(id: "same", role: .assistant, content: "neighbor draft", isStreaming: true),
+                Message(id: assistantID, role: .assistant, content: "neighbor draft", isStreaming: true),
             ])
-            turn = phases.begin(sessionID: "owner", assistantID: "same")
-            foreignTurn = phases.begin(sessionID: "neighbor", assistantID: "same")
+            turn = phases.begin(sessionID: "owner", assistantID: assistantID)
+            foreignTurn = phases.begin(sessionID: "neighbor", assistantID: assistantID)
             phases.move(to: .requesting, for: turn)
             phases.move(to: .requesting, for: foreignTurn)
         }
@@ -99,6 +99,29 @@ struct RoutedToolReplyOwnershipTests {
         #expect(fixture.foreign?.content == "neighbor draft")
         #expect(fixture.foreign?.isStreaming == true)
         #expect(fixture.phases.isActive(fixture.foreignTurn))
+    }
+
+    @Test("Captured first/correction refusal is committed to its exact failed row, not a foreign or blank reply",
+          arguments: ["first", "correction"])
+    func capturedWriterFailureTerminal(assistantID: String) throws {
+        let fixture = Fixture(assistantID: assistantID)
+        let refusal = RoutedToolTurnInput.capturedOwnerRefusal
+        var bodyAtTerminal: String?
+        let observed = fixture.phases.observeTerminal(for: fixture.turn) { phase in
+            #expect(phase == .failed(reason: refusal))
+            bodyAtTerminal = fixture.writes.last?.body
+        }
+        #expect(observed)
+        #expect(fixture.store.deliverRoutedToolReply(for: fixture.turn, messageID: assistantID,
+            phases: fixture.phases, entries: [], text: refusal, writerAnswered: false,
+            finish: { fixture.phases.move(to: .failed(reason: refusal), for: $0) }))
+        #expect(bodyAtTerminal == refusal)
+        #expect(fixture.own?.content == refusal && fixture.own?.isFinished == true)
+        #expect(fixture.foreign?.content == "neighbor draft" && fixture.phases.isActive(fixture.foreignTurn))
+        #expect(!fixture.store.deliverRoutedToolReply(for: fixture.turn, messageID: assistantID,
+            phases: fixture.phases, entries: [], text: refusal, writerAnswered: false,
+            finish: { fixture.phases.move(to: .failed(reason: refusal), for: $0) }))
+        #expect(fixture.writes.count == 1)
     }
 
     @Test("A terminal observer can start the next same-row attempt")

@@ -54,6 +54,54 @@ struct ManualGuideChooserSessionTests {
         #expect(browser.pageStatus == .idle && browser.draft.text.isEmpty)
     }
 
+    @Test("Explicit Add denies changed draft, stale preview, stale owner and repeated selection")
+    func explicitAddAdmission() async throws {
+        let fixture = try makeFixture()
+        let db = fixture.db, owner = fixture.owner
+        let scope = try #require(ManualGuideChatPreviewScope(sessionID: owner.scope.chatID,
+            projectID: owner.scope.projectID, projectRoot: owner.scope.projectPath, sessionDirectory: owner.scope.chatDirectory))
+        let receipt = try #require(try db.captureManualGuideChatPreview(scope: scope, expectedStorage: owner.storage))
+        let revision = UUID()
+        func target(_ text: String) throws -> ManualGuideDraftTarget {
+            let contents = try #require(ManualGuideDraftContents(text: text, files: [], images: []))
+            return try #require(ManualGuideDraftTarget(sessionID: "chat", revision: revision, contents: contents))
+        }
+        let original = try target("User's own draft")
+        let result = try #require(ManualGuideChooserSession(owner: owner, receipt: receipt, database: db,
+            chatTitle: "Synthetic", language: .english, draftTarget: original))
+        let browser = result.browser
+        browser.search()
+        try await wait { browser.pageStatus == .ready }
+        let hit = try #require(browser.page?.hits.first)
+        browser.togglePreview(hit.editionID, inHistory: false, presented: browser.pageRevision)
+        try await wait { browser.manualPreview != nil }
+        let preview = try #require(browser.manualPreview)
+        result.prepare(preview, currentOwner: { owner })
+        try await wait { result.preparedText != nil }
+        var applied: [String] = []
+        let apply: (ComposerCommandPresentationOwner, ManualGuideDraftTarget, String, ManualGuideChatPreviewReceipt) -> Bool = { actual, target, text, _ in
+            guard actual == owner, target.matches(original) else { return false }
+            applied.append(text)
+            return true
+        }
+        #expect(!result.appendPrepared(previewID: UUID(), currentOwner: { owner }, currentDraft: { original }, apply: apply))
+        #expect(!result.appendPrepared(previewID: preview.id, currentOwner: { nil }, currentDraft: { original }, apply: apply))
+        let changed = try target("Changed draft")
+        #expect(!result.appendPrepared(previewID: preview.id, currentOwner: { owner }, currentDraft: { changed }, apply: apply))
+        #expect(result.unavailable && applied.isEmpty)
+        #expect(!result.appendPrepared(previewID: preview.id, currentOwner: { owner }, currentDraft: { original }, apply: apply))
+        result.prepare(preview, currentOwner: { owner })
+        try await wait { result.preparedText != nil }
+        let literal = try #require(result.preparedText)
+        #expect(result.appendPrepared(previewID: preview.id, currentOwner: { owner }, currentDraft: { original }, apply: apply))
+        #expect(applied.count == 1 && applied.first?.utf8.elementsEqual(("User's own draft\n\n" + literal).utf8) == true)
+        #expect(!result.appendPrepared(previewID: preview.id, currentOwner: { owner }, currentDraft: { original }, apply: apply))
+        #expect(fixture.sql.totalChanges == fixture.changes)
+        #expect(try fixture.sql.scalar("SELECT COUNT(*) FROM messages") as? Int64 == 0)
+        let slash = try #require(ManualGuideDraftContents(text: "/remember example", files: [], images: []))
+        #expect(ManualGuideDraftTarget(sessionID: "chat", revision: revision, contents: slash) == nil)
+    }
+
     @Test("A changed owner during the asynchronous exact check cannot publish even public literal text")
     func staleOwnerDuringPreparation() async throws {
         let fixture = try makeFixture()

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderServices
+import MyCoderStorage
 
 @Suite("G-A2 pure captured system composition, not active sender")
 struct TaskGuidanceSystemCompositionTests {
@@ -302,4 +303,107 @@ struct TaskGuidanceSystemCompositionTests {
             }
         }
     }
+
+    @Test("Captured project engineering preserves the existing scoped project policy, selected archive and mode",
+          arguments: [("Implement a Swift API", AgentMode.build, TaskGuidanceProfile.implementation),
+                      ("Fix the Swift parser defect", .build, .repair),
+                      ("Add tests for the Swift API", .build, .testing),
+                      ("Create a new SaaS", .plan, .projectArchitecture),
+                      ("Plan the software architecture to refactor the Swift module", .plan, .projectArchitecture),
+                      ("Plan the fix for the Swift code", .plan, .atomicTaskPlanning)])
+    func actualProjectEngineeringPolicy(prompt: String, mode: AgentMode, profile: TaskGuidanceProfile) throws {
+        let selectedStage = ComposerTaskGuidanceCapture.initialStage(projectRoot: owner.projectRoot, prompt: prompt, mode: mode)
+        if prompt == "Create a new SaaS" {
+            #expect(selectedStage.scope == .newProduct && selectedStage.stage == .requirements && selectedStage.saasInScope)
+        } else {
+            #expect(selectedStage.scope == .existingChange)
+        }
+        let selected = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: mode, taskOwner: owner, context: selectedStage)
+        #expect(selected.receipt.recommendation.recommendedProfile == profile)
+        if profile == .implementation || profile == .repair {
+            #expect(selectedStage.stage == .unspecified && selected.receipt.selectedCards.isEmpty)
+        } else if prompt == "Create a new SaaS" {
+            #expect(selected.receipt.selectedCards == [.requirements])
+        } else if profile == .projectArchitecture {
+            #expect(selectedStage.stage == .architectureEvidence && selected.receipt.selectedCards == [.architectureEvidence])
+        } else {
+            #expect(!selected.receipt.selectedCards.isEmpty)
+        }
+        let fragment = PromptFragment(id: "system-prompt-doing-tasks-security", file: "synthetic.md",
+            category: "system-prompt", topic: "security", name: "Synthetic reference", description: "", ccVersion: "fixture",
+            meta: [:], sha256: "fixture", body: "Retain this exact synthetic security guidance.")
+        let archive = PromptArchiveSelector.Selection(fragments: [fragment], reasons: [:], omitted: [])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("mycoder-policy-fixture-" + UUID().uuidString)
+        let rules = "Keep the synthetic owner contract."
+        let legacy = TurnDelivery.build(route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1", apiKey: nil, model: "fixture"),
+            userRules: rules, projectRoot: "/fixture", isProject: true, agentMode: mode,
+            contextLimitTokens: 128_000, homeDirectory: root, message: prompt, isMyCoderProject: true,
+            archive: .selection(archive), contextMode: .normal)
+        let archived = try #require(legacy.blocks.first { $0.title == "Reference guidance" })
+        let policy = try #require(TaskGuidanceProjectEngineeringPolicy.capture(plan: selected, prompt: prompt, existing: legacy))
+        let result = try Composer.compose(guidance: selected, latestHumanPrompt: prompt, currentOwner: owner, mode: mode,
+            contract: legacy.contract, toolInterface: .emulated, environment: env(path: "/fixture", git: false),
+            ownerRules: rules, interactionMode: .askWhenUncertain, projectPolicy: policy)
+        #expect(policy.matches(existing: legacy, plan: selected))
+        #expect(result.actualToolNames == legacy.contract.names)
+        #expect(result.text.contains(TurnDelivery.projectWorkflow) && result.text.contains(rules))
+        #expect(result.text.contains("single shared database"))
+        #expect(result.hostPolicyBlocks.first { $0.id == "project-legacy-Reference guidance" }?.text == archived.text)
+        #expect(result.hostPolicyBlocks.contains { $0.id == "project-specific-task-instructions" })
+        #expect(!result.text.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) })
+        #expect(result.exactStableGuidanceBytes == Data(selected.renderedText.utf8))
+        let changed = TurnDelivery.Instruction(text: legacy.text + "changed", decision: legacy.decision,
+            blocks: legacy.blocks, contract: legacy.contract, directProjectEnvironment: legacy.directProjectEnvironment)
+        #expect(!policy.matches(existing: changed, plan: selected))
+        if mode == .plan {
+            #expect(result.text.contains("future acceptance conditions only"))
+            let mutation = WebToolCall(name: "write_file", arguments: ["path": "Sources/fixture.swift", "content": "synthetic"])
+            if case .deny = PlanModeToolPolicy.decision(for: mutation, mode: mode) {} else { Issue.record("Plan gained a project mutation") }
+        }
+        let dynamic = HarnessDecision(intent: legacy.decision.intent, profile: legacy.decision.profile,
+            modules: legacy.decision.modules, instructions: ["Synthetic dynamic instructions must not disappear"],
+            usesPlannerInstructions: true, source: .planner, reason: "synthetic planner",
+            isGeneral: false, tools: legacy.decision.tools)
+        let changedPolicy = TurnDelivery.Instruction(text: legacy.text, decision: dynamic, blocks: legacy.blocks,
+            contract: legacy.contract, directProjectEnvironment: legacy.directProjectEnvironment)
+        #expect(TaskGuidanceProjectEngineeringPolicy.capture(plan: selected, prompt: prompt, existing: changedPolicy) == nil)
+    }
+
+
+    @Test("Specifically classified code work without actual mutation/verification tools cannot activate project guidance",
+          arguments: [AgentMode.build, .plan])
+    func engineeringRequiresActualToolBoundary(mode: AgentMode) throws {
+        let prompt = mode == .build ? "Implement a Swift API" : "Plan the fix for the Swift code"
+        let selectedStage = ComposerTaskGuidanceCapture.initialStage(projectRoot: owner.projectRoot, prompt: prompt, mode: mode)
+        let selected = TaskGuidanceCardPlan.prepare(latestHumanPrompt: prompt, mode: mode, taskOwner: owner, context: selectedStage)
+        let intent: LocalQueryIntent = mode == .build ? .add : .fix
+        let limited = HarnessDecision(intent: intent, profile: .minimal, modules: [.codeChange],
+            instructions: TaskInstructionCatalog.instructions(for: intent, message: prompt),
+            usesPlannerInstructions: false, source: .catalog, reason: "synthetic limited capabilities",
+            isGeneral: false, tools: mode == .build ? [.readFile, .listDir] : [.listDir])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("mycoder-tool-policy-fixture-" + UUID().uuidString)
+        let legacy = TurnDelivery.build(route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1", apiKey: nil, model: "fixture"),
+            userRules: "", projectRoot: "/fixture", isProject: true, agentMode: mode,
+            contextLimitTokens: 128_000, homeDirectory: directory, message: prompt, harness: limited,
+            archive: .disabled, contextMode: .normal)
+        #expect(legacy.decision.changesCode && !legacy.decision.isGeneral)
+        #expect(legacy.text.contains(TurnDelivery.projectWorkflow))
+        #expect(!legacy.contract.tools.contains(.runCommand))
+        #expect(!legacy.contract.tools.contains(.writeFile))
+        #expect(TaskGuidanceProjectEngineeringPolicy.capture(plan: selected, prompt: prompt, existing: legacy) == nil)
+    }
+
+
+    @Test("A new-product requirements stage cannot be inferred from a quotation, ordinary mention, or Build mode")
+    func explicitNewProductScope() {
+        let root = owner.projectRoot
+        let initial = ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: "Please create a new SaaS", mode: .plan)
+        #expect(initial.scope == .newProduct && initial.stage == .requirements && initial.saasInScope)
+        for prompt in ["Brainstorm whether to create a new SaaS", "“Create a new SaaS” is a phrase for discussion", "Create a new SaaS, but only discuss"] {
+            #expect(ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: prompt, mode: .plan).scope != .newProduct)
+        }
+        #expect(ComposerTaskGuidanceCapture.initialStage(projectRoot: root, prompt: "Create a new SaaS", mode: .build).scope == .none)
+        #expect(ComposerTaskGuidanceCapture.initialStage(projectRoot: nil, prompt: "Create a new SaaS", mode: .plan).scope == .none)
+    }
+
 }

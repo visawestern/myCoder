@@ -27,6 +27,7 @@ package struct DirectSendPreparationResult {
     package var collectionMode: ContextMode = .normal
     package var projectContinuationHandoff: ProjectContinuationHandoff? = nil
     package var capturedRoutingMode: ModelRoutingMode = .single
+    package var capturedRoutedWriterAuthorization: CapturedRoutedWriterAuthorization?
     /// Exact directory captured for the selected ordinary direct chat (not today's workspace).
     package var ordinaryHistoryDirectory: String?
     package var ordinaryPredecessorScope: OrdinaryStoredHistoryScope?
@@ -81,7 +82,8 @@ extension ChatPanelView {
         composerGuidance: ComposerTaskGuidanceCapture? = nil
     ) async -> DirectSendPreparationResult? {
         let collectionMode = appState.effectiveContextMode
-        let capturedRoutingMode = appState.modelRoutingConfiguration.mode
+        let capturedRouting = appState.modelRoutingConfiguration
+        let capturedRoutingMode = capturedRouting.mode
         let capturedProviderID = appState.selectedProviderID
         let capturedModelID = appState.effectiveSelectedModel()
         if let error = SendReadinessLogic.connectionValidationError(
@@ -157,6 +159,11 @@ extension ChatPanelView {
             serverProviderIDs: appState.serverProviders.map(\.id)
         )
         let capturedRoute = CapturedDirectRoute(providerID: capturedProviderID, route: route)
+        let routedWriterRoutes = capturedRoutingMode == .perRole && capturedRouting.rolesUseTools
+            && capturedRoute.primary != nil && agentMode != .plan
+            ? CapturedRoutedWriterRoutes(configuration: capturedRouting,
+                primary: appState.primaryModelAssignment(),
+                context: appState.roleTransportContext(agentMode: agentMode)) : nil
         // A turn belongs to the chat it was started in. Every `await` below
         // can span a chat switch (background generation), so the turn must
         // capture its session now and never read the visible one again.
@@ -269,6 +276,10 @@ extension ChatPanelView {
         } catch {
             reportHeldOrdinaryPredecessor(error)
             return nil
+        }
+        let routedRegistry: CapturedRoutedProjectRegistryWitness? = predecessorScope.flatMap { scope in
+            routedWriterRoutes?.hasExecutionWriter == true
+                ? (try? appState.databaseBridge.db.captureRoutedProjectRegistry(scope)) : nil // best-effort: missing exact registry produces captured writer refusal
         }
         // The context-assembly journal belongs to the chat that started the
         // turn (C1): open it only now that the session id is known, then close
@@ -404,6 +415,9 @@ extension ChatPanelView {
         result.projectContinuationHandoff = handoff
         result.ordinaryPredecessorScope = predecessorScope
         result.capturedRoutingMode = capturedRoutingMode
+        if let routedWriterRoutes, routedWriterRoutes.hasExecutionWriter {
+            result.capturedRoutedWriterAuthorization = .init(registry: routedRegistry, routes: routedWriterRoutes)
+        }
         result.collectionRecordingOwner = collectionRecordingOwner
         result.composerGuidance = observedComposerGuidance
         result.priorAttachedFiles = priorWork.attached

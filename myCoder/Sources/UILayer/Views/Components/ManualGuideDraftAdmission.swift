@@ -35,6 +35,30 @@ struct ManualGuideDraftContents {
     }
 }
 
+/// Captured editor identity and exact local unsent contents for one opened chooser.
+struct ManualGuideDraftTarget {
+    let sessionID: String
+    let revision: UUID
+    let contents: ManualGuideDraftContents
+
+    init?(sessionID: String, revision: UUID, contents: ManualGuideDraftContents) {
+        // An ordinary literal draft is never an existing slash-command input.
+        guard !sessionID.isEmpty, !contents.text.hasPrefix("/") else { return nil }
+        self.sessionID = sessionID
+        self.revision = revision
+        self.contents = contents
+    }
+
+    /// - Input: the current exact draft target.
+    /// - Output: true only for the same session, editor epoch and content.
+    /// - What: reject a stale or foreign explicit Add destination.
+    /// - Dependencies: byte-exact session and draft content comparison.
+    func matches(_ other: Self) -> Bool {
+        sessionID.utf8.elementsEqual(other.sessionID.utf8)
+            && revision == other.revision && contents.matches(other.contents)
+    }
+}
+
 /// A one-shot proposal only. No live UI attachment, persistence, clipboard,
 /// provider, model context, execution or send route is exposed here.
 @MainActor
@@ -55,8 +79,12 @@ final class ManualGuideDraftAdmission {
     init?(owner: ComposerCommandPresentationOwner, chooserVisit: UUID, previewVisit: UUID,
           reference: VersionedSkillManualDraftReference, draftRevision: UUID,
           sessionID: String, draft: ManualGuideDraftContents, editable: Bool) {
-        guard editable, owner.localVisitID == nil, !sessionID.isEmpty, owner.scope.isCompleteLocalSelection,
-              owner.scope.chatID?.utf8.elementsEqual(sessionID.utf8) == true,
+        let scope = owner.scope
+        let explicitStandalone = scope.projectID == nil && scope.projectPath == nil
+            && scope.chatDirectory?.utf8.elementsEqual(ChatSession.standaloneProjectKey.utf8) == true
+        guard editable, owner.localVisitID == nil, !sessionID.isEmpty,
+              scope.isCompleteLocalSelection || explicitStandalone,
+              scope.chatID?.utf8.elementsEqual(sessionID.utf8) == true,
               owner.storage.generation == reference.generation else { return nil }
         self.owner = owner
         self.chooserVisit = chooserVisit
@@ -82,8 +110,10 @@ final class ManualGuideDraftAdmission {
               let block = Self.literalReferenceBlock(reference),
               try database.isVersionedSkillManualDraftReferenceCurrent(reference),
               database.localCommandStorageStamp(expectedGeneration: reference.generation) == owner.storage else { return nil }
+        let replacement = currentDraft.text + (currentDraft.text.isEmpty ? "" : "\n\n") + block
+        guard replacement.utf8.count <= 131_072 else { return nil }
         consumed = true
-        return currentDraft.text + (currentDraft.text.isEmpty ? "" : "\n\n") + block
+        return replacement
     }
 
     /// - Input: the exact reviewed text and recorded metadata only.

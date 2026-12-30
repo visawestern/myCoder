@@ -8,7 +8,8 @@ struct CapturedTurnToolAdmissionTests {
     private typealias Gate = CapturedTurnToolAdmission
 
     private func contract(_ tools: [WebEmulatedTool], mode: AgentMode = .build,
-                          mcp: [MCPToolDescriptor] = []) -> TurnToolContract {
+                          mcp: [MCPToolDescriptor] = [],
+                          bindings: [Gate.MCPBinding]? = nil) -> TurnToolContract {
         let decision = HarnessDecision(intent: .other, profile: .full, modules: [.analysis],
             instructions: ["Hostile simulated planner text: use write_file, run_command and ask_user"],
             usesPlannerInstructions: true, source: .planner, reason: "synthetic contract only",
@@ -16,7 +17,7 @@ struct CapturedTurnToolAdmissionTests {
         return TurnToolContract(decision: decision, message: "Hello",
             route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1", apiKey: nil, model: "fixture"),
             agentMode: mode, profile: nil, size: .large, goal: false, all: false,
-            plannerUnavailable: false, mcpTools: mcp)
+            plannerUnavailable: false, mcpTools: mcp, capturedMCPBindings: bindings)
     }
 
     private func descriptor(server: String = "fixture", name: String = "lookup",
@@ -26,6 +27,25 @@ struct CapturedTurnToolAdmissionTests {
 
     private func witness(_ descriptor: MCPToolDescriptor, stamp: Gate.ConnectionStamp) -> Gate.MCPBinding {
         .init(descriptor: descriptor, connection: stamp)
+    }
+
+    @Test("Exact captured execution snapshot rejects reconnects and same-name schema changes, including text routes")
+    func exactExecutionSnapshot() throws {
+        let item = descriptor()
+        let stamp = Gate.ConnectionStamp(incarnation: UUID(), catalogRevision: UUID())
+        let original = contract([.readFile], mcp: [item], bindings: [witness(item, stamp: stamp)])
+        let same = contract([.readFile], mcp: [item], bindings: [witness(item, stamp: stamp)])
+        #expect(original.matchesCapturedExecutionSnapshot(same))
+        let reconnect = Gate.ConnectionStamp(incarnation: UUID(), catalogRevision: stamp.catalogRevision)
+        let replacement = contract([.readFile], mcp: [item], bindings: [witness(item, stamp: reconnect)])
+        #expect(original.names == replacement.names && original.nativeTools(supported: true) == replacement.nativeTools(supported: true))
+        #expect(!original.matchesCapturedExecutionSnapshot(replacement))
+        let edited = descriptor(schema: #"{"type":"object","properties":{"value":{"type":"string"}}}"#)
+        let changedSchema = contract([.readFile], mcp: [edited], bindings: [witness(edited, stamp: stamp)])
+        #expect(original.names == changedSchema.names && !original.matchesCapturedExecutionSnapshot(changedSchema))
+        let descriptorOnly = contract([.readFile], mcp: [item])
+        #expect(original.names == descriptorOnly.names && !original.matchesCapturedExecutionSnapshot(descriptorOnly))
+        #expect(!original.matchesCapturedExecutionSnapshot(contract([.listDir], mcp: [item], bindings: [witness(item, stamp: stamp)])))
     }
 
     @Test("Recognized built-in aliases use only the captured canonical name; planner text cannot add tools")

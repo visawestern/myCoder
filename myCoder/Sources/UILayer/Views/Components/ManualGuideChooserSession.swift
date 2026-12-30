@@ -5,7 +5,7 @@ import MyCoderStorage
 import MyCoderServices
 
 /// A local chooser visit with a real owner and exact visible-preview receipts.
-/// It provides selectable text only; it never writes a composer or dispatches.
+/// It provides selectable text and a one-shot draft proposal; never dispatches.
 @MainActor @Observable
 final class ManualGuideChooserSession: Identifiable {
     nonisolated let id = UUID()
@@ -17,7 +17,8 @@ final class ManualGuideChooserSession: Identifiable {
     private let database: DatabaseManager
     private var closed = false
     private var operation = UUID()
-    private var prepared: (previewID: UUID, text: String)?
+    private var prepared: (previewID: UUID, text: String, reference: VersionedSkillManualDraftReference)?
+    private let draftTarget: ManualGuideDraftTarget?
     private(set) var unavailable = false
     private(set) var preparing = false
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -32,7 +33,8 @@ final class ManualGuideChooserSession: Identifiable {
     /// - What: verifies complete project/standalone scope and matching prepared generation.
     /// - Dependencies: command presentation authority and exact saved chat receipt.
     init?(owner: ComposerCommandPresentationOwner, receipt: ManualGuideChatPreviewReceipt,
-          database: DatabaseManager, chatTitle: String, language: AppLanguage) {
+          database: DatabaseManager, chatTitle: String, language: AppLanguage,
+          draftTarget: ManualGuideDraftTarget? = nil) {
         guard let scope = ManualGuideChatPreviewScope(sessionID: owner.scope.chatID,
             projectID: owner.scope.projectID, projectRoot: owner.scope.projectPath,
             sessionDirectory: owner.scope.chatDirectory), scope == receipt.scope, owner.storage == receipt.storage else { return nil }
@@ -41,8 +43,14 @@ final class ManualGuideChooserSession: Identifiable {
         self.database = database
         self.chatTitle = chatTitle
         self.language = language
+        self.draftTarget = owner.localVisitID == nil && draftTarget.map({
+            owner.scope.chatID?.utf8.elementsEqual($0.sessionID.utf8) == true
+        }) == true ? draftTarget : nil
         browser = SkillCatalogIndexBrowser(database: database, manualChooser: true)
     }
+
+    /// Only the primary saved composer can supply an editable draft target.
+    var hasDraftTarget: Bool { !closed && draftTarget != nil }
 
     var preparedText: String? {
         guard !closed, let prepared, browser.manualPreview?.id == prepared.previewID else { return nil }
@@ -98,7 +106,50 @@ final class ManualGuideChooserSession: Identifiable {
                 self.unavailable = true
                 return
             }
-            self.prepared = (preview.id, text)
+            self.prepared = (preview.id, text, reference)
+        }
+    }
+
+    /// - Input: explicit Add on the already disclosed, prepared edition and live draft/owner.
+    /// - Output: true only if the host applied one exact literal replacement to its own draft.
+    /// - What: no automatic insertion, no substitute edition, no provider or command action.
+    /// - Dependencies: same chooser/preview, saved chat, exact one-shot draft and shelf admission.
+    func appendPrepared(previewID: UUID, currentOwner: () -> ComposerCommandPresentationOwner?,
+                        currentDraft: () -> ManualGuideDraftTarget?,
+                        apply: (ComposerCommandPresentationOwner, ManualGuideDraftTarget, String, ManualGuideChatPreviewReceipt) -> Bool) -> Bool {
+        guard !preparing, allowsInteraction(currentOwner: currentOwner()),
+              let prepared, prepared.previewID == previewID, browser.manualPreview?.id == previewID,
+              let draftTarget else { return false }
+        guard let target = currentDraft(), draftTarget.matches(target),
+              let admission = ManualGuideDraftAdmission(owner: owner, chooserVisit: id, previewVisit: previewID,
+                reference: prepared.reference, draftRevision: draftTarget.revision,
+                sessionID: draftTarget.sessionID, draft: draftTarget.contents, editable: true) else {
+            revokePreparation()
+            unavailable = true
+            return false
+        }
+        do {
+            // The external owner callback precedes the final physical receipt checks.
+            guard let replacement = try admission.proposedText(database: database, currentOwner: currentOwner(),
+                chooserVisit: id, previewVisit: previewID, draftRevision: target.revision, sessionID: target.sessionID,
+                currentDraft: target.contents, editable: true),
+                  stillCurrent(prepared.reference), browser.manualPreview?.id == previewID else {
+                revokePreparation()
+                unavailable = true
+                return false
+            }
+            // Retire before the host callback so even a reentrant Add cannot
+            // consume this same visible selection twice.
+            revokePreparation()
+            guard apply(owner, target, replacement, receipt) else {
+                unavailable = true
+                return false
+            }
+            return true
+        } catch {
+            revokePreparation()
+            unavailable = true
+            return false
         }
     }
 

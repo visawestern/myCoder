@@ -12,7 +12,7 @@ extension ChatPanelView {
                                                 prompt: String, files: [FileInfo],
                                                 images: [ClipboardImage]) -> ComposerTaskGuidanceCapture? {
         guard files.isEmpty, images.isEmpty, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/"), let predecessor,
-              let scope = composerTaskGuidanceScope(predecessor: predecessor, taskID: UUID())
+              let scope = composerTaskGuidanceScope(predecessor: predecessor, taskID: UUID(), prompt: prompt)
         else { return nil }
         return ComposerTaskGuidanceCapture.capture(scope: scope, prompt: prompt)
     }
@@ -22,7 +22,7 @@ extension ChatPanelView {
     /// - What: reobserve exact IDs, visits, generation, mode and route; no replacement target.
     /// - Dependencies: commandPresentationOwner and actual route resolution.
     @MainActor func composerTaskGuidanceScope(predecessor: OrdinaryStoredHistoryScope,
-                                              taskID: UUID) -> TaskGuidanceOwnerReceipt.Scope? {
+                                              taskID: UUID, prompt: String) -> TaskGuidanceOwnerReceipt.Scope? {
         guard workspacePanelVisibility?.isPrimaryBacked == true,
               appState.modelRoutingConfiguration.mode == .single,
               let presentation = commandPresentationOwner(),
@@ -42,7 +42,8 @@ extension ChatPanelView {
             backendChatEpoch: presentation.backendVisit.chatOwnershipEpoch,
             bridge: presentation.bridgeIdentity, storedOwner: predecessor.owner,
             storage: presentation.storage, contextMode: appState.effectiveContextMode,
-            agentMode: appState.agentMode, route: route, stage: TaskGuidanceStageContext(),
+            agentMode: appState.agentMode, route: route,
+            stage: ComposerTaskGuidanceCapture.initialStage(projectRoot: root.value, prompt: prompt, mode: appState.agentMode),
             verifiedStack: nil)
     }
 
@@ -58,7 +59,7 @@ extension ChatPanelView {
         guard let capture, let predecessor,
               capture.matchesPayload(text: prompt, sessionID: sessionID, hasAttachments: false),
               let current = composerTaskGuidanceScope(predecessor: predecessor,
-                  taskID: capture.pending.scope.owner.taskID),
+                  taskID: capture.pending.scope.owner.taskID, prompt: prompt),
               current.contextMode == contextMode, current.agentMode == agentMode,
               current.owner.projectRoot == (projectRoot.isEmpty ? nil : Data(projectRoot.utf8)),
               TaskGuidanceOwnerReceipt.RouteIdentity(route: route.route,
@@ -79,7 +80,7 @@ extension ChatPanelView {
               appendedID?.utf8.elementsEqual(capture.userID.utf8) == true,
               !messageStore.hasUnsavedHistoryChanges,
               let current = composerTaskGuidanceScope(predecessor: predecessor,
-                  taskID: capture.pending.scope.owner.taskID)
+                  taskID: capture.pending.scope.owner.taskID, prompt: prompt)
         else { return nil }
         return try? capture.prepare(scope: current, prompt: prompt, // best-effort: absent advisory proof cannot change legacy send admission.
             bridge: appState.databaseBridge)

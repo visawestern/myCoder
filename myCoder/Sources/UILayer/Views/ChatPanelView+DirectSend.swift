@@ -342,7 +342,7 @@ extension ChatPanelView {
         // M1: per-role routing executes the whole role graph locally. It runs
         // BEFORE the route guard: a routed send never uses the composer's
         // nominal provider branch, and each node fails honestly on its own.
-        if appState.modelRoutingConfiguration.mode != prepared.capturedRoutingMode {
+        if (prepared.capturedRoutingMode != .perRole || instruction.contract.capturedAdmission == nil) && appState.modelRoutingConfiguration.mode != prepared.capturedRoutingMode {
             rejectChangedDirectRoute(for: turn)
             return
         }
@@ -360,7 +360,8 @@ extension ChatPanelView {
                 modelText: preparation.modelText, files: files, images: images,
                 preparation: preparation, instruction: instruction, agentMode: agentMode,
                 isProjectlessTurn: prepared.capturedProjectRoot.isEmpty,
-                ordinaryPredecessorScope: prepared.ordinaryPredecessorScope
+                ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
+                capturedWriterAuthorization: prepared.capturedRoutedWriterAuthorization
             ), turn: turn)
             return
         }

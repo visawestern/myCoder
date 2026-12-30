@@ -9,6 +9,7 @@ import MyCoderServices
 package struct PointTaskGuidancePreflight {
     let provisional: ComposerTaskGuidanceCapture.Prepared
     let predecessor: OrdinaryStoredHistoryScope
+    let rawPrompt: String
     let instruction: TurnDelivery.Instruction
     let nativeTools: [ToolSchema]?
 
@@ -48,7 +49,7 @@ package struct PointTaskGuidancePreflight {
     func current(panel: ChatPanelView) -> Bool {
         panel.appState.modelRoutingConfiguration.rotation.isEmpty
             && panel.composerTaskGuidanceScope(predecessor: predecessor,
-                taskID: provisional.authored.pending.scope.owner.taskID) == provisional.authored.pending.scope
+                taskID: provisional.authored.pending.scope.owner.taskID, prompt: rawPrompt) == provisional.authored.pending.scope
     }
 
     /// - Input: original compiled preparation, persisted snapshot, visible audit and exact active shell.
@@ -59,7 +60,7 @@ package struct PointTaskGuidancePreflight {
                          rawPrompt: String, modelText: String, parts: [MessagePartContent],
                          knownNotice: Message?, report: ContextAssemblyReport?,
                          panel: ChatPanelView, turn: TurnPhaseCenter.Turn) -> PointTaskGuidanceDispatchInput? {
-        guard preparation.onlyCurrentRequest, let snapshot,
+        guard rawPrompt.utf8.elementsEqual(self.rawPrompt.utf8), preparation.onlyCurrentRequest, let snapshot,
               snapshot.mode == provisional.authored.pending.scope.contextMode,
               snapshot.belongs(to: predecessor.owner.sessionID,
                   projectRoot: predecessor.owner.storedDirectory == ChatSession.standaloneProjectKey
@@ -108,7 +109,7 @@ package struct PointTaskGuidancePreflight {
     /// - Dependencies: JSONValue exact encoding.
     func matchesWire(instruction current: TurnDelivery.Instruction, schemas: [ToolSchema]?) -> Bool {
         guard current.text.utf8.elementsEqual(instruction.text.utf8),
-              current.contract.names.map({ Data($0.utf8) }) == instruction.contract.names.map({ Data($0.utf8) })
+              current.contract.matchesCapturedExecutionSnapshot(instruction.contract)
         else { return false }
         do {
             return try schemas.map { try JSONValue.array($0.map(\.json)).encoded() }
@@ -201,8 +202,8 @@ extension ChatPanelView {
 
     /// - Input: original saved human capture, actual contract, environment and fixed primary route.
     /// - Output: final task-specific English system before point budgeting or nil for unsupported paths.
-    /// - What: never change tool capabilities or the material compiler/order. Project engineering
-    ///   still retains its existing project-specific policy until separately reviewed.
+    /// - What: never change tool capabilities or the material compiler/order; supported
+    ///   engineering keeps the captured project-specific policy.
     /// - Dependencies: TaskGuidanceSystemComposition, actual GA1 owner.
     @MainActor func makePointTaskGuidancePreflight(prepared: DirectSendPreparationResult, prompt: String,
         instruction: TurnDelivery.Instruction, initialPlainComposer: Bool, capturedDate: Date, timeZone: TimeZone)
@@ -218,17 +219,21 @@ extension ChatPanelView {
               PointTaskGuidancePreflight.supportsStoredOwner(predecessor.owner),
               provisional.authored.pending.scope.contextMode == prepared.collectionMode,
               let current = composerTaskGuidanceScope(predecessor: predecessor,
-                  taskID: provisional.authored.pending.scope.owner.taskID),
+                  taskID: provisional.authored.pending.scope.owner.taskID, prompt: prompt),
               current == provisional.authored.pending.scope, prepared.collectionRecordingOwner != nil
         else { return nil }
         let root = prepared.capturedProjectRoot
         let environment: TaskGuidanceSystemComposition.Environment
+        let projectPolicy: TaskGuidanceProjectEngineeringPolicy?
         if root.isEmpty {
+            projectPolicy = nil
             guard current.owner.projectRoot == nil, instruction.directProjectEnvironment == nil else { return nil }
             environment = .init(workingDirectory: nil, isGitRepository: false, capturedDate: capturedDate, timeZone: timeZone)
         } else {
+            projectPolicy = TaskGuidanceProjectEngineeringPolicy.capture(plan: provisional.plan,
+                prompt: prompt, existing: instruction)
             guard ProjectTaskGuidanceAdmission.permits(provisional.plan.receipt.recommendation,
-                                                        legacyDecision: instruction.decision),
+                                                        legacyDecision: instruction.decision, originalPrompt: prompt) || projectPolicy != nil,
                   let observed = instruction.directProjectEnvironment,
                   observed.workingDirectory.utf8.elementsEqual(root.utf8),
                   prepared.capturedToolRoot.utf8.elementsEqual(root.utf8),
@@ -246,12 +251,13 @@ extension ChatPanelView {
             let composed = try TaskGuidanceSystemComposition.compose(guidance: provisional.plan,
                 latestHumanPrompt: prompt, currentOwner: current.owner, mode: current.agentMode,
                 contract: instruction.contract, toolInterface: interface, environment: environment,
-                ownerRules: prepared.capturedParameters.systemPrompt ?? "", interactionMode: appState.settings.interactionMode)
+                ownerRules: prepared.capturedParameters.systemPrompt ?? "", interactionMode: appState.settings.interactionMode,
+                projectPolicy: projectPolicy)
             let frozen = TurnDelivery.Instruction(text: composed.text, decision: instruction.decision,
                 blocks: composed.blocks.map { .init(title: $0.id, text: $0.text) },
                 contract: instruction.contract, directProjectEnvironment: instruction.directProjectEnvironment)
             let result = PointTaskGuidancePreflight(provisional: provisional, predecessor: predecessor,
-                instruction: frozen, nativeTools: schemas)
+                rawPrompt: prompt, instruction: frozen, nativeTools: schemas)
             return result.permits(primary) && result.matchesWire(instruction: frozen, schemas: composed.nativeTools)
                 ? result : nil
         } catch { return nil }

@@ -64,6 +64,47 @@ package struct ComposerTaskGuidanceCapture: Sendable {
         package let plan: TaskGuidanceCardPlan.Plan
     }
 
+    /// - Input: exact registered project owner, current authored request and actual mode.
+    /// - Output: only a first engineering planning/test phase supported by the request.
+    /// - What: this is applicability, not proof of a completed stage, stack or assigned atom.
+    ///   A broad implementation retains the unspecified stage until a real atom is selected.
+    /// - Dependencies: TaskGuidanceProfileSelection and exact registered project ownership.
+    package static func initialStage(projectRoot: Data?, prompt: String, mode: AgentMode) -> TaskGuidanceStageContext {
+        guard let projectRoot, !projectRoot.isEmpty else { return .init() }
+        let recommendation = TaskGuidanceProfileSelection.recommend(latestHumanPrompt: prompt,
+                                                                      mode: mode, isSoftwareProject: true)
+        switch (mode, recommendation.recommendedProfile) {
+        case (.plan, .projectArchitecture):
+            if explicitlyNewSaaS(prompt) {
+                return .init(scope: .newProduct, stage: .requirements, saasInScope: true)
+            }
+            return .init(scope: .existingChange, stage: .architectureEvidence)
+        case (.plan, .atomicTaskPlanning):
+            return .init(scope: .existingChange, stage: .atomicDecomposition)
+        case (.build, .implementation), (.build, .repair):
+            return .init(scope: .existingChange)
+        case (.build, .testing):
+            return .init(scope: .existingChange, stage: .verifyAtom)
+        default: return .init()
+        }
+    }
+
+    /// - Input: a prompt already positively classified as architecture in read-only Plan.
+    /// - Output: true only for explicit new-SaaS wording at the beginning of that request.
+    /// - What: a new product starts at requirements; existing project design begins with evidence.
+    ///   Do not infer a new product from a repository name, a quoted example or a SaaS mention alone.
+    /// - Dependencies: exact lexical boundary and the prior positive profile selector.
+    private static func explicitlyNewSaaS(_ prompt: String) -> Bool {
+        var text = prompt.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        for prefix in ["please ", "пожалуйста, ", "пожалуйста "] where text.hasPrefix(prefix) {
+            text = String(text.dropFirst(prefix.count))
+            break
+        }
+        let marker = "create a new saas"
+        guard text.hasPrefix(marker) else { return false }
+        return text.dropFirst(marker.count).first.map { $0.isWhitespace || $0.isPunctuation } ?? true
+    }
+
     /// - Input: actual pre-suspension host scope and unchanged plain human text.
     /// - Output: pending capture with preassigned user row ID, or none.
     /// - What: only this initial direct composer; no unverified stage or stack.
@@ -71,7 +112,8 @@ package struct ComposerTaskGuidanceCapture: Sendable {
     package static func capture(scope: TaskGuidanceOwnerReceipt.Scope, prompt: String) -> Self? {
         guard scope.route.kind == .direct,
               scope.owner.databaseVisit == scope.storage.generation.guidanceVisitIdentity,
-              scope.stage == TaskGuidanceStageContext(), scope.verifiedStack == nil,
+              scope.stage == initialStage(projectRoot: scope.owner.projectRoot, prompt: prompt, mode: scope.agentMode),
+              scope.verifiedStack == nil,
               !prompt.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/"),
               let pending = TaskGuidanceOwnerReceipt.capture(scope: scope, origin: .human,
                   userID: scope.owner.taskID.uuidString, prompt: prompt)
