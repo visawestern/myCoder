@@ -117,11 +117,11 @@ extension MyCoderAPIServer {
         }
     }
     
-    /// - Input: JSON-тело с message.
+    /// - Input: JSON body with message and optional per-call wire dependency, not an HTTP parameter.
     /// - Output: HTTP-ответ.
     /// - What: валидирует тело и отправляет сообщение в чат.
     /// - Dependencies: `jsonResponse`, `JSONSerialization`.
-    package func handleSend(body: String) async -> String {
+    package func handleSend(body: String, directIO: HeadlessAPIDirectIO? = nil) async -> String {
         guard let data = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let message = json["message"] as? String, !message.isEmpty else {
@@ -140,7 +140,7 @@ extension MyCoderAPIServer {
         let result = await Self.mainRead {
             Self.dispatchAPISend(appState: appState, providerId: providerId,
                                  modelId: modelId, chatId: chatId, message: message,
-                                 headless: json["headless"] as? Bool == true)
+                                 headless: json["headless"] as? Bool == true, directIO: directIO)
         }
         let target: ResolvedSendTarget
         switch result {
@@ -171,7 +171,8 @@ extension MyCoderAPIServer {
     /// - Dependencies: `resolveSendTargets`, chat metadata and `SubagentChatAccessLogic`.
     @MainActor
     package static func dispatchAPISend(appState: AppState, providerId: String?, modelId: String?,
-                                        chatId: String?, message: String, headless: Bool = false) -> Result<ResolvedSendTarget, APISendRefusal> {
+                                        chatId: String?, message: String, headless: Bool = false,
+                                        directIO: HeadlessAPIDirectIO? = nil) -> Result<ResolvedSendTarget, APISendRefusal> {
         let requestedChatID = chatId.flatMap { $0.isEmpty ? nil : $0 }
         let named = requestedChatID.flatMap { id in
             appState.sessions.first { $0.id == id }
@@ -204,7 +205,7 @@ extension MyCoderAPIServer {
         }
         let target = resolveSendTargets(appState: appState, providerId: explicit.isEmpty ? nil : explicit,
                                         modelId: modelId, chatId: chatId, message: message)
-        return deliver(target, message: message, headless: headless, state: appState)
+        return deliver(target, message: message, headless: headless, state: appState, directIO: directIO)
     }
 
     package struct ResolvedSendTarget {

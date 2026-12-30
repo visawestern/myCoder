@@ -283,14 +283,19 @@ package enum ModelRotationLogic {
 /// `max_tokens`, not with the same body again. Used inside one turn only.
 package final class RequestParameterFixes {
     private var reduced: [String: ModelCallParameters] = [:]
+    private let defaults: UserDefaults
+    private let providers: [CustomProvider]?
 
-    package init() {}
+    package init(defaults: UserDefaults = .standard, providers: [CustomProvider]? = nil) {
+        self.defaults = defaults
+        self.providers = providers
+    }
 
     /// - Input: модель. - Output: параметры запроса с учётом исправлений.
     /// - What: уменьшенные в этом ходе параметры или сохранённые в меню модели.
     /// - Dependencies: `ModelCallParametersStore`.
     package func parameters(for model: String) -> ModelCallParameters {
-        reduced[model] ?? ModelParameterResolver.parameters(for: model)
+        reduced[model] ?? ModelParameterResolver.parameters(for: model, defaults: defaults, providers: providers)
     }
 
     /// - Input: модель. - Output: true — следующий запрос будет меньше.

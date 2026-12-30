@@ -5,6 +5,17 @@ import MyCoderCore
 import MyCoderStorage
 import MyCoderServicesLogging
 
+/// The explicit owner of this request's model parameters and quota catalog.
+package struct DirectRotatingRequestSettings {
+    let defaults: UserDefaults
+    let providers: [CustomProvider]
+
+    package init(defaults: UserDefaults, providers: [CustomProvider]) {
+        self.defaults = defaults
+        self.providers = providers
+    }
+}
+
 /// Транспорт прямого хода с ротацией моделей (книга, п. 2.2/3.1): держит
 /// цепочку моделей, повторы и переход на следующую при лимите, не завися
 /// от SwiftUI. Один сетевой раунд стримит `DirectChatStreamer`, при отказе
@@ -43,7 +54,9 @@ package final class RotatingChatTransport: ChatTransport {
     /// Исправления слишком большого запроса внутри хода (max_tokens).
     /// Экземпляр принадлежит одному ходу: движок вызывает `stream`
     /// последовательно, поэтому гонки нет (strict concurrency модуля выключен).
-    private let fixes = RequestParameterFixes()
+    private let fixes: RequestParameterFixes
+    private let requestSettings: DirectRotatingRequestSettings?
+    private let diagnostics: StreamDiagnostics.Sink
     /// Модель, ответившая на прошлый запрос хода (п. 1.8): следующий запрос
     /// считает смену от неё, так что возврат на приоритетную виден в чате.
     private let lastTarget = Mutex<RotationTarget?>(nil)
@@ -57,6 +70,8 @@ package final class RotatingChatTransport: ChatTransport {
                  usageRecorder: DirectAttemptUsageRecorder? = nil,
                  ordinaryCompaction: OrdinaryDirectCompactionSession? = nil,
                  session: URLSession? = nil,
+                 requestSettings: DirectRotatingRequestSettings? = nil,
+                 diagnostics: StreamDiagnostics.Sink = .live,
                  retryNow: RetryNowSignal? = nil,
                  consoleSessionID: String? = nil,
                  console: ChatConsole? = nil,
@@ -79,6 +94,10 @@ package final class RotatingChatTransport: ChatTransport {
         self.usageRecorder = usageRecorder
         self.ordinaryCompaction = ordinaryCompaction
         self.session = session
+        self.requestSettings = requestSettings
+        self.diagnostics = diagnostics
+        self.fixes = RequestParameterFixes(defaults: requestSettings?.defaults ?? .standard,
+                                           providers: requestSettings?.providers)
         self.retryNow = retryNow
         self.consoleSessionID = consoleSessionID
         self.console = console
@@ -214,6 +233,10 @@ package final class RotatingChatTransport: ChatTransport {
             attempt.reportDispatch = { instant in dispatch.withLock { $0 = instant } }
             attempt.usageRecorder = usageRecorder
             attempt.ordinaryCompaction = ordinaryCompaction
+            // Both stream and fallback retain this API request's shared settings owner.
+            attempt.ordinaryQuotaProviders = requestSettings?.providers
+            attempt.ordinaryQuotaDefaults = requestSettings?.defaults
+            attempt.diagnostics = diagnostics
             let result = try await attempt.send(request, to: continuation)
             if !Task.isCancelled, let dispatchedAt = dispatch.withLock({ $0 }) {
                 let state = result.reportedProviderError.map {

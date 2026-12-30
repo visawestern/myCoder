@@ -1,6 +1,7 @@
 import Foundation
 import MyCoderCore
 import MyCoderServices
+import MyCoderStorage
 
 /// NotificationCenter delivers synchronously. A single panel or the fallback
 /// service may accept this request, including during a view replacement.
@@ -26,14 +27,26 @@ final class APISendClaim {
     }
 }
 
+/// Optional per-request lower-level wire dependencies; cannot bypass route authorization.
+package struct HeadlessAPIDirectIO {
+    let session: URLSession
+    let fallback: any DirectChatTransport
+    let diagnostics: StreamDiagnostics.Sink
+    package init(session: URLSession, fallback: any DirectChatTransport, diagnostics: StreamDiagnostics.Sink) {
+        self.session = session
+        self.fallback = fallback
+        self.diagnostics = diagnostics
+    }
+}
+
 extension MyCoderAPIServer {
-    /// - Input: Already validated chat and API selection.
+    /// - Input: Already validated chat, API selection and optional isolated direct-wire dependencies.
     /// - Output: Accepted target and precise receipt when running without a view.
     /// - What: Offers the turn to the interactive panel first unless explicitly unattended.
     /// - Dependencies: SendRouteResolver, HeadlessDirectTurns, RotatingChatTransport.
     @MainActor
     static func deliver(_ resolved: ResolvedSendTarget, message: String, headless: Bool,
-                        state: AppState) -> Result<ResolvedSendTarget, APISendRefusal> {
+                        state: AppState, directIO: HeadlessAPIDirectIO? = nil) -> Result<ResolvedSendTarget, APISendRefusal> {
         var target = resolved
         let env = state.environment
         let chat = target.chatID
@@ -70,25 +83,43 @@ extension MyCoderAPIServer {
             sessionID: chat, model: primary.model, message: message, systemPrompt: prompt,
             bridge: bridge, phases: env.turnPhases, guidanceRoute: guidanceRoute
         ) { turn, guidance in
-            RotatingChatTransport(
-                targets: guidance == nil ? state.directRotationTargets(primary: primary) : [primary],
-                currentTargets: { guidance == nil ? state.directRotationTargets(primary: primary) : [primary] },
-                authorizeTarget: { candidate in
-                    guard env.turnPhases.isActive(turn) else { throw CancellationError() }
-                    let providers = state.customProviders
-                    let locals = LocalProviderLogic.load(defaults: state.defaults)
-                    try DirectRequestDispatch.validate(primary, custom: providers, local: locals)
-                    try DirectRequestDispatch.validate(candidate, custom: providers, local: locals)
-                    if let guidance {
-                        guard ObjectIdentifier(state.databaseBridge) == ObjectIdentifier(bridge) else { throw DirectRouteInvalidated() }
-                        try guidance.authorizeTarget(candidate, bridge: bridge, turn: turn, phases: env.turnPhases)
-                    }
-                },
-                onProviderHealth: { report in env.providerHealth.record(report) },
-                consoleSessionID: chat, console: env.console,
-                silenceMinutes: state.settings.streamSilenceMinutes,
-                quotaGate: env.quotaGate, cooldowns: env.modelCooldowns)
+            makeHeadlessTransport(primary: primary, custom: custom, bridge: bridge, state: state,
+                                  directIO: directIO, turn: turn, guidance: guidance)
         }
         return target.receipt == nil ? .failure(.saveFailed) : .success(target)
     }
+
+    /// - Input: the captured original direct route, store/settings owner and real reserved headless phase.
+    /// - Output: the existing rotating direct transport, with optional isolated lower-level wire.
+    /// - What: preserve every target admission and exact headless receipt on all actual physical POSTs.
+    /// - Dependencies: DirectRequestDispatch, HeadlessTaskGuidance and retained request settings.
+    @MainActor private static func makeHeadlessTransport(primary: RotationTarget, custom: [CustomProvider],
+        bridge: DatabaseBridge, state: AppState, directIO: HeadlessAPIDirectIO?, turn: TurnPhaseCenter.Turn,
+        guidance: HeadlessTaskGuidance.Prepared?) -> RotatingChatTransport {
+        let env = state.environment
+        let chat = turn.sessionID
+        return RotatingChatTransport(
+            targets: guidance == nil ? state.directRotationTargets(primary: primary) : [primary],
+            currentTargets: { guidance == nil ? state.directRotationTargets(primary: primary) : [primary] },
+            authorizeTarget: { candidate in
+                guard env.turnPhases.isActive(turn) else { throw CancellationError() }
+                let providers = state.customProviders
+                let locals = LocalProviderLogic.load(defaults: state.defaults)
+                try DirectRequestDispatch.validate(primary, custom: providers, local: locals)
+                try DirectRequestDispatch.validate(candidate, custom: providers, local: locals)
+                if let guidance {
+                    guard ObjectIdentifier(state.databaseBridge) == ObjectIdentifier(bridge) else { throw DirectRouteInvalidated() }
+                    try guidance.authorizeTarget(candidate, bridge: bridge, turn: turn, phases: env.turnPhases)
+                }
+            },
+            onProviderHealth: { report in env.providerHealth.record(report) },
+            session: directIO?.session,
+            requestSettings: .init(defaults: state.defaults, providers: custom),
+            diagnostics: directIO?.diagnostics ?? .live,
+            consoleSessionID: chat, console: env.console,
+            silenceMinutes: state.settings.streamSilenceMinutes,
+            fallbackTransport: directIO?.fallback ?? URLSessionDirectChatTransport(),
+            quotaGate: env.quotaGate, cooldowns: env.modelCooldowns)
+    }
+
 }

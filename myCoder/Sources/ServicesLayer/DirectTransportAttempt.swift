@@ -223,6 +223,7 @@ struct DirectTransportAttempt {
                     tools: textOnly ? nil : request.tools,
                     transport: fallbackTransport,
                     quotaGate: quotaGate,
+                    quotaProviders: ordinaryQuotaProviders, quotaDefaults: ordinaryQuotaDefaults ?? .standard,
                     onQuotaWait: { message in continuation.yield(.notice(message)) },
                     authorizeDispatch: authorizeDispatch,
                     usageRecorder: usageRecorder,
