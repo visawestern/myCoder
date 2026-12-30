@@ -120,8 +120,11 @@ extension DirectChatStreamer {
         box: StreamAttemptBox,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws {
-        try await DirectRequestDispatch.check(input.authorizeDispatch)
-        try await claimOrdinaryPhysical(input)
+        if let physical = input.ordinaryPhysical {
+            try await claimOrdinaryPhysical(input, physical: physical)
+        } else {
+            try await DirectRequestDispatch.check(input.authorizeDispatch)
+        }
         let attemptID = UUID()
         input.onDispatchStarted?()
         let startedAt = input.usageRecorder.map { _ in Date() }
@@ -177,14 +180,14 @@ extension DirectChatStreamer {
         }
     }
 
-    /// - Input: actual request and optional ordinary one-POST capability.
-    /// - Output: validated exact-body claim or no-op for nonordinary route.
+    /// - Input: actual request and the ordinary one-POST capability.
+    /// - Output: validated exact-body claim with the final host authorization.
     /// - What: do not start URLSession on stale/changed bytes.
     /// - Dependencies: OrdinaryPhysicalStreamAttempt.
-    private static func claimOrdinaryPhysical(_ input: StreamAttemptInput) async throws {
-        guard let physical = input.ordinaryPhysical else { return }
+    private static func claimOrdinaryPhysical(_ input: StreamAttemptInput,
+                                              physical: OrdinaryPhysicalStreamAttempt) async throws {
         guard let body = input.request.httpBody else { throw OrdinaryCompactionInterrupted() }
-        try await physical.claim(actualBody: body, url: input.request.url)
+        try await physical.claim(actualBody: body, url: input.request.url, authorizeDispatch: input.authorizeDispatch)
     }
 
     /// Читает SSE-строки одного сетевого запроса и складывает их в `box`.

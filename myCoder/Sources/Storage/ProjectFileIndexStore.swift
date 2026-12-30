@@ -15,8 +15,9 @@ import MyCoderCore
 /// only when the stored revision changes.
 package final class ProjectFileIndexStore {
     private struct Entry: Sendable {
-        package let revision: String
-        package let records: [FileIndexRecord]
+        let generation: DatabaseStartupReadReceipt
+        let revision: String
+        let records: [FileIndexRecord]
     }
 
     private struct StoredMetadata: Equatable {
@@ -77,22 +78,40 @@ package final class ProjectFileIndexStore {
         return loadUnlocked(projectPath: projectPath, database: database)
     }
 
-    /// - Input: `projectPath`, `database`.
-    /// - Output: записи индекса из БД.
-    /// - What: то же, вызывающему нужен dbLock.
-    /// - Dependencies: `DatabaseManager`, кэш по revision
+    /// - Input: exact project root and its already installed database.
+    /// - Output: stored records, or an empty result for a cold/missing index.
+    /// - What: read existing tables only; indexing, not outgoing context, provisions them.
+    /// - Dependencies: dbLock and the existing revision cache.
+    package static func loadExisting(projectPath: String, database: DatabaseManager) -> [FileIndexRecord] {
+        dbLock.lock()
+        defer { dbLock.unlock() }
+        // The revision cache is also fenced by the actual database generation.
+        return loadUnlocked(projectPath: projectPath, database: database, createIfMissing: false)
+    }
+
+    /// - Input: project, existing database and permission to initialize the index.
+    /// - Output: records; requires dbLock.
+    /// - What: only index lifecycle callers may create the index tables.
+    /// - Dependencies: DatabaseManager and the revision cache.
     private static func loadUnlocked(
         projectPath: String,
-        database: DatabaseManager = .shared
+        database: DatabaseManager = .shared,
+        createIfMissing: Bool = true
     ) -> [FileIndexRecord] {
         guard !projectPath.isEmpty, let db = database.db else { return [] }
         let owner = owner(projectPath: projectPath)
         let table = tableName(projectPath: projectPath)
         let meta = metaTableName(projectPath: projectPath)
-        guard ensureSchema(db: db, table: table, meta: meta) else { return [] }
+        if createIfMissing {
+            guard ensureSchema(db: db, table: table, meta: meta) else { return [] }
+        } else {
+            guard existingIndexTables(db: db, table: table, meta: meta) else { return [] }
+        }
         let revision = readRevision(db: db, meta: meta) ?? ""
+        let generation = database.preparedReceipt(for: db)
 
-        if let entry = cache.withLock({ $0[owner] }), entry.revision == revision {
+        if let generation, !revision.isEmpty, let entry = cache.withLock({ $0[owner] }),
+           entry.generation == generation, entry.revision == revision {
             return entry.records
         }
 
@@ -102,6 +121,18 @@ package final class ProjectFileIndexStore {
             ))
         }) else { return [] }
 
+        let records = decodeIndexRecords(rows)
+        if let generation, !revision.isEmpty, database.preparedReceipt(for: db) == generation {
+            cache.withLock { $0[owner] = Entry(generation: generation, revision: revision, records: records) }
+        }
+        return records
+    }
+
+    /// - Input: the rows of one decoded project index read.
+    /// - Output: typed records with supported legacy text encoding.
+    /// - What: decode indexed text and skip malformed rows, without prior-cache or SQLite side effects.
+    /// - Dependencies: SQLite Blob and StorageCompression.
+    private static func decodeIndexRecords(_ rows: [[Binding?]]) -> [FileIndexRecord] {
         var records: [FileIndexRecord] = []
         records.reserveCapacity(rows.count)
         for row in rows {
@@ -132,7 +163,6 @@ package final class ProjectFileIndexStore {
             ))
         }
 
-        cache.withLock { $0[owner] = Entry(revision: revision, records: records) }
         return records
     }
 
@@ -211,7 +241,9 @@ package final class ProjectFileIndexStore {
             return
         }
 
-        cache.withLock { $0[owner] = Entry(revision: revision, records: records) }
+        if let generation = database.preparedReceipt(for: db) {
+            cache.withLock { $0[owner] = Entry(generation: generation, revision: revision, records: records) }
+        }
     }
 
     /// Drop the in-memory cache when a project namespace is deleted.
@@ -224,6 +256,19 @@ package final class ProjectFileIndexStore {
     }
 
     // MARK: - Schema
+
+    /// - Input: current connection and exact catalog names.
+    /// - Output: whether both index tables already exist.
+    /// - What: do not create a cold index or read a cached catalog from another database.
+    /// - Dependencies: SQLite catalog.
+    private static func existingIndexTables(db: Connection, table: String, meta: String) -> Bool {
+        AppLog.attempt("Read existing index catalog") {
+            try db.scalar("""
+                SELECT count(*) FROM sqlite_master
+                WHERE type = 'table' AND name COLLATE BINARY IN (?, ?)
+                """, table, meta) as? Int64 == 2
+        } == true
+    }
 
     @discardableResult
     /// - Input: `db`, `table`, `meta`.

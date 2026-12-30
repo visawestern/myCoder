@@ -18,6 +18,7 @@ package enum TurnContextPlanningService {
                                     skillsRoot: URL = MyCoderPaths.skillsDir(
                                         homeDirectory: FileManager.default.homeDirectoryForCurrentUser
                                     ),
+                                    graphRead: TurnContextGraphRead = .maintenance,
                                     retries: InternalReviewRetries = InternalReviewRetries(),
                                     defaultComplete: (@Sendable ([DirectChatMessage], TimeInterval?) async throws -> String)? = nil,
                                     complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil,
@@ -25,7 +26,7 @@ package enum TurnContextPlanningService {
         let context = buildContext(
             message: message, board: board, memories: memories, records: records,
             priorTurns: priorTurns, ledger: ledger, focusFiles: focusFiles,
-            skillsRoot: skillsRoot)
+            skillsRoot: skillsRoot, graphRead: graphRead)
         // M1: per-role routing may inject the routed .planning transport; nil
         // keeps the default internal-model completion. Passthrough only — the
         // fallback semantics (catch → .fallback(reason:)) stay in the planner.
@@ -54,9 +55,8 @@ package enum TurnContextPlanningService {
         message: String, board: ContextBoard, memories: [ProjectMemoryChunk],
         records: [FileIndexRecord], priorTurns: [ChatHistoryBuilder.Turn],
         ledger: TaskLedger?, focusFiles: [String], skillsRoot: URL,
-        buildGraph: (String, String, [FileIndexRecord]) throws -> String = { path, query, records in
-            try TurnEvidence.graph(projectPath: path, query: query, records: records).body
-        }
+        graphRead: TurnContextGraphRead = .maintenance,
+        buildGraph: ((String, String, [FileIndexRecord]) throws -> String)? = nil
     ) -> LocalPlannerContext {
         let catalog = TurnEvidence.skillCatalog(directory: skillsRoot)
         let dialogue = priorTurns.filter {
@@ -69,7 +69,10 @@ package enum TurnContextPlanningService {
         let taskContext = taskEvidence(history: recent, ledger: ledger?.summaryText ?? "", facts: facts,
                                        rules: TurnEvidence.projectInstructions(projectPath: board.projectPath)?.body ?? "",
                                        skills: catalog.map { "Skill \($0.id): \($0.summary)" }.joined(separator: "\n"))
-        let graphContext = (try? buildGraph(board.projectPath, message, records))
+        let readGraph = buildGraph ?? { path, query, files in
+            try TurnEvidence.graph(projectPath: path, query: query, records: files, graphRead: graphRead).body
+        }
+        let graphContext = (try? readGraph(board.projectPath, message, records))
             ?? "Граф недоступен; проверь зависимости поиском в коде."
         return LocalPlannerContextBuilder.build(message: message, board: board, memories: memories,
                                                taskContext: taskContext, graphContext: graphContext,

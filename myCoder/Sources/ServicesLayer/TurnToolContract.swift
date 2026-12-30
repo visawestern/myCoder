@@ -8,6 +8,16 @@ package struct TurnToolContract: Sendable {
     package let exclusions: [WebEmulatedTool: String]
     package let delegationUnavailable: Bool
     package let delegationBlockedByMode: AgentMode?
+    // nil distinguishes legacy/preview construction from explicit execution capture.
+    private let capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]?
+
+    /// - Input: this immutable contract's same-discovery witnesses, if capture was requested.
+    /// - Output: matching execution boundary or nil for the unchanged legacy/preview path.
+    /// - What: derive only from what was actually advertised; no later registry lookup here.
+    /// - Dependencies: CapturedTurnToolAdmission.
+    package var capturedAdmission: CapturedTurnToolAdmission? {
+        capturedMCPBindings.map { .init(contract: self, capturedMCPBindings: $0) }
+    }
 
     package var names: [String] { tools.map(\.rawValue) + mcp.map(\.qualifiedName) }
 
@@ -18,7 +28,8 @@ package struct TurnToolContract: Sendable {
     /// - Dependencies: HarnessDecisionLogic, PlanModeToolPolicy, TaskHarnessCues.
     package init(decision: HarnessDecision, message: String, route: SendRoute, agentMode: AgentMode,
                  profile: HarnessProfile?, size: PromptSizeClass, goal: Bool, all: Bool,
-                 plannerUnavailable: Bool, mcpTools: [MCPToolDescriptor]) {
+                 plannerUnavailable: Bool, mcpTools: [MCPToolDescriptor],
+                 capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil) {
         let cues = TaskHarnessCues(message: message)
         var selected = Set(decision.tools)
         if goal {
@@ -71,10 +82,24 @@ package struct TurnToolContract: Sendable {
         delegationUnavailable = cues.delegation && !selected.contains(.task)
         delegationBlockedByMode = delegationUnavailable && !PlanModeToolPolicy.advertises(.task, mode: agentMode)
             ? agentMode : nil
+        self.capturedMCPBindings = capturedMCPBindings
+        mcp = Self.advertisedMCP(mcpTools, bindings: capturedMCPBindings, mode: agentMode, size: size)
+    }
+
+    /// - Input: one discovery and optional actual connection witnesses, captured mode and prompt size.
+    /// - Output: the sole ordered MCP catalog used by both text and native schemas.
+    /// - What: opt-in execution uses only verified descriptors; legacy/preview retains its existing catalog.
+    /// - Dependencies: CapturedTurnToolAdmission, PlanModeToolPolicy.
+    private static func advertisedMCP(_ tools: [MCPToolDescriptor],
+                                      bindings: [CapturedTurnToolAdmission.MCPBinding]?,
+                                      mode: AgentMode, size: PromptSizeClass) -> [MCPToolDescriptor] {
+        guard !PlanModeToolPolicy.isReadOnlyMode(mode), size != .small else { return [] }
+        let candidates = bindings.map {
+            CapturedTurnToolAdmission.verifiedMCPDescriptors(tools, bindings: $0)
+        } ?? tools
         var seen = Set<String>()
-        mcp = mcpTools.sorted { $0.qualifiedName < $1.qualifiedName }.filter {
-            !PlanModeToolPolicy.isReadOnlyMode(agentMode) && size != .small
-                && Self.parameters(for: $0) != nil && seen.insert($0.qualifiedName).inserted
+        return candidates.sorted { $0.qualifiedName < $1.qualifiedName }.filter {
+            Self.parameters(for: $0) != nil && seen.insert($0.qualifiedName).inserted
         }
     }
 

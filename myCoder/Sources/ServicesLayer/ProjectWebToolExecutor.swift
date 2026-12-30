@@ -81,6 +81,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// MCP-рантайм для квалифицированных вызовов `mcp__<server>__<tool>`:
     /// по умолчанию живой рантайм из `services`, в тестах подставляется фейк.
     package var mcpRuntime: (any MCPToolCalling)?
+    /// Installed only by the exact captured local turn runtime, once per invocation.
+    var capturedExecutionFence: CapturedToolExecutionFence?
     /// Сервисы инструментов приложения (книга, п. 3.4): фоновые команды,
     /// журнал доказательств, память плана, LSP и MCP. Копии исполнителя
     /// делят один набор.

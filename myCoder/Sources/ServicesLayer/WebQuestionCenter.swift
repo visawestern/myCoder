@@ -24,6 +24,8 @@ package final class WebQuestionCenter: Sendable {
         var answers: [[String]]?
         var answeredID: String?
         var waiter: Waiter?
+        /// Non-nil until the same captured router consumes or retires its question.
+        var capturedID: String?
     }
 
     private let state = Mutex(State())
@@ -50,11 +52,53 @@ package final class WebQuestionCenter: Sendable {
             let previous = state.waiter
             state.waiter = nil
             state.pending = request
+            // Legacy replacement behavior is preserved. Retire any old captured
+            // lease so its late callback cannot clear this new question.
+            state.capturedID = nil
             state.answers = nil
             state.answeredID = nil
             return previous
         }
         resume(previous, with: nil)
+    }
+
+    /// - Input: new exact captured question, after the MainActor owner check.
+    /// - Output: true only when this router owns the still-unoccupied mailbox.
+    /// - What: do not replace another active question or an unconsumed captured answer.
+    /// - Dependencies: the same mutex as ordinary register and resolve.
+    package func registerCapturedIfFree(_ request: PendingQuestionRequest) -> Bool {
+        state.withLock { state in
+            guard request.replyOrigin == .capturedLocal,
+                  state.pending == nil, state.capturedID == nil, state.waiter == nil else { return false }
+            state.pending = request
+            state.capturedID = request.requestID
+            state.answers = nil
+            state.answeredID = nil
+            return true
+        }
+    }
+
+    /// - Input: exact old request ID.
+    /// - Output: whether this captured router still owns its mailbox lease.
+    /// - What: release only its own question, answer and waiter; a successor remains untouched.
+    /// - Dependencies: Mutex, resume.
+    package func finishCaptured(requestID: String) -> Bool {
+        let result = state.withLock { state -> (owned: Bool, waiter: Waiter?) in
+            guard state.capturedID?.utf8.elementsEqual(requestID.utf8) == true else { return (false, nil) }
+            state.capturedID = nil
+            if state.pending?.requestID.utf8.elementsEqual(requestID.utf8) == true {
+                state.pending = nil
+            }
+            if state.answeredID?.utf8.elementsEqual(requestID.utf8) == true {
+                state.answers = nil
+                state.answeredID = nil
+            }
+            let waiter = state.waiter?.requestID.utf8.elementsEqual(requestID.utf8) == true ? state.waiter : nil
+            if waiter != nil { state.waiter = nil }
+            return (true, waiter)
+        }
+        resume(result.waiter, with: nil)
+        return result.owned
     }
 
     /// Ответ пользователя на активный вопрос. Устаревший id игнорируется.
@@ -64,9 +108,32 @@ package final class WebQuestionCenter: Sendable {
     /// - What: сохраняет ответ и отпускает ожидающего, если id совпал.
     /// - Dependencies: `Mutex`, `resume`.
     package func resolve(requestID: String, answers: [[String]]) {
+        _ = resolve(requestID: requestID, answers: answers, capturedSessionID: nil)
+    }
+
+    /// - Input: the exact typed local card and its submitted answers.
+    /// - Output: true only if its own live mailbox received those answers.
+    /// - What: authorize the local reply under the mailbox lock, without touching a later request.
+    /// - Dependencies: resolve and the exact request/session identity held by the captured lease.
+    package func resolveCaptured(_ request: PendingQuestionRequest, answers: [[String]]) -> Bool {
+        guard request.replyOrigin == .capturedLocal else { return false }
+        return resolve(requestID: request.requestID, answers: answers, capturedSessionID: request.sessionID)
+    }
+
+    /// - Input: submitted request and optional exact captured session.
+    /// - Output: whether the corresponding pending request accepted the answer.
+    /// - What: keep legacy and captured reply paths separate before writing the mailbox.
+    /// - Dependencies: current lease, Mutex, resume.
+    private func resolve(requestID: String, answers: [[String]], capturedSessionID: String?) -> Bool {
         let result = state.withLock { state -> (waiter: Waiter?, answers: [[String]]?)? in
-            guard state.pending?.requestID == requestID, state.answers == nil else {
-                return nil
+            guard let pending = state.pending, state.answers == nil else { return nil }
+            if let capturedSessionID {
+                guard pending.replyOrigin == .capturedLocal,
+                      state.capturedID?.utf8.elementsEqual(requestID.utf8) == true,
+                      pending.requestID.utf8.elementsEqual(requestID.utf8),
+                      pending.sessionID.utf8.elementsEqual(capturedSessionID.utf8) else { return nil }
+            } else {
+                guard pending.replyOrigin == .existingRoute, pending.requestID == requestID else { return nil }
             }
             state.answers = answers
             state.answeredID = requestID
@@ -76,8 +143,9 @@ package final class WebQuestionCenter: Sendable {
             state.waiter = nil
             return (current, answers)
         }
-        guard let result else { return }
+        guard let result else { return false }
         resume(result.waiter, with: result.answers)
+        return true
     }
 
     /// Текущий активный вопрос (для восстановления UI после перерисовки).
@@ -188,6 +256,7 @@ package final class WebQuestionCenter: Sendable {
             state.pending = nil
             state.answers = nil
             state.answeredID = nil
+            state.capturedID = nil
             return previous
         }
         resume(previous, with: nil)

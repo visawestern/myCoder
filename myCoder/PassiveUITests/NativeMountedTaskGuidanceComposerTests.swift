@@ -15,9 +15,9 @@ private final class TaskGuidanceComposerOffscreenWindow: NSWindow {
     override var canBecomeMain: Bool { false }
 }
 
-/// The actual installed composer and actual direct preparation, with no new
-/// production hook. No provider, tool, assistant phase or final system prompt
-/// is dispatched by this separate acceptance stage.
+/// The actual installed composer and direct preparation, with no new
+/// production hook. The final-host test binds an in-memory assistant shell
+/// and encodes the real projected body without a provider or tool dispatch.
 @MainActor
 @Suite("Mounted initial composer guidance intake and exact saved authorship", .serialized, .timeLimit(.minutes(1)),
        .enabled(if: ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1"
@@ -41,11 +41,16 @@ struct NativeMountedTaskGuidanceComposerTests {
         try await exercise(standalone: true, mutation: mutation)
     }
 
+    @Test("Mounted ordinary host binds the actual final English instruction and rejects a changed model before physical claim")
+    func actualBoundOrdinaryHost() async throws {
+        try await exercise(standalone: true, mutation: .none, verifyFinalHost: true)
+    }
+
     /// - Input: actual mounted selected scope, fixed synthetic request and optional changed owner.
     /// - Output: exact saved capture and one real human row, or no stale advisory receipt.
     /// - What: use production capture, handoff and direct preparation, never performDirectSend.
     /// - Dependencies: existing mounted probe, ComposerTurnHandoff, bounded human SQL.
-    private func exercise(standalone: Bool, mutation: Mutation) async throws {
+    private func exercise(standalone: Bool, mutation: Mutation, verifyFinalHost: Bool = false) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         let oldLanguage = LocalizationRuntime.currentLanguage
@@ -117,7 +122,8 @@ struct NativeMountedTaskGuidanceComposerTests {
         let panel = try #require(probe.takeOnce(), "The installed primary composer must be mounted")
         try #require(panel.commandPresentationOwner() != nil)
         try await verifyPreparer(panel: panel, state: state, store: store, chat: chat, foreign: foreign,
-                                 sessionVisit: visibility.livePresentationID, mutation: mutation)
+                                 sessionVisit: visibility.livePresentationID, mutation: mutation,
+                                 verifyFinalHost: verifyFinalHost)
         #expect(NSApp.keyWindow === previousKey && !window.isKeyWindow && !state.serverConnected)
     }
 
@@ -182,7 +188,8 @@ struct NativeMountedTaskGuidanceComposerTests {
     /// - What: execute the production capture, handoff and prepareDirectSendTurn but stop before real provider path.
     /// - Dependencies: current native ownership/read scope and actual serializer, no synthetic result injection.
     private func verifyPreparer(panel: ChatPanelView, state: AppState, store: MessageStore, chat: ChatSession,
-                                foreign: ChatSession, sessionVisit: UUID?, mutation: Mutation) async throws {
+                                foreign: ChatSession, sessionVisit: UUID?, mutation: Mutation,
+                                verifyFinalHost: Bool) async throws {
         let prompt = "Brainstorm possibilities e\u{0301}"
         let predecessorCandidate = try panel.captureSettledOrdinaryPredecessor(sessionID: chat.id)
         let predecessor = try #require(predecessorCandidate)
@@ -230,6 +237,10 @@ struct NativeMountedTaskGuidanceComposerTests {
         #expect((try bridge.db.getMessagesBySession(sessionId: foreign.id)).isEmpty)
         #expect(!store.hasUnsavedHistoryChanges && state.environment.turnPhases.turn(for: chat.id) == nil)
         #expect(prepared.capturedRoute.primary?.baseURL == "http://127.0.0.1:1/v1")
+        #expect(prepared.capturedMCPBindingsForDirectTurn([]) == [])
+        var perRole = prepared
+        perRole.capturedRoutingMode = .perRole
+        #expect(perRole.capturedMCPBindingsForDirectTurn([]) == nil)
         if mutation == .none {
             let receipt = try #require(prepared.composerGuidance)
             #expect(savedID == capture.userID && receipt.authored.pending == capture.pending)
@@ -241,8 +252,110 @@ struct NativeMountedTaskGuidanceComposerTests {
             #expect(observed.record.metadata != nil && observed.parts.count == 1)
             #expect(TaskGuidanceOwnerReceipt.observePersistedHuman(capture.pending,
                 scope: capture.pending.scope, observation: observed) == receipt.authored)
+            if verifyFinalHost {
+                try await verifyBoundHost(panel: panel, state: state, store: store, prepared: prepared, prompt: prompt)
+            }
         } else {
             #expect(savedID != capture.userID && prepared.composerGuidance == nil)
+        }
+    }
+
+    /// - Input: actual mounted composer after the real persisted human append.
+    /// - Output: exact final profile on the generated JSON body, but no POST.
+    /// - What: exercise the mounted host, real shell, H05 read and dispatch-owner rejection.
+    /// - Dependencies: ordinary guidance host, DirectChatClient serializer and H05 binding.
+    private func verifyBoundHost(panel: ChatPanelView, state: AppState, store: MessageStore,
+                                 prepared: DirectSendPreparationResult, prompt: String) async throws {
+        let primary = try #require(prepared.capturedRoute.primary)
+        let predecessor = try #require(prepared.ordinaryPredecessorScope)
+        let session = try #require(prepared.sendSessionID)
+        // The production contract builder, excluding the legacy global prompt
+        // archive so the fixture never initializes or reads the real profile.
+        let instruction = TurnDelivery.build(route: prepared.capturedRoute.route, userRules: "",
+            projectRoot: "", isProject: false, agentMode: prepared.agentMode,
+            homeDirectory: state.registryHomeDirectory, message: prompt,
+            archive: .disabled, contextMode: .normal,
+            capturedMCPBindings: prepared.capturedMCPBindingsForDirectTurn([]))
+        let context = SendContextPreparationLogic.prepare(message: prompt, records: [],
+                                                          projectPath: "", isEnabled: false)
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        let host = try #require(panel.makeOrdinaryTaskGuidanceHost(prepared: prepared, prompt: prompt,
+            preparation: context, instruction: instruction, initialPlainComposer: true,
+            capturedDate: Date(timeIntervalSince1970: 0), timeZone: utc, finishReport: { _, _ in nil }))
+        #expect(host.currentScope(panel: panel, primary: primary) == host.provisional.authored.pending.scope)
+        let phase = state.environment.turnPhases
+        let turn = state.beginGeneration(sessionID: session, assistantID: prepared.assistantID, awaitingDispatch: true)
+        defer { _ = state.endGeneration(turn, phase: .cancelled) }
+        panel.beginAssistantMessage(turn: turn, retry: false, phase: .preparing, contextAssemblyReport: nil)
+        guard case .ordinary(let admission) = prepared.directHistoryAdmission(rawText: prompt, warning: nil) else {
+            Issue.record("Actual composer should keep ordinary history admission")
+            return
+        }
+        let schemas = instruction.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(
+            modelID: primary.model, providerID: primary.providerID,
+            providers: state.serverProviders, customProviders: state.customProviders))
+        let directParts = MessagePartsBuilder.build(text: context.modelText, files: [], images: [])
+            .compactMap(\.openAICompatible)
+        let bound = try await OrdinaryDirectHistorySendService.prepare(admission, turn: turn,
+            modelText: context.modelText, directParts: directParts, system: instruction.text,
+            dialect: schemas == nil ? .text : .native, bridge: state.databaseBridge, store: store, phases: phase,
+            expectedScope: predecessor, resolveGuidance: { snapshot in
+                try host.resolve(panel: panel, primary: primary, snapshot: snapshot, turn: turn, phases: phase,
+                                 instruction: instruction, nativeTools: schemas)
+            })
+        defer { store.unbindOrdinaryWirePresentation(bound.binding) }
+        let final = try #require(bound.taskGuidance)
+        let body = DirectChatClient.requestBody(model: primary.model, messages: bound.messages,
+                                                stream: true, tools: schemas)
+        let json = try #require(body.objectValue)
+        #expect(final.guidance.recommendation.recommendedProfile == .brainstorm)
+        #expect(final.instruction.contract.names == instruction.contract.names && final.advertisedNativeTools == schemas)
+        #expect(instruction.contract.capturedAdmission != nil && final.instruction.contract.capturedAdmission != nil)
+        let unknown = WebToolCall(name: "ga3_unadvertised_fixture", arguments: [:])
+        #expect(final.instruction.contract.capturedAdmission?.decision(for: unknown, liveMCP: .absent)
+                == .refused(.unknownName))
+        #expect(bound.systemPrompt == final.instruction.text && bound.systemPrompt != instruction.text)
+        #expect(bound.systemPrompt.contains(TaskGuidanceProfileSelection.responseLanguageInvariant))
+        #expect(!bound.systemPrompt.contains("TDD"))
+        #expect(bound.messages.map(\.role) == ["system", "user"])
+        #expect(bound.messages.map(\.content) == [bound.systemPrompt, prompt])
+        #expect(bound.messages.last?.content.utf8.elementsEqual(prompt.utf8) == true)
+        #expect(json["messages"] == .array(bound.messages.map { $0.openAIWireJSON() }))
+        let journal = panel.finalTaskGuidanceJournalSummary(final.instruction, receipt: final.guidance)
+        #expect(journal.contains("Task guidance profile: brainstorm"))
+        #expect(panel.capturedDirectToolScopeIsCurrent(turn: turn, capturedToolRoot: prepared.capturedToolRoot,
+            isProjectless: true, predecessor: predecessor, preparedOrdinary: bound, handoff: nil, knownNotice: nil))
+        #expect(!panel.capturedDirectToolScopeIsCurrent(turn: turn, capturedToolRoot: nil,
+            isProjectless: true, predecessor: predecessor, preparedOrdinary: bound, handoff: nil, knownNotice: nil))
+        #expect(!panel.capturedDirectToolScopeIsCurrent(turn: turn, capturedToolRoot: prepared.capturedToolRoot,
+            isProjectless: false, predecessor: predecessor, preparedOrdinary: bound, handoff: nil, knownNotice: nil))
+        try verifyPendingHostFence(host, primary: primary, panel: panel, state: state, store: store, bound: bound)
+        // A changed visible model refuses the pending first POST, not the stored tool owner of
+        // a legitimately admitted background attempt. This predicate alone authorizes no tool.
+        #expect(panel.capturedDirectToolScopeIsCurrent(turn: turn, capturedToolRoot: prepared.capturedToolRoot,
+            isProjectless: true, predecessor: predecessor, preparedOrdinary: bound, handoff: nil, knownNotice: nil))
+        let rows = try state.databaseBridge.db.readOrdinaryStoredHistory(owner: predecessor.owner,
+            expectedStorage: predecessor.storage, includeOrdinaryWireLedger: true)
+        #expect(rows.entries.map(\.record.content) == [prompt, ""])
+        #expect(rows.recordedTurns.isEmpty)
+    }
+
+    /// - Input: the mounted final host and current phase, before any physical start.
+    /// - Output: earlier authorization can never grant the changed model's request.
+    /// - What: use the actual R3 fence without faking a provider request-start event.
+    /// - Dependencies: H05 owner admission and current mounted route capture.
+    private func verifyPendingHostFence(_ host: OrdinaryTaskGuidanceHostInput, primary: RotationTarget,
+                                        panel: ChatPanelView, state: AppState, store: MessageStore,
+                                        bound: PreparedOrdinaryDirectHistory) throws {
+        let phases = state.environment.turnPhases
+        let fence = OrdinaryTaskGuidanceDispatchFence()
+        try bound.admitDispatch(store: store, phases: phases)
+        try fence.authorize(host, panel: panel, primary: primary, target: primary)
+        state.selectedModel = "guidance-synthetic-second"
+        try bound.admitDispatch(store: store, phases: phases)
+        #expect(host.currentScope(panel: panel, primary: primary) == nil)
+        #expect(throws: DirectRouteInvalidated.self) {
+            try fence.authorize(host, panel: panel, primary: primary, target: primary)
         }
     }
 }

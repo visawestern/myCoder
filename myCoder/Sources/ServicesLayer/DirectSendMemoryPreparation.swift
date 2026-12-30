@@ -22,6 +22,7 @@ package enum DirectSendMemoryPreparation {
         database: DatabaseBridge,
         excludingUserID: String? = nil,
         generation: DatabaseStartupReadReceipt? = nil,
+        preparedStorage: OrdinaryStoredHistoryScope? = nil,
         visibleMessages: () -> [Message]
     ) async -> Outcome {
         let home = database.projectHomeDirectory
@@ -31,7 +32,16 @@ package enum DirectSendMemoryPreparation {
                 guard !projectPath.isEmpty, let sessionID,
                       database.sessionDirectory(forSessionID: sessionID)?.utf8.elementsEqual(projectPath.utf8) == true
                 else { throw DatabaseError.invalidData }
-                _ = try ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: home)
+                if let preparedStorage {
+                    guard preparedStorage.owner.sessionID.utf8.elementsEqual(sessionID.utf8),
+                          preparedStorage.owner.storedDirectory.utf8.elementsEqual(projectPath.utf8)
+                    else { throw DatabaseError.invalidData }
+                    try database.db.requirePreparedDirectProjectMemory(preparedStorage)
+                } else {
+                    // Isolated legacy/manual previews may have a separate store.
+                    // Saved outgoing project turns always carry the admitted scope.
+                    _ = try ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: home)
+                }
             }.value
         } catch {
             let reason = L.t(AppLocalizationKey.locMemoryLoadFailed)
@@ -70,6 +80,9 @@ package enum DirectSendMemoryPreparation {
                             && (allowed?.contains(Data(row.id.utf8)) ?? true)
                     }
                     if let generation, generation != database.db.startupReadReceipt { throw DatabaseError.invalidData }
+                    if let preparedStorage {
+                        return try database.db.collectPreparedDirectProjectMemory(sources, scope: preparedStorage)
+                    }
                     let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: home)
                     return try manager.makeMemoryStore().collectChatMemory(sources, project: projectPath, session: sessionID)
                 }.value

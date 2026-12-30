@@ -295,10 +295,13 @@ package enum DirectChatClient {
         } else {
             requestFacts = nil
         }
-        try await DirectRequestDispatch.check(authorizeDispatch)
         guard ordinaryPostPermit == nil || ordinaryPhysical == nil else { throw OrdinaryCompactionInterrupted() }
-        if let permit = ordinaryPostPermit { try await permit.claim(actualBody: data) }
-        if let ordinaryPhysical { try await ordinaryPhysical.claim(actualBody: data, url: URL(string: url)) }
+        if let ordinaryPhysical {
+            try await ordinaryPhysical.claim(actualBody: data, url: URL(string: url), authorizeDispatch: authorizeDispatch)
+        } else {
+            try await DirectRequestDispatch.check(authorizeDispatch)
+            if let permit = ordinaryPostPermit { try await permit.claim(actualBody: data) }
+        }
         let ordinaryReason = ordinaryPhysical?.diagnosticDispatchReason
         let observedDispatchReason = diagnosticDispatchReason ?? ordinaryReason
         let attemptID = UUID()

@@ -195,7 +195,7 @@ extension ChatPanelView {
             updateOrchestratorNote(note, to: final, sessionID: sessionID)
             if answered, let answers = result.answers {
                 tracker.clearInFlight(pending.requestID)
-                submitQuestionAnswers(answers)
+                submitQuestionAnswers(answers, expectedRequestID: pending.requestID)
             } else {
                 tracker.markFailed(pending.requestID)
             }
@@ -291,10 +291,11 @@ extension ChatPanelView {
     /// - Output: записи индекса файлов проекта (пусто для пустого пути).
     /// - What: грузит индекс в фоне на utility-приоритете.
     /// - Dependencies: `ProjectFileIndexStore`, `Task.detached`.
-    package static func recordsForPointContext(projectPath: String) async -> [FileIndexRecord] {
+    package static func recordsForPointContext(projectPath: String, database: DatabaseManager = .shared)
+        async -> [FileIndexRecord] {
         guard !projectPath.isEmpty else { return [] }
         return await Task.detached(priority: .utility) {
-            ProjectFileIndexStore.load(projectPath: projectPath)
+            ProjectFileIndexStore.loadExisting(projectPath: projectPath, database: database)
         }.value
     }
 

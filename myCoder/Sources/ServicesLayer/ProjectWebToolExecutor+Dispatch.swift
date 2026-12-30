@@ -8,13 +8,25 @@ extension ProjectWebToolExecutor {
     /// the driver's approval flow); `run` adds the untrusted-output wrapper. Dependencies: tool helpers.
     func dispatchTool(_ call: WebToolCall) async -> String {
         if let denial = planModeDenial(for: call) { return denial }
-        if let mcpResult = runMCPCallIfApplicable(call) { return mcpResult }
+        if let fence = capturedExecutionFence {
+            switch await fence.resolveForDispatch(call, runtime: mcpRuntime) {
+            case .denied(let reason): return fence.refuse(.denied(reason))
+            case .cancelled: return fence.refuse(.cancelled)
+            case .mcp(let binding): return runCapturedMCPCall(call, binding: binding, fence: fence)
+            case .builtIn:
+                // Never try a forgiving MCP name lookup after selecting a built-in route.
+                break
+            }
+        } else if let mcpResult = runMCPCallIfApplicable(call) {
+            return mcpResult
+        }
         // Resolve model-specific spellings ("Bash", "git-commit", ...) to the
         // canonical tool AND normalize argument names ("file_path" → "path")
         // BEFORE dispatch, so every wire format executes identically.
         guard let tool = WebEmulatedTool(rawValue: WebToolProtocolEmulator.canonicalToolName(call.name) ?? call.name) else {
             return "error: unknown tool \(call.name)"
         }
+        let originalCall = call
         let call = WebToolCall(
             name: tool.rawValue,
             arguments: WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
@@ -23,7 +35,13 @@ extension ProjectWebToolExecutor {
         let ledger = services.evidence
         let windows = ledger.windows(sessionID: evidenceKey) + ledger.windows(sessionID: planEvidenceKey)
         var capturedImage = false
-        let result = await performTool(tool, call: call) { capturedImage = true }
+        let result: String
+        if let search = ProjectContinuationEvidence.projectSearchInvocation(
+            originalCall, scope: projectSearchScope, workingDirectory: projectRoot) {
+            result = await runScopedProjectSearch(search)
+        } else {
+            result = await performTool(tool, call: call) { capturedImage = true }
+        }
         await recordPlanEvidence(windows: windows, tool: tool, call: call,
                                  result: result, screenshot: capturedImage)
         return result

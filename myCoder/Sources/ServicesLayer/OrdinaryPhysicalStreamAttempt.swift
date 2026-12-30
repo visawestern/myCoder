@@ -54,11 +54,12 @@ package final class OrdinaryPhysicalStreamAttempt {
         return response.status
     }
 
-    /// - Input: actual serialized bytes and URL used by the single physical POST.
+    /// - Input: actual serialized body, URL and optional live host authorization.
     /// - Output: one exact admission, or terminal refusal before network.
     /// - What: reject changed body/endpoint or a nested streaming continuation.
-    /// - Dependencies: exact immutable request and optional recovery permit.
-    func claim(actualBody: Data, url: URL?) throws {
+    /// - Dependencies: exact immutable request, route authorization and recovery permit.
+    func claim(actualBody: Data, url: URL?,
+               authorizeDispatch: DirectRequestDispatch.Authorization? = nil) throws {
         try Task.checkCancellation()
         guard !claimed, !invalidated else { throw OrdinaryCompactionInterrupted() }
         guard actualBody == expectedBody, let url, Data(url.absoluteString.utf8) == endpoint else {
@@ -66,6 +67,11 @@ package final class OrdinaryPhysicalStreamAttempt {
             permit?.revoke()
             throw OrdinaryCompactionInterrupted()
         }
+        // Final owner/route authorization and the one-shot claim must
+        // share this MainActor segment; a separate awaited check can
+        // otherwise authorize a scene which no longer owns this claim.
+        try authorizeDispatch?()
+        try Task.checkCancellation()
         if let permit {
             do { try permit.claim(actualBody: actualBody) }
             catch {

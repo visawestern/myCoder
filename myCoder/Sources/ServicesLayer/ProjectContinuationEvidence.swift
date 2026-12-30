@@ -15,6 +15,16 @@ package enum ProjectContinuationEvidence {
     package static func fragment(_ row: Message) -> String? {
         guard row.role == .assistant, row.isFinished, row.wasInterrupted, !row.isStreaming,
               !row.content.hasPrefix("Local model error:") else { return nil }
+        // The terminal writer retains this exact model sentence and a separate
+        // typed receipt. A legacy host waiting line still goes through the
+        // normal status stripper, never through this exception.
+        if let waiting = row.directWaitingProviderText,
+           row.parts.contains(where: {
+               if case .text(let text) = $0 { return text.utf8.elementsEqual(waiting.utf8) }
+               return false
+           }) {
+            return draftLabel + "\nVisible draft: " + boundedRedacted(waiting, limit: 1400, tail: true)
+        }
         if let visible = row.parts.reversed().compactMap({ part -> String? in
             guard case .text(let text) = part else { return nil }
             return meaningfulVisible(text)
@@ -233,15 +243,43 @@ package enum ProjectContinuationEvidence {
         return nil
     }
 
+    /// A verified literal invocation, not a general shell command.
+    struct ProjectSearchInvocation: Sendable {
+        static let executable = "/usr/bin/find"
+        fileprivate let scope: ProjectSearchScope
+        let command: String
+        let arguments: [String]
+        let suppressesStandardError: Bool
+        let appendsEndMarker: Bool
+
+        /// - Input: actual chat and directory at physical dispatch.
+        /// - Output: whether the original exact project remains valid.
+        /// - What: rechecks the host scope before the fixed binary runs.
+        /// - Dependencies: ProjectSearchScope.matches.
+        func matches(sessionID: String?, workingDirectory: String) -> Bool {
+            scope.matches(sessionID: sessionID, workingDirectory: workingDirectory)
+        }
+    }
+
     /// - Input: proposed tool, verified scope and actual working directory.
     /// - Output: true for exactly one allowlisted local read-only find command.
     /// - What: never accepts contradictory arguments, supplied cwd or async shell.
     /// - Dependencies: canonical tool aliases, literal grammar and owner scope.
     static func isProjectSearch(_ call: WebToolCall, scope: ProjectSearchScope?, workingDirectory: String) -> Bool {
+        projectSearchInvocation(call, scope: scope, workingDirectory: workingDirectory) != nil
+            && isCanonicalLocalDirectory(workingDirectory)
+    }
+
+    /// - Input: original tool arguments, captured owner and exact executor directory.
+    /// - Output: one typed invocation, or nil for any unrecognized input.
+    /// - What: the same grammar is used for approval and physical argv. A
+    ///   stale physical directory is refused at launch, never sent to a shell.
+    /// - Dependencies: WebToolProtocolEmulator and ProjectSearchScope.
+    static func projectSearchInvocation(_ call: WebToolCall, scope: ProjectSearchScope?,
+                                        workingDirectory: String) -> ProjectSearchInvocation? {
         let call = WebToolProtocolEmulator.canonicalized(call)
         guard call.name == WebEmulatedTool.runCommand.rawValue, let scope,
-              workingDirectory.utf8.elementsEqual(scope.root.utf8),
-              isCanonicalLocalDirectory(scope.root) else { return false }
+              workingDirectory.utf8.elementsEqual(scope.root.utf8) else { return nil }
         let commandKeys: Set<String> = ["command", "cmd", "cmdline", "bash_command", "shell_command", "command_line", "script"]
         let backgroundKeys: Set<String> = ["background", "async", "detach", "detached"]
         var commands: [String] = []
@@ -251,21 +289,53 @@ package enum ProjectContinuationEvidence {
             if commandKeys.contains(normalized) {
                 commands.append(value)
             } else if backgroundKeys.contains(normalized) {
-                guard ["false", "0", "no"].contains(value.lowercased()) else { return false }
+                guard ["false", "0", "no"].contains(value.lowercased()) else { return nil }
                 backgroundCount += 1
             } else {
-                return false
+                return nil
             }
         }
-        guard commands.count == 1, let command = commands.first, backgroundCount <= 1 else { return false }
-        let root = scope.root
-        for path in [root, "."] {
-            for predicate in ["", " -type f", " -not -name .DS_Store", " ! -name .DS_Store"] {
-                let base = "find " + path + predicate
-                if command == base || command == base + " 2>/dev/null"
-                    || command == base + " 2>/dev/null; echo \"---END---\"" { return true }
+        guard commands.count == 1, let command = commands.first, backgroundCount <= 1 else { return nil }
+        return literalFindInvocation(command, scope: scope)
+    }
+
+    /// - Input: literal command and its host-owned selected project.
+    /// - Output: fixed find argv plus two inert output-format options.
+    /// - What: every token is consumed; no glob, substitution or command is
+    ///   expanded by a shell, and the traversal never follows links or mounts.
+    /// - Dependencies: the caller validates the physical project at dispatch.
+    private static func literalFindInvocation(_ command: String, scope: ProjectSearchScope) -> ProjectSearchInvocation? {
+        let stderrSuffix = " 2>/dev/null"
+        let markerSuffix = stderrSuffix + "; echo \"---END---\""
+        let marker = command.hasSuffix(markerSuffix)
+        let suppress = marker || command.hasSuffix(stderrSuffix)
+        let suffixBytes = marker ? markerSuffix.count : (suppress ? stderrSuffix.count : 0)
+        var words = command.dropLast(suffixBytes).split(separator: " ")[...]
+        guard words.popFirst() == "find", let path = words.popFirst(),
+              path == "." || path.utf8.elementsEqual(scope.root.utf8) else { return nil }
+        var arguments = ["-P", String(path), "-xdev"]
+        while let flag = words.popFirst() {
+            arguments.append(String(flag))
+            switch flag {
+            case "-print", "-print0", "-empty", "-prune", "-xdev", "-not", "!", "-o", "-a":
+                continue
+            case "-type":
+                guard let kind = words.popFirst(), ["f", "d", "l"].contains(kind) else { return nil }
+                arguments.append(String(kind))
+            case "-maxdepth", "-mindepth":
+                guard let depth = words.popFirst(), depth.wholeMatch(of: #/[0-9]{1,5}/#) != nil else { return nil }
+                arguments.append(String(depth))
+            case "-name", "-iname", "-path", "-ipath":
+                guard let pattern = words.popFirst(),
+                      pattern.wholeMatch(of: #/[A-Za-z0-9_./-]+|'[A-Za-z0-9_./*?-]+'|"[A-Za-z0-9_./*?-]+"/#) != nil
+                else { return nil }
+                let quoted = pattern.first == "'" || pattern.first == "\""
+                arguments.append(quoted ? String(pattern.dropFirst().dropLast()) : String(pattern))
+            default:
+                return nil
             }
         }
-        return false
+        return ProjectSearchInvocation(scope: scope, command: command, arguments: arguments,
+                                       suppressesStandardError: suppress, appendsEndMarker: marker)
     }
 }

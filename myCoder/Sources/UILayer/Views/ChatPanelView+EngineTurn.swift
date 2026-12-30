@@ -32,6 +32,37 @@ package struct ChatApprovalPresenter: TurnApprovalPresenter {
         return center.isActive(turn) && approved
     }
 
+    /// - Input: exact newly registered captured question.
+    /// - Output: whether the same active turn owns the visible card.
+    /// - What: no replacement of a different request; recheck after the phase observer.
+    /// - Dependencies: TurnPhaseCenter, exact pending UI ID.
+    package func presentCapturedQuestion(_ pending: PendingQuestionRequest) -> Bool {
+        let center = view.appState.environment.turnPhases
+        guard center.isActive(turn),
+              turn.sessionID?.utf8.elementsEqual(pending.sessionID.utf8) == true,
+              view.appState.pendingQuestionRequest == nil else { return false }
+        guard center.move(to: .awaitingApproval(tool: "question"), for: turn),
+              center.isActive(turn), view.appState.pendingQuestionRequest == nil else { return false }
+        view.presentLocalQuestion(pending, sessionID: turn.sessionID)
+        return center.isActive(turn)
+            && view.appState.pendingQuestionRequest?.requestID.utf8.elementsEqual(pending.requestID.utf8) == true
+    }
+
+    /// - Input: exact request ID from the retired captured mailbox lease.
+    /// - Output: none.
+    /// - What: an old question may remove its own card, never a replacement or another session.
+    /// - Dependencies: exact UI request and phase owner.
+    package func dismissCapturedQuestion(requestID: String) {
+        let center = view.appState.environment.turnPhases
+        if let pending = view.appState.pendingQuestionRequest {
+            guard pending.requestID.utf8.elementsEqual(requestID.utf8),
+                  turn.sessionID?.utf8.elementsEqual(pending.sessionID.utf8) == true else { return }
+            view.presentLocalQuestion(nil)
+        }
+        view.appState.notificationService.remove(requestID)
+        if center.isActive(turn) { center.move(to: .executingTool(tool: "question"), for: turn) }
+    }
+
     /// - Input: вопрос или nil.
     /// - Output: нет.
     /// - What: показывает или скрывает вопрос модели.
@@ -56,6 +87,33 @@ extension ChatPanelView {
     /// - Dependencies: `DirectTurnEngineState.reasoningChunks`.
     private func reasoningText(_ state: DirectTurnEngineState) -> String? {
         state.reasoningChunks.isEmpty ? nil : state.reasoningChunks.joined()
+    }
+
+    /// - Input: accepted reasoning delta for this attempt and its exact active row owner.
+    /// - Output: current reasoning attached to that row before the user can Stop.
+    /// - What: retire only the installed host waiting body, never provider prose;
+    ///   keep the timeline in the same order as a text delta.
+    /// - Dependencies: DirectTurnEngineState, MessageStore, AssistantTurnPartsLogic.
+    @MainActor
+    private func retainLiveEngineReasoning(_ chunk: String, state: DirectTurnEngineState,
+                                            turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter) {
+        guard !chunk.isEmpty else { return }
+        state.reasoningChunks.append(chunk)
+        if state.reasoningStartedAt == nil { state.reasoningStartedAt = Date() }
+        guard let reasoning = reasoningText(state),
+              !reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        _ = messageStore.updateLiveAssistantReply(for: turn, phases: phases) { row in
+            if let waiting = state.installedWaitingBody, row.content.utf8.elementsEqual(waiting.utf8) {
+                row.content = ""
+            }
+            state.installedWaitingBody = nil
+            row.reasoning = reasoning
+            row.reasoningStartedAt = state.reasoningStartedAt
+            row.reasoningEndedAt = nil
+            let parts = AssistantTurnPartsLogic.directStreamingParts(timeline: state.timelineParts,
+                reasoning: reasoning, answer: state.finalText)
+            row.parts = mergedDisplayParts(existing: row.parts, into: parts)
+        }
     }
 
     /// - Input: событие движка, id сообщения/сессии, корень проекта, флаг
@@ -85,11 +143,12 @@ extension ChatPanelView {
         switch event {
         case .text(let text):
             state.finalText = text
+            if !text.isEmpty { state.installedWaitingBody = nil }
             if let sessionID {
                 appState.environment.console.store.setStatus(sessionID: sessionID, nil)
             }
             _ = messageStore.updateLiveAssistantReply(for: turn, phases: center) { msg in
-                if !text.isEmpty { msg.content = text }
+                if !text.isEmpty { msg.setDirectEngineText(text, matchingWaitingBody: waitingText) }
                 let parts = AssistantTurnPartsLogic.directStreamingParts(
                     timeline: state.timelineParts,
                     reasoning: reasoningText(state),
@@ -114,8 +173,7 @@ extension ChatPanelView {
             }
             if let cutSummary { await appState.environment.console.record(sessionID, cutSummary) }
         case .reasoning(let chunk):
-            state.reasoningChunks.append(chunk)
-            if state.reasoningStartedAt == nil { state.reasoningStartedAt = Date() }
+            retainLiveEngineReasoning(chunk, state: state, turn: turn, phases: center)
         case .toolStarted(let tool, let arguments, let callID):
             // Проза прошлой итерации перед вызовом сохраняется в таймлайне
             // (иначе оставался только последний текст ответа).
@@ -201,7 +259,10 @@ extension ChatPanelView {
                 // Console observers can retire the attempt after phase delivery.
                 // Only its still-live assistant row may receive this waiting text.
                 _ = messageStore.updateLiveAssistantReply(for: turn, phases: center) { msg in
-                    if msg.content.isEmpty { msg.content = waitingText }
+                    if msg.content.isEmpty && state.reasoningChunks.isEmpty {
+                        msg.content = waitingText
+                        state.installedWaitingBody = waitingText
+                    }
                 }
             }
         case .retryWaiting, .externalSourceRead:

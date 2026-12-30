@@ -16,6 +16,8 @@ package enum TaskGuidanceMetadataShortlist {
         fileprivate let catalogRevision: Int64
         fileprivate let databaseIdentity: ObjectIdentifier
         fileprivate let query: VersionedSkillTaskRelevanceQuery
+        /// Only explicit manual task capture retains this already bound authored identity.
+        fileprivate let manualAuthored: TaskGuidanceOwnerReceipt.AuthoredObservation?
 
         /// - Input: the supplied task-guidance receipt and current catalogue identity.
         /// - Output: bounded literal metadata query capture, or nil for conversation/unknown stack.
@@ -41,7 +43,81 @@ package enum TaskGuidanceMetadataShortlist {
             self.catalogRevision = catalogRevision
             self.databaseIdentity = databaseIdentity
             self.query = query
+            self.manualAuthored = nil
         }
+
+        /// - Input: exact validated explicit manual task/provenance, database and query.
+        /// - Output: private comparison receipt without the original body.
+        /// - What: no additional task, permission, selected guide or installation.
+        /// - Dependencies: manualCapture and exact authored identity.
+        fileprivate init(guidance: TaskGuidanceCardPlan.Receipt, generation: DatabaseStartupReadReceipt,
+                         catalogRevision: Int64, databaseIdentity: ObjectIdentifier,
+                         query: VersionedSkillTaskRelevanceQuery,
+                         manualAuthored: TaskGuidanceOwnerReceipt.AuthoredObservation) {
+            self.guidance = guidance
+            self.generation = generation
+            self.catalogRevision = catalogRevision
+            self.databaseIdentity = databaseIdentity
+            self.query = query
+            self.manualAuthored = manualAuthored
+        }
+    }
+
+    /// - Input: explicit manual suggestion request, exact original authored text,
+    ///   freshly retained scope, actual current bridge and canonical task plan.
+    /// - Output: bounded task-specific metadata capture, or none on uncertainty.
+    /// - What: reobserve one exact physical newest human row before assistant shell; no
+    ///   history hydration, tool, body, note, prompt or installation. Future host must
+    ///   invoke only on explicit manual action and freshly re-capture at publication.
+    /// - Dependencies: bounded Storage human reader, owner receipt, actual catalog revision.
+    @MainActor package static func captureManual(authored: TaskGuidanceOwnerReceipt.AuthoredObservation,
+                                                 scope current: TaskGuidanceOwnerReceipt.Scope,
+                                                 rawPrompt: String, plan: TaskGuidanceCardPlan.Plan,
+                                                 bridge: DatabaseBridge) throws -> Capture? {
+        let pending = authored.pending
+        guard !Task.isCancelled, pending.human.origin == .human,
+              ObjectIdentifier(bridge) == current.bridge,
+              current.owner.databaseVisit == current.storage.generation.guidanceVisitIdentity,
+              let userID = String(data: pending.human.rowID, encoding: .utf8),
+              pending.matchesBeforeAdmission(scope: current, userID: userID, prompt: rawPrompt),
+              let query = actualManualQuery(pending: pending, rawPrompt: rawPrompt, plan: plan)
+        else { return nil }
+        let database = bridge.db
+        let observation = try database.readTaskGuidanceLatestHuman(owner: current.storedOwner,
+            expectedStorage: current.storage, userID: userID, rawAuthoredText: rawPrompt)
+        guard TaskGuidanceOwnerReceipt.observePersistedHuman(pending, scope: current, observation: observation) == authored,
+              let revision = try database.readCurrentVersionedSkillCatalogRevision(
+                  expectedGeneration: current.storage.generation), revision >= 0,
+              database.localCommandStorageStamp(expectedGeneration: current.storage.generation) == current.storage,
+              !Task.isCancelled else { return nil }
+        return .init(guidance: plan.receipt, generation: current.storage.generation,
+            catalogRevision: revision, databaseIdentity: ObjectIdentifier(database), query: query,
+            manualAuthored: authored)
+    }
+
+    /// - Input: exact pending owner, original request and canonical precomputed plan.
+    /// - Output: specific bounded literal task query, never a generic fallback.
+    /// - What: fixed profile only establishes applicability; actual task supplies search terms,
+    ///   verified stack remains byte exact. Unknown/short/secret-bearing text is not searched.
+    /// - Dependencies: TaskGuidanceCardPlan, VersionedSkillTaskRelevanceQuery.
+    private static func actualManualQuery(pending: TaskGuidanceOwnerReceipt.Pending, rawPrompt: String,
+                                          plan: TaskGuidanceCardPlan.Plan) -> VersionedSkillTaskRelevanceQuery? {
+        let scope = pending.scope
+        let stack = scope.verifiedStack.flatMap { String(data: $0, encoding: .utf8) }
+        guard stack.map({ Data($0.utf8) }) == scope.verifiedStack,
+              plan == TaskGuidanceCardPlan.prepare(latestHumanPrompt: rawPrompt, mode: scope.agentMode,
+                  taskOwner: scope.owner, context: scope.stage, verifiedStack: stack),
+              let hint = plan.receipt.recommendation.catalogHint else { return nil }
+        switch plan.receipt.recommendation.recommendedProfile {
+        case .conversation, .brainstorm: return nil
+        case .research, .deepResearch: break
+        case .projectArchitecture, .atomicTaskPlanning, .implementation, .repair, .testing, .codeReview:
+            guard hint.verifiedStack.map({ Data($0.utf8) }) == scope.verifiedStack,
+                  hint.verifiedStack != nil else { return nil }
+        }
+        guard let query = VersionedSkillTaskRelevanceQuery(taskText: rawPrompt, stack: hint.verifiedStack,
+                  limit: maximumSuggestions), query.terms.count >= 2 else { return nil }
+        return query
     }
 
     /// Immutable local metadata only. The title is deliberately descriptive
@@ -78,23 +154,71 @@ package enum TaskGuidanceMetadataShortlist {
               try database.isVersionedSkillTaskRelevanceCurrent(page) else { return nil }
         // A host observation may synchronously change SQLite shelf/revision.
         // The final read is after that callback; no host callback follows it.
+        return .init(capture: capture, page: page, suggestions: suggestions(page: page, query: capture.query))
+    }
+
+    /// - Input: actual verified metadata page and its exact bounded local query.
+    /// - Output: at most five inert edition identities with observed match reasons.
+    /// - What: no raw imported summary/body or selection, same projection for both manual and fixed hints.
+    /// - Dependencies: exact source/version/digest and declared stack.
+    private static func suggestions(page: VersionedSkillTaskRelevancePage,
+                                    query: VersionedSkillTaskRelevanceQuery) -> [Suggestion] {
         var suggestions: [Suggestion] = []
         for match in page.matches {
             guard suggestions.count < maximumSuggestions else { break }
             let hit = match.edition
             guard hit.isCurrent, match.hasMultipleTopics, let license = hit.licenseID, !license.isEmpty,
                   let edition = PointSkillRecommendationProjection.Edition(hit: hit),
-                  capture.query.stack.map({ stack in hit.stack?.contains(where: {
+                  query.stack.map({ stack in hit.stack?.contains(where: {
                       $0.utf8.elementsEqual(stack.utf8)
                   }) == true }) ?? true else { continue }
             // Reasons are fixed query terms actually matched by SQLite. A
             // fabricated or unrelated term may not become an observed reason.
-            let matched = capture.query.terms.filter { match.matchedTopics.contains($0) }
+            let matched = query.terms.filter { match.matchedTopics.contains($0) }
             guard matched == match.matchedTopics, matched.count >= 2 else { continue }
             suggestions.append(.init(edition: edition, title: safeTitle(hit.name),
-                                     matchedTopics: matched, exactDeclaredStack: capture.query.stack))
+                                     matchedTopics: matched, exactDeclaredStack: query.stack))
         }
-        return .init(capture: capture, page: page, suggestions: suggestions)
+        return suggestions
+    }
+
+    /// Explicit chooser search is not a saved human request: its user-entered
+    /// task keywords and declared stack are separate local display inputs.
+    package struct ChooserTaskMetadata: Sendable {
+        fileprivate let receipt: ManualGuideChatPreviewReceipt
+        fileprivate let page: VersionedSkillTaskRelevancePage
+        fileprivate let suggestions: [Suggestion]
+    }
+
+    /// - Input: explicit chooser search field/declared stack and exact saved-chat chooser witness.
+    /// - Output: opaque bounded metadata results or none, no body or selection.
+    /// - What: same actual FTS query, current visible shelf, exact chooser write-stamp;
+    ///   no implicit draft/history read or fabricated authored identity.
+    /// - Dependencies: VersionedSkillTaskRelevanceQuery, ManualGuideChatPreviewReceipt.
+    package static func prepareChooserTask(taskText: String, declaredStack: String,
+                                          receipt: ManualGuideChatPreviewReceipt,
+                                          database: DatabaseManager) throws -> ChooserTaskMetadata? {
+        let generation = receipt.storage.generation
+        guard !Task.isCancelled, !declaredStack.isEmpty,
+              let query = VersionedSkillTaskRelevanceQuery(taskText: taskText, stack: declaredStack,
+                  limit: maximumSuggestions), query.terms.count >= 2,
+              try database.isManualGuideChatPreviewCurrent(receipt),
+              let page = try database.searchVersionedSkillsForTask(query, expectedGeneration: generation),
+              page.query == query, page.generation == generation,
+              try database.isVersionedSkillTaskRelevanceCurrent(page),
+              try database.isManualGuideChatPreviewCurrent(receipt), !Task.isCancelled else { return nil }
+        return .init(receipt: receipt, page: page, suggestions: suggestions(page: page, query: query))
+    }
+
+    /// - Input: prepared opaque manual chooser page after the final owner callback.
+    /// - Output: only exact local metadata still belonging to that chooser read snapshot.
+    /// - What: check catalog/shelf and conservative exact chooser write-stamp again; no body or tool.
+    /// - Dependencies: existing chooser admission and task relevance current check.
+    package static func chooserMetadataForPublication(_ prepared: ChooserTaskMetadata,
+                                                       database: DatabaseManager) throws -> [Suggestion]? {
+        guard !Task.isCancelled, try database.isVersionedSkillTaskRelevanceCurrent(prepared.page),
+              try database.isManualGuideChatPreviewCurrent(prepared.receipt) else { return nil }
+        return prepared.suggestions
     }
 
     /// - Input: already prepared metadata, the same live database and freshly observed task identity.
@@ -118,8 +242,28 @@ package enum TaskGuidanceMetadataShortlist {
     /// - What: a different bridge/database cannot borrow a metadata page.
     /// - Dependencies: ObjectIdentifier and existing startupReadReceipt.
     private static func matches(_ capture: Capture, database: DatabaseManager) -> Bool {
-        ObjectIdentifier(database) == capture.databaseIdentity
-            && database.startupReadReceipt == capture.generation
+        guard ObjectIdentifier(database) == capture.databaseIdentity,
+              database.startupReadReceipt == capture.generation else { return false }
+        if let authored = capture.manualAuthored {
+            return matchesManualAuthorship(authored, database: database)
+        }
+        return true
+    }
+
+    /// - Input: previously captured explicit manual authored identity and live database.
+    /// - Output: exact newest physical row and initial display part still match.
+    /// - What: repeat one bounded digest-only read after final caller callback, without retaining raw text.
+    /// - Dependencies: shared latest-human Storage witness and owner receipt.
+    private static func matchesManualAuthorship(_ authored: TaskGuidanceOwnerReceipt.AuthoredObservation,
+                                                database: DatabaseManager) -> Bool {
+        let pending = authored.pending
+        let scope = pending.scope
+        guard let userID = String(data: pending.human.rowID, encoding: .utf8) else { return false }
+        do {
+            let observation = try database.readTaskGuidanceLatestHuman(owner: scope.storedOwner,
+                expectedStorage: scope.storage, userID: userID, authoredPromptSHA256: pending.human.promptSHA256)
+            return TaskGuidanceOwnerReceipt.observePersistedHuman(pending, scope: scope, observation: observation) == authored
+        } catch { return false }
     }
 
     /// - Input: a descriptive metadata title.

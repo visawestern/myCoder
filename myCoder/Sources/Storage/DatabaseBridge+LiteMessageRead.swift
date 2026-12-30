@@ -145,7 +145,8 @@ extension DatabaseBridge {
                 sendInfo: metadata.sendInfo,
                 recordedLocalPreparationAttempts: record.role == "assistant" ? metadata.recordedLocalPreparationAttempts : nil,
                 contextSummary: metadata.contextSummary,
-                toolResultMeta: toolResultMeta
+                toolResultMeta: toolResultMeta,
+                directWaitingProviderText: metadata.directWaitingProviderText
             )
             message.litePartRecordIDs = liteParts.map(\.id)
             if toolResultMeta.values.contains(where: \.hasStoredResult) {

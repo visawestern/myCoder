@@ -135,7 +135,10 @@ package struct Message: Identifiable, Sendable {
     package let role: MessageRole
     package var content: String {
         // Any replacement, even byte-identical provider prose from the tool loop, ends this status.
-        didSet { isServeThinkingPlaceholder = false }
+        didSet {
+            isServeThinkingPlaceholder = false
+            directWaitingProviderText = nil
+        }
     }
     package let timestamp: Date
     package var agentName: String?
@@ -143,6 +146,9 @@ package struct Message: Identifiable, Sendable {
     package private(set) var isStreaming: Bool
     /// In-memory provenance of the app-written Serve status, not provider text or storage metadata.
     package private(set) var isServeThinkingPlaceholder = false
+    /// Exact provider text received through the direct engine, not a guessed status.
+    /// It is meaningful only while it byte-matches this row's body.
+    package private(set) var directWaitingProviderText: String?
     /// Временный предпросмотр не входит в историю, экспорт или контекст модели.
     package var toolProgress = StreamingToolProgress()
     package var action: MessageAction?
@@ -227,6 +233,27 @@ package struct Message: Identifiable, Sendable {
         isServeThinkingPlaceholder = true
     }
 
+    /// - Input: actual direct provider text and the attempt's exact host waiting body.
+    /// - Output: text and, only for a genuine exact lookalike, its provenance.
+    /// - What: a later content assignment/retry invalidates the witness automatically.
+    /// - Dependencies: the owner-scoped direct engine reducer.
+    package mutating func setDirectEngineText(_ text: String, matchingWaitingBody: String?) {
+        content = text
+        if role == .assistant, let waiting = matchingWaitingBody,
+           Self.isDirectWaitingProviderText(text, body: waiting) {
+            directWaitingProviderText = text
+        }
+    }
+
+    /// - Input: literal candidate and expected body, not a pattern-inferred authority.
+    /// - Output: byte-for-byte one-line waiting-body match.
+    /// - What: syntax alone is insufficient; the caller must own the provider receipt.
+    /// - Dependencies: direct waiting status format.
+    private static func isDirectWaitingProviderText(_ text: String, body: String) -> Bool {
+        text.utf8.elementsEqual(body.utf8) && !text.contains(where: \.isNewline)
+            && text.hasPrefix("Waiting for ") && text.hasSuffix(" to respond…")
+    }
+
     /// - Input: новое значение флага стрима.
     /// - Output: нет.
     /// - What: единственная точка записи `isStreaming` у сообщения (книга, п. 4.3).
@@ -270,7 +297,7 @@ package struct Message: Identifiable, Sendable {
         setStreaming(isStreaming)
     }
 
-    package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, wasInterrupted: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {
+    package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, wasInterrupted: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date(), directWaitingProviderText: String? = nil) {
         self.id = id
         self.serverID = serverID
         self.role = role
@@ -303,6 +330,10 @@ package struct Message: Identifiable, Sendable {
         self.rawResponses = rawResponses
         self.contextSummary = contextSummary
         self.toolResultMeta = toolResultMeta
+        if role == .assistant, wasInterrupted, isFinished, !isStreaming,
+           let directWaitingProviderText, Self.isDirectWaitingProviderText(directWaitingProviderText, body: content) {
+            self.directWaitingProviderText = directWaitingProviderText
+        }
     }
 }
 

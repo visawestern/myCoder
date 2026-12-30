@@ -240,6 +240,41 @@ package enum CodeIndexService {
             _ = try index(store: store, projectPath: projectPath, records: fileRecords)
         }
 
+        return try searchSnapshot(store: store, query: query, limit: limit)
+    }
+
+    /// - Input: existing owner-bound store inside the caller's read transaction, verified records and queries.
+    /// - Output: actual matches, or nil for missing/stale graph coverage.
+    /// - What: check the exact text-file state and search without any maintenance or graph writes.
+    /// - Dependencies: CodeIndexFreshness, CodeIndexStore.
+    static func searchExisting(store: CodeIndexStore, records: [FileIndexRecord],
+                               query: String, focusQuery: String, limit: Int) throws -> [CodeSearchHit]? {
+        let states = try store.fileStates()
+        let counts = try store.counts()
+        let textRecords = records.filter { !($0.searchableText ?? "").isEmpty }
+        // String equality is canonical Unicode equality. SQLite file keys
+        // are binary: an NFD/NFC collision must never attest the wrong row.
+        let stateBytes = Dictionary(uniqueKeysWithValues: states.values.map { (Data($0.path.utf8), $0) })
+        let wanted = Set(textRecords.map { Data($0.path.utf8) })
+        guard counts.staleFiles == 0, counts.files == states.count,
+              wanted.count == textRecords.count, Set(stateBytes.keys) == wanted,
+              textRecords.allSatisfy({ record in
+                  guard let state = stateBytes[Data(record.path.utf8)], !state.isStale else { return false }
+                  return state.hash.utf8.elementsEqual(record.hash.utf8) && state.size == record.size
+              }) else { return nil }
+        let matching = try searchSnapshot(store: store, query: query, limit: limit)
+        if matching.isEmpty, !focusQuery.isEmpty {
+            return try searchSnapshot(store: store, query: focusQuery, limit: limit)
+        }
+        return matching
+    }
+
+    /// - Input: existing store, query and result limit.
+    /// - Output: graph rows and their real neighbours from that store.
+    /// - What: shared read phase, with no indexing or schema operations.
+    /// - Dependencies: CodeIndexStore.
+    private static func searchSnapshot(store: CodeIndexStore, query: String,
+                                       limit: Int) throws -> [CodeSearchHit] {
         let symbols = try store.search(query: query, limit: limit)
         guard !symbols.isEmpty else { return [] }
 

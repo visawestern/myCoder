@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import SQLite
 import Synchronization
 import MyCoderCore
@@ -34,8 +35,30 @@ extension DatabaseManager {
     package func readTaskGuidanceLatestHuman(owner: OrdinaryStoredHistoryOwner,
                                              expectedStorage: LocalCommandStorageStamp,
                                              userID: String, rawAuthoredText: String) throws -> TaskGuidanceStoredHumanObservation {
+        try readTaskGuidanceLatestHuman(owner: owner, expectedStorage: expectedStorage, userID: userID,
+            expectation: .exact(rawAuthoredText))
+    }
+
+    /// - Input: exact retained owner/schema, user ID and original authored SHA-256.
+    /// - Output: same bounded observation if actual raw body and exact initial text mirror agree.
+    /// - What: manual display-time recheck without retaining raw prompt in the metadata capture.
+    /// - Dependencies: identical physical newest-human query and exact UTF-8 digest.
+    package func readTaskGuidanceLatestHuman(owner: OrdinaryStoredHistoryOwner,
+                                             expectedStorage: LocalCommandStorageStamp,
+                                             userID: String, authoredPromptSHA256: String) throws -> TaskGuidanceStoredHumanObservation {
+        try readTaskGuidanceLatestHuman(owner: owner, expectedStorage: expectedStorage, userID: userID,
+            expectation: .digest(authoredPromptSHA256))
+    }
+
+    /// - Input: exact saved scope and one validated authored-text witness.
+    /// - Output: coherent newest physical human observation.
+    /// - What: shared bounded read, no additional query in the existing send path.
+    /// - Dependencies: lifecycleLock, TaskGuidanceHumanSQL, exact expectation.
+    private func readTaskGuidanceLatestHuman(owner: OrdinaryStoredHistoryOwner,
+                                             expectedStorage: LocalCommandStorageStamp, userID: String,
+                                             expectation: TaskGuidanceHumanExpectation) throws -> TaskGuidanceStoredHumanObservation {
         try Task.checkCancellation()
-        try TaskGuidanceHumanSQL.validate(owner: owner, userID: userID, rawText: rawAuthoredText)
+        try TaskGuidanceHumanSQL.validate(owner: owner, userID: userID, expectation: expectation)
         return try lifecycleLock.withLock {
             guard let connection = db else { throw DatabaseError.notInitialized }
             var observed: TaskGuidanceStoredHumanObservation?
@@ -44,8 +67,8 @@ extension DatabaseManager {
                 else { throw OrdinaryStoredHistoryReadError.storageChanged }
                 try TaskGuidanceHumanSQL.requireOwner(owner, connection: connection)
                 let row = try TaskGuidanceHumanSQL.latest(owner: owner, userID: userID,
-                    rawText: rawAuthoredText, connection: connection)
-                let parts = try TaskGuidanceHumanSQL.textParts(userID: userID, rawText: rawAuthoredText,
+                    expectation: expectation, connection: connection)
+                let parts = try TaskGuidanceHumanSQL.textParts(userID: userID, rawText: row.record.content,
                     connection: connection)
                 observed = .init(owner: owner, storage: expectedStorage, rowID: row.rowID,
                     createdAtSeconds: row.createdAtSeconds, record: row.record, parts: parts)
@@ -100,6 +123,39 @@ extension DatabaseBridge {
     }
 }
 
+/// Either original literal bytes or an independently captured authored digest.
+private enum TaskGuidanceHumanExpectation {
+    case exact(String)
+    case digest(String)
+
+    /// - Input: witness supplied by the caller and agreed resource ceiling.
+    /// - Output: whether the exact raw/digest witness is well formed.
+    /// - What: no normalization or guessing.
+    /// - Dependencies: UTF-8 and canonical lowercase SHA-256 label.
+    func valid(textLimit: Int64) -> Bool {
+        switch self {
+        case .exact(let raw):
+            return !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && raw.utf8.count <= Int(textLimit)
+        case .digest(let digest):
+            return digest.utf8.count == 64 && digest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        }
+    }
+
+    /// - Input: actual bounded physical row body.
+    /// - Output: exact byte/digest match, never a guessed or empty human request.
+    /// - What: hash actual UTF-8 when reobserving a digest-only manual receipt.
+    /// - Dependencies: CryptoKit and exact UTF-8.
+    func matches(_ body: String) -> Bool {
+        switch self {
+        case .exact(let raw): return body.utf8.elementsEqual(raw.utf8)
+        case .digest(let expected):
+            guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            let actual = SHA256.hash(data: Data(body.utf8)).map { String(format: "%02x", $0) }.joined()
+            return actual == expected
+        }
+    }
+}
+
 private enum TaskGuidanceHumanSQL {
     static let identityLimit: Int64 = 4_096
     static let textLimit: Int64 = 65_536
@@ -115,14 +171,13 @@ private enum TaskGuidanceHumanSQL {
     /// - Output: no value, or explicit invalid owner/record error.
     /// - What: reject unusable or oversized observations instead of truncating or guessing a row.
     /// - Dependencies: UTF-8 byte limits retained in SQL projections.
-    static func validate(owner: OrdinaryStoredHistoryOwner, userID: String, rawText: String) throws {
+    static func validate(owner: OrdinaryStoredHistoryOwner, userID: String, expectation: TaskGuidanceHumanExpectation) throws {
         let identities = [owner.sessionID, owner.storedProjectID, owner.storedDirectory, userID]
         guard !owner.sessionID.isEmpty, !owner.storedProjectID.isEmpty, !userID.isEmpty,
               identities.allSatisfy({ !$0.utf8.contains(0) && $0.utf8.count <= Int(identityLimit) }) else {
             throw OrdinaryStoredHistoryReadError.invalidOwner
         }
-        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              rawText.utf8.count <= Int(textLimit) else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+        guard expectation.valid(textLimit: textLimit) else { throw OrdinaryStoredHistoryReadError.invalidRecord }
     }
 
     /// - Input: retained exact saved session/project/directory and prepared connection.
@@ -168,7 +223,7 @@ private enum TaskGuidanceHumanSQL {
     /// - Output: one selected raw human row or explicit invalid record.
     /// - What: prove newest physical role/identity/bytes and preserve actual unfinished flag without loading history.
     /// - Dependencies: latestSQL and exact BLOB decoding.
-    static func latest(owner: OrdinaryStoredHistoryOwner, userID: String, rawText: String,
+    static func latest(owner: OrdinaryStoredHistoryOwner, userID: String, expectation: TaskGuidanceHumanExpectation,
                        connection: Connection) throws -> Latest {
         let rows = try connection.prepare(latestSQL, identityLimit, identityLimit, textLimit,
                                           metadataLimit, owner.sessionID)
@@ -181,7 +236,7 @@ private enum TaskGuidanceHumanSQL {
               try text(row[4]) == "user", try rows.failableNext() == nil
         else { throw OrdinaryStoredHistoryReadError.invalidRecord }
         let body = try text(row[5])
-        guard body.utf8.elementsEqual(rawText.utf8) else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+        guard expectation.matches(body) else { throw OrdinaryStoredHistoryReadError.invalidRecord }
         let metadata = try cleanMetadata(row[7], nullFlag: row[8])
         let record = MessageRecord(id: userID, sessionId: owner.sessionID, role: "user", content: body,
             createdAt: Date(timeIntervalSince1970: TimeInterval(created)), isFinished: finished == 1, metadata: metadata)

@@ -28,7 +28,7 @@ extension ChatPanelView {
                pending.sessionID == messageStore.currentSessionID,
                orchestratorQuestionCardVisible(pending) {
                 PlanQuestionCardView(questions: pending.questions) { answers in
-                    submitQuestionAnswers(answers)
+                    submitQuestionAnswers(answers, expectedRequestID: pending.requestID)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)

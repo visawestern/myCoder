@@ -115,17 +115,10 @@ extension ChatPanelView {
             serverProviders: appState.serverProviders
         )
         let instruction = directSendInstruction(prepared: prepared, message: text, localPlan: localPlan,
-            fullWindowTokens: fullWindowTokens, mcpTools: mcpDiscovery.tools, mcpUnavailable: mcpDiscovery.unavailable)
+            fullWindowTokens: fullWindowTokens, mcpTools: mcpDiscovery.tools, mcpUnavailable: mcpDiscovery.unavailable,
+            capturedMCPBindings: prepared.capturedMCPBindingsForDirectTurn(mcpDiscovery.bindings))
         let sysPrompt = instruction.text
         await announceContract(instruction.contract, sessionID: sendSessionID ?? turnSessionID)
-        await MainActor.run {
-            appState.finishContextAction(
-                key: ContextAssemblyLogLogic.systemKey,
-                result: TurnDelivery.journalSummary(instruction),
-                status: sysPrompt.isEmpty ? .warning : .done,
-                sessionID: sendSessionID
-            )
-        }
         // Prior turns already computed above (before any potentially heavy
         // project scan) — do not recompute.
         await MainActor.run {
@@ -172,6 +165,7 @@ extension ChatPanelView {
             hasTaskInstructions: true, toolNames: instruction.contract.names,
             skillsDirectory: skillsDirectory,
             impact: impactReport,
+            graphRead: .owned(database: appState.databaseBridge.db, scope: prepared.ordinaryPredecessorScope),
             runningBackgroundTasks: await appState.environment.toolServices.backgroundCommands.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },
             onStage: { stage in
                 // Compiler runs off-main; hop back per stage (user directive п.2).
@@ -201,7 +195,7 @@ extension ChatPanelView {
         )
         let ordered: PointMaterialPreparation.Result?
         if prepared.collectionMode != .normal {
-            ordered = await PointMaterialPreparation.prepare(compiled, previous: previousPointMaterials(prepared))
+            ordered = await PointMaterialPreparation.prepare(compiled, previous: previousPointMaterials(prepared, rawAuthoredText: text))
         } else {
             ordered = nil
         }
@@ -212,12 +206,24 @@ extension ChatPanelView {
                 channel: .agent
             )
         }
-        let contextAssemblyReport = await MainActor.run {
-            finishDirectContextAssembly(preparation: preparation, projectRoot: pointContextProjectRoot,
+        // The eligible guidance path cannot finalize a legacy system report:
+        // its final composition binds only after the actual assistant shell.
+        let finishReport: @MainActor (TurnDelivery.Instruction, TaskGuidanceCardPlan.Receipt?) -> ContextAssemblyReport? = { actual, receipt in
+            appState.finishContextAction(key: ContextAssemblyLogLogic.systemKey,
+                result: finalTaskGuidanceJournalSummary(actual, receipt: receipt), status: actual.text.isEmpty ? .warning : .done,
+                sessionID: sendSessionID)
+            return finishDirectContextAssembly(preparation: preparation, projectRoot: pointContextProjectRoot,
                 contextEnabled: prepared.collectionMode != .normal, impact: impactReport,
-                impactTimedOut: impactTimedOut, systemPromptBytes: sysPrompt.utf8.count,
+                impactTimedOut: impactTimedOut, systemPromptBytes: actual.text.utf8.count,
                 historyTurnCount: priorTurnsForContext.count, sessionID: sendSessionID)
         }
+        let ordinaryGuidance = makeOrdinaryTaskGuidanceHost(prepared: prepared, prompt: text,
+            preparation: preparation, instruction: instruction,
+            initialPlainComposer: retryCount == 0 && retryPlan == nil && retryTurn == nil
+                && existingUserMessageID == nil && queuedAdmission == nil && queuedSince == nil
+                && files.isEmpty && images.isEmpty,
+            capturedDate: Date(), timeZone: .current, finishReport: finishReport)
+        let contextAssemblyReport = ordinaryGuidance == nil ? finishReport(instruction, nil) : nil
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) {
             if prepared.capturedRoute.primary != nil {
                 await recordDirectTiming(directTimeline, sessionID: sendSessionID, completed: false)
@@ -386,7 +392,8 @@ extension ChatPanelView {
                     userTimeline: directTimeline,
                     projectContinuationHandoff: prepared.projectContinuationHandoff,
                     projectContinuationNotice: currentNotice,
-                    ordinaryPredecessorScope: prepared.ordinaryPredecessorScope
+                    ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
+                    ordinaryGuidance: ordinaryGuidance, capturedToolRoot: capturedToolRoot
                 )
                 // Stop or supersession before dispatch leaves preparation open.
                 // A normal or handled failure already consumed its receipt.

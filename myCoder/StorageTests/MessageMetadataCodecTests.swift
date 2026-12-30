@@ -26,6 +26,33 @@ struct MessageMetadataCodecTests {
         )
     }
 
+    @Test("Only an interrupted exact provider waiting lookalike has a durable receipt")
+    func interruptedProviderWaitingBodyReceipt() throws {
+        let phrase = "Waiting for Synthetic to respond…"
+        #expect(MessageMetadataCodec.encode(sendInfo: nil, contextSummary: nil,
+            directWaitingProviderText: phrase) == nil)
+        let encoded = try #require(MessageMetadataCodec.encode(sendInfo: nil, contextSummary: "known",
+            wasInterrupted: true, directWaitingProviderText: phrase))
+        let decoded = MessageMetadataCodec.decode(encoded)
+        #expect(decoded.directWaitingProviderText == phrase && decoded.wasInterrupted)
+        #expect(decoded.contextSummary == "known")
+        let wrongType = MessageMetadataCodec.decode(#"{"wasInterrupted":true,"directWaitingProviderText":[1],"contextSummary":"known"}"#)
+        #expect(wrongType.wasInterrupted && wrongType.directWaitingProviderText == nil && wrongType.contextSummary == "known")
+        let unmarked = MessageMetadataCodec.decode(#"{"wasInterrupted":false,"directWaitingProviderText":"Waiting for Synthetic to respond…"}"#)
+        #expect(!unmarked.wasInterrupted && unmarked.directWaitingProviderText == nil)
+        let mismatch = Message(role: .assistant, content: "different body", isFinished: true,
+            wasInterrupted: true, directWaitingProviderText: decoded.directWaitingProviderText)
+        #expect(mismatch.directWaitingProviderText == nil)
+        let foreign = Message(role: .user, content: phrase, isFinished: true,
+            wasInterrupted: true, directWaitingProviderText: decoded.directWaitingProviderText)
+        #expect(foreign.directWaitingProviderText == nil)
+        var owned = Message(role: .assistant, content: phrase, isFinished: true,
+            wasInterrupted: true, directWaitingProviderText: decoded.directWaitingProviderText)
+        #expect(owned.directWaitingProviderText == phrase)
+        owned.beginRetry(isStreaming: true)
+        #expect(owned.directWaitingProviderText == nil)
+    }
+
     @Test("sendInfo и причина отсутствия пакета переживают кодирование")
     func roundTripsBothValues() throws {
         let info = sendInfo()

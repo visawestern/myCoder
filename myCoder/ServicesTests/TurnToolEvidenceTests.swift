@@ -88,9 +88,9 @@ struct TurnToolEvidenceTests {
             planText: "",
             toolEvidence: "- write_file -> OK")
         let joined = messages.map(\.content).joined(separator: "\n")
-        #expect(joined.contains("ИСПОЛНЕННЫЕ ИНСТРУМЕНТЫ"))
+        #expect(joined.contains("EXECUTED TOOLS"))
         #expect(joined.contains("write_file"))
-        #expect(joined.contains("не вызван") || joined.contains("не утверждай") || joined.contains("Не утверждай"))
+        #expect(joined.contains("Do not claim a listed tool with status OK was not called"))
     }
 
     @Test("feedback продолжения перечисляет уже выполненное и запрещает повторы")

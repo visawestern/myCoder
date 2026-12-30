@@ -89,6 +89,26 @@ extension ProjectWebToolExecutor {
             workingDirectory: workingDirectory,
             sessionID: sessionId
         )
+        return await awaitInlineCommand(id: id)
+    }
+
+    /// - Input: already allowlisted literal project search.
+    /// - Output: the tracked read result or a stale-scope refusal.
+    /// - What: fixed binary/argv only; projectless or stale paths never fall back to shell.
+    /// - Dependencies: BackgroundCommandCenter.startProjectSearch.
+    func runScopedProjectSearch(_ search: ProjectContinuationEvidence.ProjectSearchInvocation) async -> String {
+        guard !isProjectless, let id = await services.backgroundCommands.startProjectSearch(
+            search, workingDirectory: projectRoot, sessionID: sessionId) else {
+            return "denied: the original project search scope is no longer active"
+        }
+        return await awaitInlineCommand(id: id)
+    }
+
+    /// - Input: a task ID just started for this executor.
+    /// - Output: bounded output or the existing detached status.
+    /// - What: shares existing inline delivery semantics for shell and fixed find.
+    /// - Dependencies: BackgroundCommandCenter and BackgroundCommandLogic.
+    private func awaitInlineCommand(id: String) async -> String {
         // Grace (owner 14.12): не завершилась за syncGraceSeconds — НЕ висим
         // до таймаута центра и НЕ убиваем процесс: уводим в фон с текущим
         // выводом, итог придёт фоновой инъекцией между итерациями.

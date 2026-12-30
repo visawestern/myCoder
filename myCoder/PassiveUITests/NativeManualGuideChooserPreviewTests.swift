@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import class SQLite.Connection
+import SQLite3
 import SwiftUI
 import Testing
 import MyCoderCore
@@ -122,6 +123,132 @@ struct NativeManualGuideChooserPreviewTests {
         #expect(NSApp.keyWindow === previousKey && window.alphaValue == 0 && !window.isKeyWindow)
     }
 
+    @Test("Actual mounted task search button shows only exact local metadata, with body and draft reads denied")
+    func mountedTaskMetadataOnly() async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let screens = NSScreen.screens
+        try #require(!screens.isEmpty)
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
+        let generation = try #require(db.startupReadReceipt)
+        let sentinel = ChatSession.standaloneProjectKey
+        let chat = "synthetic-task-metadata-chat"
+        try db.insertSession(id: chat, projectId: sentinel, title: "Synthetic", directory: sentinel)
+        try db.setSessionDraft(sessionId: chat, text: "Original draft", attachmentsJSON: "Original attachments")
+        let bytes = Data("SYNTHETIC_BODY_DO_NOT_READ".utf8)
+        let source = VersionedSkillImportEdition(guideID: "task-cursor", versionLabel: "v1",
+            sourceOrigin: "synthetic", sourceLocator: "fixture/task-cursor.md", sourceRevision: "synthetic-r1",
+            licenseID: "MIT", licenseNotice: "Synthetic notice", name: "Cursor pagination", summary: "Cursor pagination",
+            category: "synthetic", tags: ["cursor", "pagination"], stack: ["swift"], declaredRequirements: nil,
+            content: .reviewedBody(markdownUTF8: bytes, expectedSHA256: VersionedSkillCatalogIdentity.digest(bytes)),
+            head: .ifAbsent)
+        let imported = try db.importReviewedSkillEditions([source], expectedGeneration: generation)
+        let edition = try #require(imported.first)
+        let sql = try #require(db.db)
+        try sql.execute("PRAGMA query_only=ON")
+        let beforeWrites = sql.totalChanges
+        let authorizer = sqlite3_set_authorizer(sql.handle, { _, action, table, column, _, _ in
+            guard action == SQLITE_READ, let table else { return SQLITE_OK }
+            let name = String(cString: table), field = column.map { String(cString: $0) }
+            if name == "versioned_skill_body" && field == "markdown_utf8" { return SQLITE_DENY }
+            if name == "versioned_skill_edition" && field == "license_notice" { return SQLITE_DENY }
+            if name == "sessions" && (field == "draft_text" || field == "draft_attachments") { return SQLITE_DENY }
+            if name.contains("draft") || ["messages", "message_parts", "personal_skill_note",
+                "versioned_skill_reference_note", "versioned_skill_reference_head",
+                "versioned_skill_verification"].contains(name) { return SQLITE_DENY }
+            return SQLITE_OK
+        }, nil)
+        try #require(authorizer == SQLITE_OK)
+        defer { _ = sqlite3_set_authorizer(sql.handle, nil, nil) }
+        // Verify the fixture actually refuses the two real SQLite draft columns.
+        #expect(throws: (any Error).self) { try sql.scalar("SELECT draft_text FROM main.sessions LIMIT 1") }
+        #expect(throws: (any Error).self) { try sql.scalar("SELECT draft_attachments FROM main.sessions LIMIT 1") }
+
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: "/synthetic-task-metadata"))
+        let sceneID = UUID(), feedVisit = UUID()
+        let backendVisit = WorkspaceSceneBackendVisit(projectOwnershipEpoch: UUID(), chatOwnershipEpoch: 1)
+        let selected = WorkspaceSceneSelectionScope(projectID: nil, projectPath: nil, chatID: chat,
+                                                     chatDirectory: sentinel)
+        let backend = WorkspaceSceneSelectionSnapshot(scope: selected, projectTitle: nil, chatTitle: "Synthetic")
+        let panel = WorkspacePanelVisibilityPresentation(ownerID: sceneID)
+        let selection = WorkspaceSceneSelectionPresentation(ownerID: sceneID, bridge: bridge, initial: backend)
+        let rootState = MountedRootState()
+        let control = CapturedControls()
+        let appearance = SkillCatalogReferencePalette(textPrimary: .black, textSecondary: .gray,
+            textMuted: .gray, surface: .white, border: .gray)
+        let fixture = ManualGuideChooserNativeFixture(palette: appearance, previewControl: { _, _, _ in },
+            prepareControl: { _, _ in }, preparedGeometry: { _, _ in },
+            taskMetadataControl: { enabled, action in control.taskSearch = (enabled, action) },
+            taskMetadataGeometry: { id, size in control.taskResult = (id, size) })
+        let currentOwner: @MainActor () -> ComposerCommandPresentationOwner? = {
+            ComposerCommandPresentationOwner.capture(sceneID: sceneID, scene: selection, panel: panel,
+                backend: backend, backendVisit: backendVisit, feedVisitID: feedVisit, bridge: bridge, feedBridge: bridge)
+        }
+        let root = MountedRoot(state: rootState, panel: panel, selection: selection, currentOwner: currentOwner, fixture: fixture)
+        let frame = NSRect(x: (screens.map(\.frame.minX).min() ?? 0) - 20_000,
+                           y: (screens.map(\.frame.minY).min() ?? 0) - 20_000, width: 800, height: 1080)
+        let previousKey = NSApp.keyWindow
+        let window = FixtureWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.isExcludedFromWindowsMenu = true
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+        window.contentView = NSHostingView(rootView: root)
+        window.setFrameOrigin(frame.origin)
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+        try #require(screens.allSatisfy { !$0.frame.intersects(window.frame) })
+        window.orderBack(nil)
+        try #require(window.alphaValue == 0 && !window.isKeyWindow && !window.isMainWindow
+            && NSApp.keyWindow === previousKey)
+        try await wait("task metadata scene attached", window) { currentOwner() != nil }
+        let owner = try #require(currentOwner())
+        let scope = try #require(ManualGuideChatPreviewScope(sessionID: chat, projectID: nil,
+            projectRoot: nil, sessionDirectory: sentinel))
+        let captured = try db.captureManualGuideChatPreview(scope: scope, expectedStorage: owner.storage)
+        let receipt = try #require(captured)
+        let chooser = try #require(ManualGuideChooserSession(owner: owner, receipt: receipt, database: db,
+            chatTitle: "Synthetic", language: .english))
+        rootState.owner = owner
+        rootState.chooser = chooser
+        try await wait("disabled real task metadata button", window) {
+            control.taskSearch?.enabled == false && chooser.browser.pageStatus == .ready
+        }
+        chooser.browser.edit(\.text, to: "cursor pagination")
+        chooser.editTaskStack("swift")
+        try await wait("enabled real task metadata button", window) { control.taskSearch?.enabled == true }
+        #expect(chooser.taskMetadataStatus == .idle)
+        let button = try #require(control.taskSearch)
+        button.action.trigger()
+        try await wait("mounted metadata card", window) {
+            guard let card = control.taskResult else { return false }
+            return chooser.taskMetadataStatus == .ready && card.id == edition.editionID
+                && card.size.width > 0 && card.size.height > 0
+        }
+        let result = try #require(chooser.displayedTaskMetadata(currentOwner: currentOwner()))
+        #expect(result.map(\.edition.editionID) == [edition.editionID])
+        #expect(result.first?.edition.sourceRevision == "synthetic-r1")
+        #expect(result.first?.edition.sourceLocator == "fixture/task-cursor.md")
+        #expect(result.first?.matchedTopics.map(\.token) == ["cursor", "pagination"])
+        #expect(chooser.browser.bodies.isEmpty && chooser.preparedText == nil)
+        #expect(sql.totalChanges == beforeWrites)
+        rootState.chooser = nil
+        try await wait("task metadata chooser retired", window) {
+            chooser.taskMetadataStatus == .idle && chooser.browser.pageStatus == .idle
+        }
+        button.action.trigger()
+        #expect(chooser.displayedTaskMetadata(currentOwner: currentOwner()) == nil)
+        #expect(sql.totalChanges == beforeWrites && NSApp.keyWindow === previousKey && !window.isKeyWindow)
+        _ = sqlite3_set_authorizer(sql.handle, nil, nil)
+        let draft = try db.getSessionDraft(sessionId: chat)
+        #expect(draft.text == "Original draft" && draft.attachmentsJSON == "Original attachments")
+    }
+
     @MainActor @Observable
     fileprivate final class MountedRootState {
         var owner: ComposerCommandPresentationOwner?
@@ -133,6 +260,8 @@ struct NativeManualGuideChooserPreviewTests {
         var preview: (id: Int64, revision: UUID, action: PrimitiveButtonStyleConfiguration)?
         var prepare: (id: UUID, action: PrimitiveButtonStyleConfiguration)?
         var prepared: (id: UUID, size: CGSize)?
+        var taskSearch: (enabled: Bool, action: PrimitiveButtonStyleConfiguration)?
+        var taskResult: (id: Int64, size: CGSize)?
     }
 
     @MainActor

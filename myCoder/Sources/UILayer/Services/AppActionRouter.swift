@@ -410,9 +410,19 @@ package final class AppActionRouter {
             guard let answers = params["answers"] as? [[String]] else {
                 throw AppActionError.missingParameter("answers")
             }
+            let requestID = params["requestID"] as? String
+            if let pending = appState.pendingQuestionRequest {
+                if pending.replyOrigin == .capturedLocal, requestID == nil {
+                    throw AppActionError.missingParameter("requestID")
+                }
+                guard pending.answerRoute(expectedRequestID: requestID) != .stale else {
+                    throw AppActionError.failed("The question is no longer current")
+                }
+            }
+            var info: [String: Any] = ["answers": answers]
+            if let requestID { info["requestID"] = requestID }
             NotificationCenter.default.post(
-                name: .submitPlanQuestionAnswers, object: appState.environment,
-                userInfo: ["answers": answers])
+                name: .submitPlanQuestionAnswers, object: appState.environment, userInfo: info)
             return ["submitted": true, "count": answers.count]
 
         case "toolApproval.resolve":

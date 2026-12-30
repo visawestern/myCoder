@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import MyCoderCore
 import MyCoderStorage
+import MyCoderServices
 
 /// A local chooser visit with a real owner and exact visible-preview receipts.
 /// It provides selectable text only; it never writes a composer or dispatches.
@@ -20,6 +21,11 @@ final class ManualGuideChooserSession: Identifiable {
     private(set) var unavailable = false
     private(set) var preparing = false
     @ObservationIgnored private var task: Task<Void, Never>?
+    private(set) var taskStack = ""
+    private(set) var taskMetadataStatus = SkillCatalogIndexReadStatus.idle
+    private var taskMetadataOperation = UUID()
+    private var taskSuggestions: [TaskGuidanceMetadataShortlist.Suggestion]?
+    @ObservationIgnored private var taskMetadataRead: Task<Void, Never>?
 
     /// - Input: an exact current composer owner and its independently verified storage visit.
     /// - Output: a read-only visible-shelf chooser, not an edit or send capability.
@@ -96,6 +102,76 @@ final class ManualGuideChooserSession: Identifiable {
         }
     }
 
+    /// - Input: an explicit local exact stack filter change.
+    /// - Output: stale manual task search results revoked.
+    /// - What: no inference from draft or current project, no auto search.
+    /// - Dependencies: chooser lifetime and search operation nonce.
+    func editTaskStack(_ value: String) {
+        guard !closed, !taskStack.utf8.elementsEqual(value.utf8) else { return }
+        revokeTaskMetadata()
+        taskStack = value
+    }
+
+    /// - Input: explicit manual task-search control and current owner callback.
+    /// - Output: bounded visible edition metadata from the actual local SQL index.
+    /// - What: use only the visible search field and explicitly declared stack, no history,
+    ///   draft, guide body, install, prompt, provider or automatic selection.
+    /// - Dependencies: exact chooser receipt, task metadata read and final publication gate.
+    func searchTaskMetadata(currentOwner: @escaping @MainActor () -> ComposerCommandPresentationOwner?) {
+        guard allowsInteraction(currentOwner: currentOwner()) else { return }
+        revokeTaskMetadata()
+        revokePreparation()
+        let operation = taskMetadataOperation, text = browser.draft.text, stack = taskStack
+        let database = self.database, receipt = self.receipt
+        taskMetadataStatus = .loading
+        taskMetadataRead = Task { [weak self] in
+            let work = Task.detached(priority: .userInitiated) { () -> TaskGuidanceMetadataShortlist.ChooserTaskMetadata? in
+                do {
+                    return try TaskGuidanceMetadataShortlist.prepareChooserTask(taskText: text, declaredStack: stack,
+                        receipt: receipt, database: database)
+                } catch { return nil }
+            }
+            let prepared = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard let self, !Task.isCancelled, !self.closed, self.taskMetadataOperation == operation else { return }
+            self.taskMetadataRead = nil
+            self.taskMetadataStatus = .idle
+            guard currentOwner() == self.owner, !self.closed, self.taskMetadataOperation == operation,
+                  self.browser.draft.text.utf8.elementsEqual(text.utf8),
+                  self.taskStack.utf8.elementsEqual(stack.utf8) else { return }
+            do {
+                guard let prepared, let visible = try TaskGuidanceMetadataShortlist.chooserMetadataForPublication(
+                    prepared, database: database) else {
+                    self.taskMetadataStatus = .unavailable
+                    return
+                }
+                self.taskSuggestions = visible
+                self.taskMetadataStatus = .ready
+            } catch { self.taskMetadataStatus = .unavailable }
+        }
+    }
+
+    /// - Input: exact current visible owner of the chooser.
+    /// - Output: immutable metadata observed at read time, never a body action.
+    /// - What: memory-only render guard avoids repeated SQL/frame reads.
+    /// - Dependencies: owner receipt, generation and operation lifetime.
+    func displayedTaskMetadata(currentOwner: ComposerCommandPresentationOwner?) -> [TaskGuidanceMetadataShortlist.Suggestion]? {
+        guard allowsInteraction(currentOwner: currentOwner), taskMetadataStatus == .ready,
+              database.startupReadReceipt == receipt.storage.generation else { return nil }
+        return taskSuggestions
+    }
+
+    /// - Input: explicit field/search/owner lifetime change.
+    /// - Output: cancelled read and absent old metadata.
+    /// - What: revoke only this local manual suggestion display.
+    /// - Dependencies: operation nonce and task cancellation.
+    func revokeTaskMetadata() {
+        taskMetadataOperation = UUID()
+        taskMetadataRead?.cancel()
+        taskMetadataRead = nil
+        taskMetadataStatus = .idle
+        taskSuggestions = nil
+    }
+
     /// - Input: the detached read's exact literal reference receipt.
     /// - Output: true only while both reference and chat receipts are still current.
     /// - What: bounded explicit display-time check; read failures deny presentation.
@@ -127,6 +203,7 @@ final class ManualGuideChooserSession: Identifiable {
     func close() {
         closed = true
         revokePreparation()
+        revokeTaskMetadata()
         browser.close()
     }
 }

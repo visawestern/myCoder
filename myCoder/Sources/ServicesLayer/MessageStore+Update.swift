@@ -41,6 +41,7 @@ extension MessageStore {
         guard !phases.isOrdinaryTerminalReserved(turn) else { return false }
         return deliverTerminalAssistantReply(for: turn, phases: phases, finish: finish) { row in
             row.pendingApprovals.removeAll()
+            if row.reasoningStartedAt != nil, row.reasoningEndedAt == nil { row.reasoningEndedAt = Date() }
             MessageResponseMergeLogic.finalizeStoppedResponse(
                 &row, streamingText: streamingText, placeholder: placeholder)
         }

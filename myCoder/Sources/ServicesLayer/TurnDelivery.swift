@@ -79,7 +79,8 @@ package enum TurnDelivery {
                       archive: ArchiveInjection = .disabled,
                       mcpTools: [MCPToolDescriptor] = [],
                       mcpUnavailable: [String] = [],
-                      contextMode: ContextMode? = nil) -> Instruction {
+                      contextMode: ContextMode? = nil,
+                      capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil) -> Instruction {
         // The captured context mode and workspace, not a lazy history window,
         // decide whether this is an ordinary chat without a selected project.
         let conversationFirst: Bool
@@ -101,7 +102,8 @@ package enum TurnDelivery {
         let contract = TurnToolContract(
             decision: baseDecision, message: message, route: route, agentMode: agentMode,
             profile: profile, size: sizeClass, goal: isGoalTurn, all: forceAllTools,
-            plannerUnavailable: plannerUnavailable, mcpTools: mcpTools)
+            plannerUnavailable: plannerUnavailable, mcpTools: mcpTools,
+            capturedMCPBindings: capturedMCPBindings)
         let tools = contract.tools
         let supported = baseDecision.instructions.filter {
             HarnessDecisionLogic.missingTools(requiredBy: [$0], tools: tools).isEmpty

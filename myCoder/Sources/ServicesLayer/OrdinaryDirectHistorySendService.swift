@@ -54,6 +54,7 @@ package struct PreparedOrdinaryDirectHistory {
     package let authoredProof: OrdinaryWireAuthoredProof
     package let systemPrompt: String
     package let dialect: OrdinaryWireHistory.Dialect
+    package let taskGuidance: TaskGuidanceFinalComposition.Prepared?
     let admittedInput: OrdinaryDirectHistoryInput
 
     /// - Input: original composer admission and exact installed store/phase owner.
@@ -116,6 +117,7 @@ package enum OrdinaryDirectHistorySendService {
                                 store: MessageStore, phases: TurnPhaseCenter,
                                 expectedScope: OrdinaryStoredHistoryScope? = nil,
                                 diagnostics: StreamDiagnostics.Sink? = nil,
+                                resolveGuidance: (@MainActor (OrdinaryStoredHistorySnapshot) throws -> TaskGuidanceFinalComposition.Prepared)? = nil,
                                 beforeCheckpoint: (@Sendable (OrdinaryWireHistory.TurnState) async throws -> Void)? = nil
     ) async throws -> PreparedOrdinaryDirectHistory {
         guard let userID = input.userID, !userID.isEmpty, let directory = input.directory,
@@ -141,13 +143,17 @@ package enum OrdinaryDirectHistorySendService {
               !snapshot.rejectedRecordedTurns.contains(where: { $0.isCurrent && $0.state == .inFlight }) else {
             throw OrdinaryDirectHistoryFailure.unresolvedPriorAttempt
         }
+        // Optional final guidance uses this same coherent ordinary snapshot.
+        // Resolve before projection or H05 binding; a refusal cannot dispatch.
+        let taskGuidance = try resolveGuidance?(snapshot)
+        let effectiveSystem = taskGuidance?.instruction.text ?? system
         let current = OrdinaryWireHistory.CurrentUser(sessionID: sessionID, rowID: userID,
             content: .init(modelText, parts: directParts.isEmpty ? nil : directParts.map(Self.ordinaryHistoryPart)))
         let boundary = OrdinaryStoredHistoryProjection.Boundary.persistedCurrentTurn(
             rawAuthoredText: input.rawAuthoredText, assistantID: assistantID,
             assistantPlaceholderBody: "", knownNotices: input.knownNotices)
         let projected = try await Self.projectOrdinaryHistory(snapshot: snapshot, scope: scope, currentUser: current,
-                                                              boundary: boundary, system: system, dialect: dialect)
+                                                              boundary: boundary, system: effectiveSystem, dialect: dialect)
         guard phases.isActive(turn), !Task.isCancelled, (store.dbBridge as? DatabaseBridge) === bridge,
               bridge.isOrdinaryWireOwnerCurrent(owner: scope.owner, expectedStorage: scope.storage),
               let binding = OrdinaryWirePresentationBinding(turn: turn, owner: scope.owner,
@@ -158,8 +164,8 @@ package enum OrdinaryDirectHistorySendService {
                                               store: store, authoredProof: projected.proof,
                                               diagnostics: diagnostics, beforeCheckpoint: beforeCheckpoint)
         return .init(projection: projected.projection, binding: binding, capture: capture,
-                     authoredProof: projected.proof, systemPrompt: system, dialect: dialect,
-                     admittedInput: input)
+                     authoredProof: projected.proof, systemPrompt: effectiveSystem, dialect: dialect,
+                     taskGuidance: taskGuidance, admittedInput: input)
     }
 
     /// - Input: immutable owner-validated snapshot and exact current wire body.

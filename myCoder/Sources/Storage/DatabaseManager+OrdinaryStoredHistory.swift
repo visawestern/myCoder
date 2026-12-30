@@ -155,6 +155,42 @@ extension DatabaseManager {
         }
     }
 
+    /// - Input: exact captured session/project/directory and prepared schema stamp.
+    /// - Output: saved raw mode, nil for a genuinely inherited mode, or explicit denial.
+    /// - What: read one owned session field without selected-chat inference or DDL.
+    /// - Dependencies: lifecycleLock, BINARY SQLite identity and requireOrdinaryStorage.
+    package func readOrdinaryHistoryContextMode(owner: OrdinaryStoredHistoryOwner,
+                                                 expectedStorage: LocalCommandStorageStamp) throws -> String? {
+        guard owner.isValid else { throw OrdinaryStoredHistoryReadError.invalidOwner }
+        return try lifecycleLock.withLock {
+            guard let connection = db else { throw DatabaseError.notInitialized }
+            try requireOrdinaryStorage(expectedStorage, on: connection)
+            var mode: String?
+            try connection.transaction(.deferred) {
+                try requireOrdinaryStorage(expectedStorage, on: connection)
+                let statement = try connection.prepare("""
+                    SELECT CAST(context_mode AS BLOB)
+                    FROM sessions WHERE id = ? COLLATE BINARY AND project_id = ? COLLATE BINARY
+                      AND directory = ? COLLATE BINARY AND typeof(id) = 'text'
+                      AND typeof(project_id) = 'text' AND typeof(directory) = 'text'
+                      AND typeof(context_mode) IN ('text', 'null')
+                    """, owner.sessionID, owner.storedProjectID, owner.storedDirectory)
+                guard let row = try statement.failableNext() else { throw OrdinaryStoredHistoryReadError.ownerNotFound }
+                guard row.count == 1, try statement.failableNext() == nil else {
+                    throw OrdinaryStoredHistoryReadError.invalidRecord
+                }
+                if let value = row[0] {
+                    guard let blob = value as? Blob, let text = String(bytes: blob.bytes, encoding: .utf8),
+                          text.utf8.elementsEqual(blob.bytes), !blob.bytes.contains(0)
+                    else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+                    mode = text
+                }
+            }
+            try requireOrdinaryStorage(expectedStorage, on: connection)
+            return mode
+        }
+    }
+
     /// A startup receipt rejects a replaced connection; the cookie also
     /// rejects a same-handle schema reset. No ownership or visit inference.
     /// - Input: Expected prepared connection receipt/cookie and actual connection.

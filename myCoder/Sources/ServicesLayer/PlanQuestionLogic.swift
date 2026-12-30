@@ -33,14 +33,21 @@ package struct PlanQuestion: Identifiable, Equatable, Sendable {
 }
 
 package struct PendingQuestionRequest: Equatable, Sendable {
+    package enum ReplyOrigin: Equatable, Sendable {
+        case existingRoute, capturedLocal
+    }
+
     package let requestID: String
     package let sessionID: String
     package let questions: [PlanQuestion]
+    package let replyOrigin: ReplyOrigin
 
-    package init(requestID: String, sessionID: String, questions: [PlanQuestion]) {
+    package init(requestID: String, sessionID: String, questions: [PlanQuestion],
+                 replyOrigin: ReplyOrigin = .existingRoute) {
         self.requestID = requestID
         self.sessionID = sessionID
         self.questions = questions
+        self.replyOrigin = replyOrigin
     }
 
     /// Binds an unbound question to a concrete chat session.
@@ -54,7 +61,7 @@ package struct PendingQuestionRequest: Equatable, Sendable {
     package func withSessionID(_ sessionID: String) -> PendingQuestionRequest {
         guard self.sessionID.isEmpty else { return self }
         return PendingQuestionRequest(
-            requestID: requestID, sessionID: sessionID, questions: questions
+            requestID: requestID, sessionID: sessionID, questions: questions, replyOrigin: replyOrigin
         )
     }
 }

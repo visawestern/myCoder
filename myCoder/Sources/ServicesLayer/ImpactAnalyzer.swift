@@ -405,6 +405,33 @@ package enum ImpactAnalyzer {
         if (try? store.counts().symbols == 0) == true {
             _ = try CodeIndexService.ensureIndexed(projectPath: projectPath, records: records)
         }
+        return try storedReport(store: store, projectPath: projectPath, message: message, query: query,
+                                intent: intent, semanticTerms: semanticTerms, depth: depth,
+                                maxDependents: maxDependents, removeMissing: true)
+    }
+
+    /// - Input: one admitted project scope, its own database and the actual impact query.
+    /// - Output: analysis of the existing graph or nil when it has not been indexed.
+    /// - What: outgoing context does not initialize, rebuild or prune any graph tables.
+    /// - Dependencies: DatabaseManager.existingDirectContextCodeIndex and shared graph projection.
+    package static func reportFromExistingGraph(scope: OrdinaryStoredHistoryScope, database: DatabaseManager,
+                                                projectPath: String, message: String, query: String,
+                                                intent: LocalQueryIntent?, semanticTerms: [String]) throws -> ImpactReport? {
+        guard scope.owner.storedDirectory.utf8.elementsEqual(projectPath.utf8),
+              !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let store = try database.existingDirectContextCodeIndex(scope) else { return nil }
+        return try storedReport(store: store, projectPath: projectPath, message: message, query: query,
+                                intent: intent, semanticTerms: semanticTerms, depth: 2, maxDependents: 12,
+                                removeMissing: false)
+    }
+
+    /// - Input: an existing graph reader, query, limits and explicit maintenance policy.
+    /// - Output: analysis from current files only.
+    /// - What: read the same graph projection in both routes; only legacy maintenance may prune.
+    /// - Dependencies: CodeIndexStore, active graph filtering and analyze.
+    private static func storedReport(store: CodeIndexStore, projectPath: String, message: String, query: String,
+                                     intent: LocalQueryIntent?, semanticTerms: [String], depth: Int,
+                                     maxDependents: Int, removeMissing: Bool) throws -> ImpactReport? {
         // Reuse the persisted graph instead of decoding every extraction and
         // rebuilding all edges. On myCoder that second build alone took tens
         // of seconds per preview (live audit 2026-11-11); the edges are built
@@ -430,8 +457,10 @@ package enum ImpactAnalyzer {
         }
         // Файл могли удалить мимо приложения (книга, п. 1.6): запись без файла
         // на диске не улика и вычищается из индекса.
-        let missing = activeStates.map(\.path).filter { !onDisk($0) }
-        if !missing.isEmpty { try? store.remove(paths: missing) }
+        if removeMissing {
+            let missing = activeStates.map(\.path).filter { !onDisk($0) }
+            if !missing.isEmpty { try? store.remove(paths: missing) } // best-effort: obsolete graph rows are already excluded.
+        }
         let activeFiles = Set(activeStates.map(\.path).filter(onDisk))
         let edges = try store.allEdges().filter {
             Self.isActiveNode($0.from, symbolsByID: symbolsByID, activeFiles: activeFiles)

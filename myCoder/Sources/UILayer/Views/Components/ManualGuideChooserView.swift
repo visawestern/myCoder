@@ -1,6 +1,7 @@
 import SwiftUI
 import MyCoderCore
 import MyCoderStorage
+import MyCoderServices
 
 /// Offscreen-only observation of the actual chooser's existing controls.
 /// No alternate read source, user palette or activation path.
@@ -10,6 +11,8 @@ struct ManualGuideChooserNativeFixture {
     let previewControl: @MainActor (Int64, UUID, PrimitiveButtonStyleConfiguration) -> Void
     let prepareControl: @MainActor (UUID, PrimitiveButtonStyleConfiguration) -> Void
     let preparedGeometry: @MainActor (UUID, CGSize) -> Void
+    let taskMetadataControl: (@MainActor (Bool, PrimitiveButtonStyleConfiguration) -> Void)?
+    let taskMetadataGeometry: (@MainActor (Int64, CGSize) -> Void)?
 
     /// - Input: synthetic palette and actual native control/layout observation.
     /// - Output: offscreen fixture only when this process is running tests.
@@ -18,12 +21,16 @@ struct ManualGuideChooserNativeFixture {
     init(palette: SkillCatalogReferencePalette,
          previewControl: @escaping @MainActor (Int64, UUID, PrimitiveButtonStyleConfiguration) -> Void,
          prepareControl: @escaping @MainActor (UUID, PrimitiveButtonStyleConfiguration) -> Void,
-         preparedGeometry: @escaping @MainActor (UUID, CGSize) -> Void) {
+         preparedGeometry: @escaping @MainActor (UUID, CGSize) -> Void,
+         taskMetadataControl: (@MainActor (Bool, PrimitiveButtonStyleConfiguration) -> Void)? = nil,
+         taskMetadataGeometry: (@MainActor (Int64, CGSize) -> Void)? = nil) {
         precondition(TestRunDetector.isRunningTests)
         self.palette = palette
         self.previewControl = previewControl
         self.prepareControl = prepareControl
         self.preparedGeometry = preparedGeometry
+        self.taskMetadataControl = taskMetadataControl
+        self.taskMetadataGeometry = taskMetadataGeometry
     }
 }
 
@@ -77,7 +84,9 @@ struct ManualGuideChooserView: View {
                 .onSubmit { perform { browser.search() } }
                 Button(title(.locSearch)) { perform { browser.search() } }
             }
+            taskMetadataControls
             ScrollView {
+                taskMetadataResults
                 if browser.pageStatus == .loading { ProgressView().controlSize(.small) }
                 else if let page = browser.page {
                     let revision = browser.pageRevision
@@ -102,6 +111,70 @@ struct ManualGuideChooserView: View {
         .frame(minWidth: 540, idealWidth: 670, minHeight: 420, idealHeight: 580)
         .onAppear { perform { browser.search() } }
         .onDisappear { session.close() }
+    }
+
+    /// - Input: existing explicit local search text and separately declared stack field.
+    /// - Output: a bounded metadata-only manual task search and inert edition identities.
+    /// - What: no automatic task search, body disclosure, install or authorization.
+    /// - Dependencies: existing localized labels, exact chooser session and owner.
+    @ViewBuilder private var taskMetadataControls: some View {
+        let local = SkillCatalogManualReferenceLabels.localized(session.language)
+        HStack {
+            TextField(local.stack, text: Binding(get: { session.taskStack }, set: { value in
+                guard session.allowsInteraction(currentOwner: currentOwner()) else { return }
+                session.editTaskStack(value)
+            }))
+            taskMetadataButton
+        }
+    }
+
+    /// - Input: actual visible manual form and optional synthetic primitive observation.
+    /// - Output: real localized explicit metadata search button.
+    /// - What: observe the same production action and actual enabled state; no alternate route.
+    /// - Dependencies: existing session, native primitive style fixture.
+    @ViewBuilder private var taskMetadataButton: some View {
+        let button = Button(indexLabels.suggestion) { session.searchTaskMetadata(currentOwner: currentOwner) }
+            .disabled(session.taskStack.isEmpty || browser.draft.text.isEmpty || session.taskMetadataStatus == .loading)
+            .accessibilityIdentifier("manual.guide.taskMetadata")
+        if let capture = fixture?.taskMetadataControl {
+            button.buttonStyle(ManualGuideTaskMetadataCaptureStyle(capture: capture))
+        } else { button }
+    }
+
+    /// - Input: actual manual task-search result and current owner.
+    /// - Output: independently scrollable metadata cards; stale visit not displayed.
+    /// - What: a bounded result cannot squeeze the existing chooser out of its sheet.
+    /// - Dependencies: existing exact view visit and published task metadata.
+    @ViewBuilder private var taskMetadataResults: some View {
+        let local = SkillCatalogManualReferenceLabels.localized(session.language)
+        if session.taskMetadataStatus == .loading { ProgressView().controlSize(.small) }
+        else if canDisplayPrepared(), let suggestions = session.displayedTaskMetadata(currentOwner: currentOwner()) {
+            Text(verbatim: indexLabels.currentAtRead + " · " + indexLabels.checksNotLoaded).font(.caption)
+            if suggestions.isEmpty { Text(verbatim: title(.locSkillCatalogNoMatches)).font(.caption) }
+            ForEach(suggestions, id: \.edition.editionID) { item in
+                taskMetadataCard(item, labels: local)
+            }
+        } else if session.taskMetadataStatus == .unavailable { Text(verbatim: labels.unavailable).font(.caption) }
+    }
+
+    /// - Input: one exact manually suggested metadata edition and localized field labels.
+    /// - Output: literal source/version/digest and observed query topics, no action control.
+    /// - What: display-only metadata, no rendered link, unselected body or selection.
+    /// - Dependencies: exact stored edition projection.
+    @ViewBuilder private func taskMetadataCard(_ item: TaskGuidanceMetadataShortlist.Suggestion,
+                                                labels: SkillCatalogManualReferenceLabels) -> some View {
+        let rendered = VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: item.title ?? item.edition.guideID).bold()
+            Text(verbatim: item.edition.guideID + " · " + item.edition.versionLabel)
+            Text(verbatim: item.edition.sourceOrigin + " · " + item.edition.sourceLocator)
+            Text(verbatim: indexLabels.sourceRevision + ": " + item.edition.sourceRevision)
+            Text(verbatim: "SHA-256 " + item.edition.bodySHA256)
+            Text(verbatim: labels.task + ": " + item.matchedTopics.map(\.token).joined(separator: ", "))
+            if let stack = item.exactDeclaredStack { Text(verbatim: labels.stack + ": " + stack) }
+        }.font(.caption).textSelection(.enabled)
+        if let capture = fixture?.taskMetadataGeometry {
+            rendered.onGeometryChange(for: CGSize.self) { $0.size } action: { capture(item.edition.editionID, $0) }
+        } else { rendered }
     }
 
     /// - Input: actual current history metadata for this visible guide.
@@ -213,6 +286,7 @@ struct ManualGuideChooserView: View {
     private func perform(_ action: () -> Void) {
         guard session.allowsInteraction(currentOwner: currentOwner()) else { return }
         session.revokePreparation()
+        session.revokeTaskMetadata()
         action()
     }
 
@@ -233,6 +307,23 @@ struct ManualGuideChooserView: View {
     /// - What: never translates or interprets selected reference content.
     /// - Dependencies: AppLocalization.
     private func title(_ key: AppLocalizationKey) -> String { AppLocalization.string(key, language: session.language) }
+}
+
+/// Same real task-search button, capturing enabled state only for the existing offscreen fixture.
+@MainActor
+private struct ManualGuideTaskMetadataCaptureStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    let capture: @MainActor (Bool, PrimitiveButtonStyleConfiguration) -> Void
+
+    /// - Input: native production button configuration and inherited enabled state.
+    /// - Output: unchanged label with optional synthetic observation.
+    /// - What: the test triggers the existing action, never a bypass.
+    /// - Dependencies: SwiftUI primitive button style.
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onAppear { capture(enabled, configuration) }
+            .onChange(of: enabled) { _, value in capture(value, configuration) }
+    }
 }
 
 @MainActor

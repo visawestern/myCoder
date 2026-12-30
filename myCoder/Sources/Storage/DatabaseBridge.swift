@@ -531,7 +531,8 @@ package final class DatabaseBridge: ObservableObject, Sendable {
                         sendInfo: message.sendInfo,
                         contextSummary: message.contextSummary,
                         wasInterrupted: message.wasInterrupted,
-                        recordedLocalPreparationAttempts: message.role == .assistant ? message.recordedLocalPreparationAttempts : nil
+                        recordedLocalPreparationAttempts: message.role == .assistant ? message.recordedLocalPreparationAttempts : nil,
+                        directWaitingProviderText: message.role == .assistant ? message.directWaitingProviderText : nil
                     ),
                     isFinished: message.isFinished
                 )

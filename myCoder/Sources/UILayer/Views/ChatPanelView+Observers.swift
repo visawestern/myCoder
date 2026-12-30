@@ -282,7 +282,7 @@ extension ChatPanelView {
             .onReceive(NotificationCenter.default.publisher(
                 for: .submitPlanQuestionAnswers, object: appState.environment)) { notification in
                 guard let answers = notification.userInfo?["answers"] as? [[String]] else { return }
-                submitQuestionAnswers(answers)
+                submitQuestionAnswers(answers, expectedRequestID: notification.userInfo?["requestID"] as? String)
             }
             .onReceive(NotificationCenter.default.publisher(
                 for: .localToolApprovalResolved, object: appState.environment)) { notification in

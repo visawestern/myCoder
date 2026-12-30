@@ -91,6 +91,19 @@ struct OrdinarySummaryPhysicalRouteTests {
         #expect(wire.bodies.value.count == 1)
     }
 
+    @Test("Late host refusal at the exact physical claim consumes no request or permit")
+    func lateHostAuthorizationDoesNotClaim() throws {
+        let fixture = try fixture()
+        let endpoint = try #require(URL(string: DirectRequestDispatch.completionURL(goodBase)))
+        try fixture.permit.authorize()
+        #expect(throws: DirectRouteInvalidated.self) {
+            try fixture.physical.claim(actualBody: fixture.body, url: endpoint,
+                                       authorizeDispatch: { throw DirectRouteInvalidated() })
+        }
+        #expect(!fixture.physical.wasClaimed && !fixture.permit.wasClaimed)
+        #expect(fixture.permit.physicalClaim == nil && fixture.physical.verifiedResponse == nil)
+    }
+
     @Test func sameBodyOnWrongURLIsDeniedAndCannotBeRetriedWithSamePermit() async throws {
         let fixture = try fixture()
         let wire = Wire(), defaults = TestDefaults("ordinary-summary-url-wrong")

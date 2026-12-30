@@ -5,6 +5,22 @@ import Testing
 
 @Suite("Interrupted project handoff")
 struct ProjectContinuationEvidenceTests {
+    @Test func oldWaitingStatusIsNotEvidenceButExactProviderReceiptSurvives() throws {
+        let waiting = "Waiting for Synthetic to respond…"
+        let stop = AppLocalization.string(.locGenerationStopped, language: .english)
+        let old = Message(role: .assistant, content: waiting, parts: [.text(waiting)],
+                          reasoning: "synthetic reasoning", isFinished: true, wasInterrupted: true)
+        let oldDraft = try #require(ProjectContinuationEvidence.fragment(old))
+        #expect(!oldDraft.contains(waiting) && oldDraft.contains("synthetic reasoning"))
+        var live = Message(role: .assistant, content: waiting, isStreaming: true, reasoning: "synthetic reasoning")
+        live.setDirectEngineText(waiting, matchingWaitingBody: waiting)
+        MessageResponseMergeLogic.finalizeStoppedResponse(&live, streamingText: "", placeholder: stop)
+        #expect(live.content == waiting && live.directWaitingProviderText == waiting)
+        let realDraft = try #require(ProjectContinuationEvidence.fragment(live))
+        #expect(realDraft.contains("Visible draft: " + waiting))
+        #expect(!realDraft.contains("synthetic reasoning"))
+    }
+
     @Test func exactProjectSearch() throws {
         let fixture = try Fixture()
         defer { fixture.discard() }
@@ -15,7 +31,8 @@ struct ProjectContinuationEvidenceTests {
         let scope = try #require(ProjectContinuationEvidence.projectSearchScope(
             session: owner, registeredProjects: projects, workingDirectory: root, isProjectless: false))
         let search = "find \(root) -not -name .DS_Store 2>/dev/null; echo \"---END---\""
-        for command in [search, "find . -type f", "find \(root) -type f 2>/dev/null"] {
+        for command in [search, "find . -maxdepth 2 -type f -name '*.swift' -print",
+                        "find . -name .git -prune -o -type f -iname \"*.md\" -print 2>/dev/null", "find . -type f", "find \(root) -type f 2>/dev/null"] {
             let call = WebToolCall(name: "run_command", arguments: ["command": command])
             #expect(WebToolAccessGate.permission(for: call, accessLevel: .askBeforeChanges,
                 projectRoot: root, projectSearchScope: scope, afterExternalRead: true) == .allow)
@@ -27,7 +44,8 @@ struct ProjectContinuationEvidenceTests {
         #expect(WebToolAccessGate.permission(for: alias, accessLevel: .askBeforeChanges,
             projectRoot: root, projectSearchScope: scope, afterExternalRead: true) == .allow)
         for command in ["find \(root) -type f 2>/dev/null; echo \"---\"; ls -la /tmp/ | head -30",
-                        "find /tmp -type f", search + "; touch x", "find . -delete", "find . -exec echo {} +",
+                        "find /tmp -type f", search + "; touch x", "find . -delete", "find . -name *",
+                        "find . -type f -fprint out", "find . -name \"$(touch x)\"", "find . -exec echo {} +",
                         "find . -type f 2>/dev/null.extra", "find . -type f\ncat ../secret"] {
             let call = WebToolCall(name: "run_command", arguments: ["command": command])
             #expect(WebToolAccessGate.permission(for: call, accessLevel: .askBeforeChanges,
@@ -41,6 +59,65 @@ struct ProjectContinuationEvidenceTests {
             #expect(WebToolAccessGate.permission(for: call, accessLevel: .fullAccess,
                 projectRoot: root, projectSearchScope: scope, afterExternalRead: true) == .requireApproval)
         }
+    }
+
+    @Test func exactFindArgumentsAndOutputOptions() throws {
+        let fixture = try Fixture()
+        defer { fixture.discard() }
+        let registered = ProjectRegistryEntry(path: fixture.project.path)
+        let root = registered.path
+        let owner = ChatSession(id: "project-A", directory: root)
+        let scope = try #require(ProjectContinuationEvidence.projectSearchScope(
+            session: owner, registeredProjects: [registered], workingDirectory: root, isProjectless: false))
+        let call = WebToolCall(name: "Bash", arguments: [
+            "cmd": "find . -maxdepth 2 -type f -name '*.swift' -print 2>/dev/null; echo \"---END---\"",
+            "background": "false"
+        ])
+        let invocation = try #require(ProjectContinuationEvidence.projectSearchInvocation(
+            call, scope: scope, workingDirectory: root))
+        #expect(ProjectContinuationEvidence.ProjectSearchInvocation.executable == "/usr/bin/find")
+        #expect(invocation.arguments == ["-P", ".", "-xdev", "-maxdepth", "2", "-type", "f", "-name", "*.swift", "-print"])
+        #expect(invocation.suppressesStandardError)
+        #expect(invocation.appendsEndMarker)
+        #expect(invocation.matches(sessionID: owner.id, workingDirectory: root))
+        #expect(!invocation.matches(sessionID: "project-B", workingDirectory: root))
+    }
+
+    @Test func absoluteFindPathRequiresRegisteredBytesNotUnicodeEquivalence() throws {
+        let fixture = try Fixture()
+        defer { fixture.discard() }
+        let directory = fixture.base.appendingPathComponent("Project-K", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let registered = ProjectRegistryEntry(path: directory.path)
+        let root = registered.path
+        let owner = ChatSession(id: "project-A", directory: root)
+        let scope = try #require(ProjectContinuationEvidence.projectSearchScope(
+            session: owner, registeredProjects: [registered], workingDirectory: root, isProjectless: false))
+        let alternate = String(root.dropLast()) + "\u{212A}"
+        #expect(root == alternate)
+        #expect(!root.utf8.elementsEqual(alternate.utf8))
+        let call = WebToolCall(name: "run_command", arguments: ["command": "find " + alternate])
+        #expect(ProjectContinuationEvidence.projectSearchInvocation(
+            call, scope: scope, workingDirectory: root) == nil)
+    }
+
+    @Test func staleFindInvocationDoesNotStartAProcess() async throws {
+        let fixture = try Fixture()
+        defer { fixture.discard() }
+        let registered = ProjectRegistryEntry(path: fixture.project.path)
+        let root = registered.path
+        let owner = ChatSession(id: "project-A", directory: root)
+        let scope = try #require(ProjectContinuationEvidence.projectSearchScope(
+            session: owner, registeredProjects: [registered], workingDirectory: root, isProjectless: false))
+        let call = WebToolCall(name: "run_command", arguments: ["command": "find . -type f"])
+        let invocation = try #require(ProjectContinuationEvidence.projectSearchInvocation(
+            call, scope: scope, workingDirectory: root))
+        try FileManager.default.moveItem(at: fixture.project, to: fixture.base.appendingPathComponent("old-project"))
+        try FileManager.default.createSymbolicLink(at: fixture.project, withDestinationURL: fixture.home)
+        let center = BackgroundCommandCenter()
+        let started = await center.startProjectSearch(invocation, workingDirectory: root, sessionID: owner.id)
+        #expect(started == nil)
+        #expect(await center.snapshot().isEmpty)
     }
 
     @Test func ownerAndActualDirectoryMustAgree() throws {
@@ -155,12 +232,16 @@ struct ProjectContinuationEvidenceTests {
             workingDirectory: root, isProjectless: false))
         try Data("inside".utf8).write(to: fixture.project.appendingPathComponent("inside.txt"))
         try Data("outside".utf8).write(to: fixture.home.appendingPathComponent("outside.txt"))
+        try FileManager.default.createSymbolicLink(at: fixture.project.appendingPathComponent("outside-link"),
+                                                   withDestinationURL: fixture.home)
         let services = ToolRuntimeServices()
         var executor = ProjectWebToolExecutor(projectRoot: root, sessionId: owner.id,
             accessLevel: .askBeforeChanges, homeDirectory: fixture.home, services: services)
         executor.projectSearchScope = scope
         executor.untrustedSources.record("web_fetch:fixture.invalid")
-        let command = WebToolCall(name: "run_command", arguments: ["command": "find . -type f 2>/dev/null; echo \"---END---\""])
+        let command = WebToolCall(name: "run_command", arguments: [
+            "command": "find . -maxdepth 2 -type f -name '*.txt' -print 2>/dev/null; echo \"---END---\""
+        ])
         let phases = TurnPhaseCenter()
         let turn = phases.begin(sessionID: owner.id, assistantID: "physical-fixture")
         let presenter = ScopePresenter()

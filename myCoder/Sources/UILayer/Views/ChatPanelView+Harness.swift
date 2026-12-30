@@ -32,7 +32,8 @@ extension ChatPanelView {
         mcpTools: [MCPToolDescriptor] = [],
         mcpUnavailable: [String] = [],
         contextMode: ContextMode? = nil,
-        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil
     ) -> TurnDelivery.Instruction {
         TurnDelivery.build(
             route: route,
@@ -52,7 +53,8 @@ extension ChatPanelView {
             archive: .automatic(archive),
             mcpTools: mcpTools,
             mcpUnavailable: mcpUnavailable,
-            contextMode: contextMode
+            contextMode: contextMode,
+            capturedMCPBindings: capturedMCPBindings
         )
     }
 
@@ -63,7 +65,8 @@ extension ChatPanelView {
     /// - Dependencies: turnInstruction, existing captured preparation and AppState.
     @MainActor func directSendInstruction(prepared: DirectSendPreparationResult, message: String,
                                            localPlan: LocalQueryPlanResult?, fullWindowTokens: Int,
-                                           mcpTools: [MCPToolDescriptor], mcpUnavailable: [String]) -> TurnDelivery.Instruction {
+                                           mcpTools: [MCPToolDescriptor], mcpUnavailable: [String],
+                                           capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil) -> TurnDelivery.Instruction {
         ChatPanelView.turnInstruction(
             route: prepared.capturedRoute.route,
             userRules: prepared.capturedParameters.systemPrompt ?? "",
@@ -80,7 +83,8 @@ extension ChatPanelView {
             interactionMode: appState.settings.interactionMode,
             mcpTools: mcpTools,
             mcpUnavailable: mcpUnavailable,
-            contextMode: prepared.collectionMode
+            contextMode: prepared.collectionMode,
+            capturedMCPBindings: capturedMCPBindings
         )
     }
 

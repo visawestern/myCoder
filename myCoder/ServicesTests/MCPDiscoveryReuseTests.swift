@@ -81,6 +81,88 @@ struct MCPDiscoveryReuseTests {
         _ = await runtime.discover(servers: [])
     }
 
+    @Test("Captured discovery pins the same tool to one actual connection; a replacement cannot borrow it")
+    func capturedDiscoveryRejectsSameSchemaReplacement() async throws {
+        let firstLog = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let secondLog = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            try? FileManager.default.removeItem(at: firstLog) // best-effort: fixture-owned log
+            try? FileManager.default.removeItem(at: secondLog) // best-effort: fixture-owned log
+        }
+        let runtime = LiveMCPRuntime()
+        let first = await runtime.discoverBound(servers: [server(firstLog)])
+        let bound = try #require(first.bindings.first)
+        #expect(first.tools == [bound.descriptor])
+        let name = bound.descriptor.qualifiedName
+        #expect(runtime.capturedMCPBinding(forExactName: name) == bound)
+        #expect(runtime.capturedMCPBinding(forExactName: name + " ") == nil)
+        let call = WebToolCall(name: name, arguments: [:])
+        #expect(try runtime.callCapturedMCP(bound, call: call).hasPrefix("call-"))
+        let second = await runtime.discoverBound(servers: [server(secondLog)])
+        let replacement = try #require(second.bindings.first)
+        #expect(replacement.descriptor == bound.descriptor)
+        #expect(replacement.connection.incarnation != bound.connection.incarnation)
+        #expect(throws: LiveMCPRuntime.CapturedCallRefusal.staleBinding) {
+            try runtime.callCapturedMCP(bound, call: call)
+        }
+        #expect(try methods(firstLog).filter { $0 == "tools/call" }.count == 1)
+        #expect(try methods(secondLog).filter { $0 == "tools/call" }.isEmpty)
+        #expect(try runtime.callCapturedMCP(replacement, call: call).hasPrefix("call-"))
+        _ = await runtime.discoverBound(servers: [])
+        #expect(runtime.capturedMCPBinding(forExactName: name) == nil)
+        #expect(throws: LiveMCPRuntime.CapturedCallRefusal.staleBinding) {
+            try runtime.callCapturedMCP(replacement, call: call)
+        }
+        #expect(try methods(secondLog).filter { $0 == "tools/call" }.count == 1)
+    }
+
+    @Test("Canonically equivalent but byte-distinct environment configuration replaces the actual same-schema session")
+    func byteDistinctConfigCannotReuseCapturedSession() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) } // best-effort: fixture-owned log
+        let runtime = LiveMCPRuntime()
+        let entry = server(file)
+        let oldMarker = "e\u{301}"
+        let newMarker = "é"
+        let oldConfig = MCPServerEntry(id: entry.id, name: entry.name, command: entry.command,
+            isEnabled: true, args: entry.args, env: entry.env.merging(["MCP_SYNTHETIC_MARKER": oldMarker]) { _, value in value })
+        let newConfig = MCPServerEntry(id: entry.id, name: entry.name, command: entry.command,
+            isEnabled: true, args: entry.args, env: entry.env.merging(["MCP_SYNTHETIC_MARKER": newMarker]) { _, value in value })
+        #expect(oldConfig == newConfig)
+        #expect(!oldMarker.utf8.elementsEqual(newMarker.utf8))
+        let initial = await runtime.discoverBound(servers: [oldConfig])
+        let captured = try #require(initial.bindings.first)
+        let replaced = await runtime.discoverBound(servers: [newConfig])
+        let replacement = try #require(replaced.bindings.first)
+        #expect(initial.tools == replaced.tools)
+        #expect(captured.connection.incarnation != replacement.connection.incarnation)
+        let call = WebToolCall(name: captured.descriptor.qualifiedName, arguments: [:])
+        #expect(throws: LiveMCPRuntime.CapturedCallRefusal.staleBinding) {
+            try runtime.callCapturedMCP(captured, call: call)
+        }
+        #expect(try methods(file).filter { $0 == "tools/call" }.isEmpty)
+        #expect(try runtime.callCapturedMCP(replacement, call: call).hasPrefix("call-"))
+        _ = await runtime.discoverBound(servers: [])
+        let requests = try methods(file)
+        #expect(requests.filter { $0 == "initialize" }.count == 2)
+        #expect(requests.filter { $0 == "tools/list" }.count == 2)
+        #expect(requests.filter { $0 == "tools/call" }.count == 1)
+    }
+
+    @Test("An unchanged same-session refresh preserves the exact captured catalog witness")
+    func capturedRefreshKeepsWitness() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) } // best-effort: fixture-owned log
+        let runtime = LiveMCPRuntime(cacheLifetime: .zero)
+        let entry = server(file)
+        let initial = await runtime.discoverBound(servers: [entry])
+        let refreshed = await runtime.discoverBound(servers: [entry])
+        #expect(initial.bindings.count == 1)
+        #expect(initial.bindings == refreshed.bindings)
+        _ = await runtime.discoverBound(servers: [])
+        #expect(try methods(file) == ["initialize", "notifications/initialized", "tools/list", "tools/list"])
+    }
+
     @Test("40 инструментов занимают одну строку MCP в консоли и 40 схем в запросе")
     func catalogSummary() throws {
         var tools: [MCPToolDescriptor] = []

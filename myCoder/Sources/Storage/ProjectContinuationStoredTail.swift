@@ -28,6 +28,7 @@ package struct ProjectContinuationStoredTail: Sendable {
                 left.id.utf8.elementsEqual(right.id.utf8) && left.role == right.role
                     && left.content.utf8.elementsEqual(right.content.utf8)
                     && left.reasoning.utf8.elementsEqual(right.reasoning.utf8)
+                    && left.directWaitingProviderText.map { Data($0.utf8) } == right.directWaitingProviderText.map { Data($0.utf8) }
                     && left.isFinished == right.isFinished && left.isStreaming == right.isStreaming
                     && left.wasInterrupted == right.wasInterrupted
                     && left.parts.count == right.parts.count
@@ -306,7 +307,8 @@ private enum ProjectContinuationTailSQL {
         let decoded = MessageMetadataCodec.decode(metadata)
         return Message(id: id, role: role, content: try text(fields[2]), isStreaming: streaming == 1, reasoning: reasoning,
                        isFinished: finished == 1, wasInterrupted: decoded.wasInterrupted,
-                       timestamp: Date(timeIntervalSince1970: TimeInterval(created)))
+                       timestamp: Date(timeIntervalSince1970: TimeInterval(created)),
+                       directWaitingProviderText: decoded.directWaitingProviderText)
     }
 
     /// - Input: one already admitted assistant row and its owner.

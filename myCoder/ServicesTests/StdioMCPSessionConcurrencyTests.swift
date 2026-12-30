@@ -92,9 +92,13 @@ struct StdioMCPSessionConcurrencyTests {
         defer { session.terminate() }
         let completed = DispatchGroup()
         let results = Mutex<[MCPCallError]>([])
+        // This fixture blocks in a synchronous RPC. Give it a dedicated
+        // caller rather than competing for a global worker with other suites.
+        let callerStarted = DispatchSemaphore(value: 0)
         completed.enter()
-        DispatchQueue.global().async {
+        Thread.detachNewThread {
             defer { completed.leave() }
+            callerStarted.signal()
             do {
                 _ = try session.callTool(name: "echo", arguments: [:])
             } catch let error as MCPCallError {
@@ -103,11 +107,14 @@ struct StdioMCPSessionConcurrencyTests {
                 Issue.record("Unexpected fixture error: \(error)")
             }
         }
+        try #require(callerStarted.wait(timeout: .now() + 3) == .success,
+                     "The fixture's dedicated caller did not start")
         let startDeadline = ContinuousClock.now + .seconds(3)
         while !FileManager.default.fileExists(atPath: marker.path), ContinuousClock.now < startDeadline {
-            Thread.sleep(forTimeInterval: 0.01)
+            if completed.wait(timeout: .now() + 0.01) == .success { break }
         }
-        try #require(FileManager.default.fileExists(atPath: marker.path), "Fixture never read the request")
+        try #require(FileManager.default.fileExists(atPath: marker.path),
+                     "Fixture never read the request; early RPC errors: \(results.withLock { $0 })")
 
         session.terminate()
         let returned = completed.wait(timeout: .now() + 2)

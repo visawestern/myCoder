@@ -2,6 +2,12 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+/// Context assembly with an admitted saved-chat scope is not index maintenance.
+package enum TurnContextGraphRead: Sendable {
+    case maintenance
+    case owned(database: DatabaseManager, scope: OrdinaryStoredHistoryScope?)
+}
+
 /// Evidence that belongs to EVERY turn but was missing from the pack:
 /// the project's own instructions (AGENTS.md / PERCH.md / CLAUDE.md), the
 /// skill whose SKILL.md actually matches the request, and the real code-graph
@@ -169,34 +175,28 @@ package enum TurnEvidence {
     package static func graph(projectPath: String,
                       query: String,
                       records: [FileIndexRecord],
-                      focusTerms: [String] = [], language: AppLanguage = .russian) throws -> ContextSection {
-        let records = PointContextIndexLogic.reconciled(records, projectPath: projectPath)
+                      focusTerms: [String] = [], language: AppLanguage = .russian,
+                      graphRead: TurnContextGraphRead = .maintenance) throws -> ContextSection {
+        let evidence = try graphEvidence(projectPath: projectPath, query: query, records: records,
+                                         focusQuery: graphFocusQuery(focusTerms), graphRead: graphRead)
+        let records = evidence.records
         guard !records.isEmpty else { return ContextSection(title: ContextSection.codeGraphTitle, body: "") }
-        var hits = try CodeIndexService.search(
-            projectPath: projectPath,
-            query: query,
-            limit: maxGraphHits,
-            records: records
-        )
-        let focusQuery = graphFocusQuery(focusTerms)
-        if hits.isEmpty, !focusQuery.isEmpty {
-            hits = try CodeIndexService.search(
-                projectPath: projectPath,
-                query: focusQuery,
-                limit: maxGraphHits,
-                records: records
-            )
-        }
+        let hits = evidence.hits ?? []
         guard !hits.isEmpty else {
             // Проект может состоять из файлов без извлекаемых символов под
             // этот запрос (standalone HTML и т.п.): показываем совпавшие
             // файлы индекса вместо честного, но бесполезного «граф пуст».
             let files = graphFallbackFiles(query: query, records: records)
+            let unavailable = evidence.hits == nil
+            let gap = language == .russian ? "Граф отсутствует или устарел." : "Code graph is missing or stale."
             guard !files.isEmpty else {
-                return ContextSection(title: ContextSection.codeGraphTitle, body: language == .russian ? "нет символов, подходящих под запрос" : "No matching symbols.")
+                let body = unavailable ? gap : (language == .russian ? "нет символов, подходящих под запрос" : "No matching symbols.")
+                return ContextSection(title: ContextSection.codeGraphTitle, body: body)
             }
-            var lines = [language == .russian ? "Символы по запросу не найдены в графе; файлы индекса, совпадающие с запросом:"
-                : "No matching graph symbols. Matching indexed files:"]
+            let filesHeading = language == .russian ? "Подходящие файлы индекса:" : "Matching indexed files:"
+            var lines = [unavailable ? gap + " " + filesHeading
+                : (language == .russian ? "Символы по запросу не найдены в графе; файлы индекса, совпадающие с запросом:"
+                    : "No matching graph symbols. Matching indexed files:")]
             lines.append(contentsOf: files.map { "- file \($0.path)" })
             return ContextSection(title: ContextSection.codeGraphTitle, body: lines.joined(separator: "\n"))
         }
@@ -213,6 +213,37 @@ package enum TurnEvidence {
             }
         }
         return ContextSection(title: ContextSection.codeGraphTitle, body: lines.joined(separator: "\n"))
+    }
+
+    /// - Input: project root, file index, queries and the explicit read/maintenance route.
+    /// - Output: live records and matching graph hits (nil means no fresh graph).
+    /// - What: only standalone maintenance may prune or rebuild; outgoing context reads its admitted database.
+    /// - Dependencies: PointContextIndexLogic, CodeIndexService and DatabaseManager.
+    private static func graphEvidence(projectPath: String, query: String, records: [FileIndexRecord],
+                                      focusQuery: String, graphRead: TurnContextGraphRead)
+        throws -> (records: [FileIndexRecord], hits: [CodeSearchHit]?) {
+        switch graphRead {
+        case .maintenance:
+            let live = PointContextIndexLogic.reconciled(records, projectPath: projectPath)
+            guard !live.isEmpty else { return (live, []) }
+            var hits = try CodeIndexService.search(projectPath: projectPath, query: query,
+                                                   limit: maxGraphHits, records: live)
+            if hits.isEmpty, !focusQuery.isEmpty {
+                hits = try CodeIndexService.search(projectPath: projectPath, query: focusQuery,
+                                                   limit: maxGraphHits, records: live)
+            }
+            return (live, hits)
+        case .owned(let database, let scope):
+            guard !records.isEmpty else { return ([], []) }
+            guard let scope, scope.owner.storedDirectory.utf8.elementsEqual(projectPath.utf8)
+            else { throw OrdinaryStoredHistoryReadError.invalidOwner }
+            try database.requirePreparedDirectProjectMemory(scope)
+            let live = OwnedPointGraphFiles.reconciled(records, projectPath: projectPath)
+            guard !live.isEmpty else { return (live, []) }
+            let hits = try database.searchExistingDirectContextGraph(scope, records: live, query: query,
+                                                                    focusQuery: focusQuery, limit: maxGraphHits)
+            return (live, hits)
+        }
     }
 
     /// F3: запасной запрос графа из имён кандидатов.

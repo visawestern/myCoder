@@ -10,16 +10,16 @@ extension ChatPanelView {
     /// Подключить MCP-серверы для эмулированного маршрута.
     ///
     /// - Input: `route` — транспорт хода; `sessionID` — чат (для консоли).
-    /// - Output: живые дескрипторы тулов и строки недоступных серверов
-    ///   с причинами; для native-маршрутов — пусто.
+    /// - Output: живые дескрипторы, свидетели того же обнаружения и строки
+    ///   недоступных серверов с причинами; для native-маршрутов — пусто.
     /// - What: серверы из `mcp.json` подключаются ОДИН раз на сессию
     ///   рантайма параллельно с таймаутом на сервер; медленный сервер не
     ///   блокирует остальные и честно попадает в unavailable.
     /// - Dependencies: `LiveMCPRuntime`, `AgentResourcesLoader`, `ChatConsoleLog`.
     package func discoverMCPForRoute(
         _ route: SendRoute, sessionID: String?
-    ) async -> (tools: [MCPToolDescriptor], unavailable: [String]) {
-        let result = await Self.mcpCatalog(for: route, mcp: appState.environment.toolServices.mcp)
+    ) async -> (tools: [MCPToolDescriptor], bindings: [CapturedTurnToolAdmission.MCPBinding], unavailable: [String]) {
+        let result = await Self.mcpCatalogWithBindings(for: route, mcp: appState.environment.toolServices.mcp)
         if !result.unavailable.isEmpty {
             await appState.environment.console.record(
                 sessionID,
@@ -36,16 +36,28 @@ extension ChatPanelView {
     nonisolated package static func mcpCatalog(
         for route: SendRoute, mcp: LiveMCPRuntime
     ) async -> (tools: [MCPToolDescriptor], unavailable: [String]) {
+        let result = await mcpCatalogWithBindings(for: route, mcp: mcp)
+        // Preview projects only the existing descriptor catalog, not execution authority.
+        return (result.tools, result.unavailable)
+    }
+
+    /// - Input: actual route and its already selected runtime.
+    /// - Output: descriptors and original witnesses returned by a single discovery transaction.
+    /// - What: retain the connection evidence instead of resolving advertised names later.
+    /// - Dependencies: LiveMCPRuntime.discoverBound, AgentResourcesLoader.
+    private nonisolated static func mcpCatalogWithBindings(
+        for route: SendRoute, mcp: LiveMCPRuntime
+    ) async -> (tools: [MCPToolDescriptor], bindings: [CapturedTurnToolAdmission.MCPBinding], unavailable: [String]) {
         switch route {
         case .openAICompatible:
             let servers = AgentResourcesLoader.loadMCPServers().filter(\.isEnabled)
-            let discovered = await mcp.discover(servers: servers)
+            let discovered = await mcp.discoverBound(servers: servers)
             let unavailable = discovered.failures.keys.sorted().map { serverID in
                 "\(serverID) (\(discovered.failures[serverID] ?? ""))"
             }
-            return (discovered.tools, unavailable)
+            return (discovered.tools, discovered.bindings, unavailable)
         default:
-            return ([], [])
+            return ([], [], [])
         }
     }
 

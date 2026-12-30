@@ -28,7 +28,8 @@ extension ChatPanelView {
         userTimeline: TurnTimeline? = nil,
         projectContinuationHandoff: ProjectContinuationHandoff? = nil,
         projectContinuationNotice: Message? = nil,
-        ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil
+        ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil,
+        ordinaryGuidance: OrdinaryTaskGuidanceHostInput? = nil, capturedToolRoot: String? = nil
     ) async {
         let baseURL = primary.baseURL
         let apiKey = primary.apiKey
@@ -44,6 +45,8 @@ extension ChatPanelView {
         defer { rotationPresentation.release(turn: turn) }
         var ordinaryPresentation: OrdinaryWirePresentationBinding?
         var ordinaryPreparationRefused = false
+        // Eligible normal guidance never starts the point-context loader.
+        // A stale refusal must not end a successor's session-keyed compilation.
         defer {
             if !ordinaryPreparationRefused, Task.isCancelled,
                phases.committedOrdinaryTerminalState(for: turn) == nil {
@@ -73,6 +76,16 @@ extension ChatPanelView {
             providers: appState.serverProviders, customProviders: appState.customProviders))
         let preparedOrdinary: PreparedOrdinaryDirectHistory?
         let msgs: [DirectChatMessage]
+        let finalGuidanceReport: ContextAssemblyReport?
+        let resolveGuidance: (@MainActor (OrdinaryStoredHistorySnapshot) throws -> TaskGuidanceFinalComposition.Prepared)?
+        if let ordinaryGuidance {
+            resolveGuidance = { snapshot in
+                try ordinaryGuidance.resolve(panel: self, primary: primary, snapshot: snapshot,
+                    turn: turn, phases: phases, instruction: instruction, nativeTools: nativeTools)
+            }
+        } else {
+            resolveGuidance = nil
+        }
         if case .ordinary(let ordinaryHistoryInput) = historyAdmission {
             do {
                 guard finishesTurn, !preparation.onlyCurrentRequest, let ordinaryPredecessorScope,
@@ -81,12 +94,39 @@ extension ChatPanelView {
                 let complete = try await OrdinaryDirectHistorySendService.prepare(ordinaryHistoryInput, turn: turn,
                     modelText: modelText, directParts: directParts, system: instruction.text,
                     dialect: nativeTools == nil ? .text : .native, bridge: appState.databaseBridge,
-                    store: messageStore, phases: phases, expectedScope: ordinaryPredecessorScope, diagnostics: .live)
+                    store: messageStore, phases: phases, expectedScope: ordinaryPredecessorScope, diagnostics: .live,
+                    resolveGuidance: resolveGuidance)
+                if let ordinaryGuidance {
+                    guard let final = complete.taskGuidance,
+                          ordinaryGuidance.currentScope(panel: self, primary: primary) != nil
+                    else {
+                        ordinaryPreparationRefused = true
+                        let reason = OrdinaryHistoryFailureCopy.preparationUnavailable(appState.appLanguage)
+                        Self.retireOrdinaryPreparationRefusal(admission: historyAdmission, prepared: complete,
+                            turn: turn, phases: phases, appState: appState, messageStore: messageStore, reason: reason)
+                        clearOpenAIDirectPresentation(for: turn)
+                        return
+                    }
+                    finalGuidanceReport = ordinaryGuidance.finishReport(final.instruction, final.guidance)
+                } else {
+                    finalGuidanceReport = nil
+                }
                 ordinaryPresentation = complete.binding
                 preparedOrdinary = complete
                 msgs = complete.messages
             } catch {
                 // Failed durable history/owner read means zero provider calls.
+                // A guidance refusal can also mean the scene/database changed;
+                // never write a generic failure or cancellation into that store.
+                if ordinaryGuidance != nil {
+                    ordinaryPreparationRefused = true
+                    let reason = OrdinaryHistoryFailureCopy.preparationUnavailable(appState.appLanguage)
+                    Self.retireOrdinaryPreparationRefusal(admission: historyAdmission,
+                        prepared: nil, turn: turn, phases: phases, appState: appState,
+                        messageStore: messageStore, reason: reason)
+                    clearOpenAIDirectPresentation(for: turn)
+                    return
+                }
                 // Never fall back to the visible last messages or another chat.
                 guard phases.isActive(turn), !Task.isCancelled else { return }
                 let reason = (error as? OrdinaryDirectHistoryFailure) == .unresolvedPriorAttempt
@@ -101,11 +141,19 @@ extension ChatPanelView {
                 return
             }
         } else {
+            guard ordinaryGuidance == nil else {
+                ordinaryPreparationRefused = true
+                let reason = OrdinaryHistoryFailureCopy.preparationUnavailable(appState.appLanguage)
+                _ = phases.move(to: .failed(reason: reason), for: turn)
+                clearOpenAIDirectPresentation(for: turn)
+                return
+            }
             guard isSettledOrdinaryPredecessorCurrent(ordinaryPredecessorScope, sessionID: sendSessionID) else {
                 failUnsettledOrdinaryDispatch(turn)
                 return
             }
             preparedOrdinary = nil
+            finalGuidanceReport = nil
             // Separate point/routed paths retain their existing context contract.
             let prior = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
                 guard !preparation.onlyCurrentRequest else { return [] }
@@ -121,7 +169,14 @@ extension ChatPanelView {
             msgs = ChatHistoryBuilder.messages(systemPrompt: instruction.text, priorTurns: prior,
                 userText: modelText, parts: directParts.isEmpty ? nil : directParts)
         }
-        let projectRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: sendSessionID) }
+        let capturedAdmission = instruction.contract.capturedAdmission
+        let projectRoot: String
+        if capturedAdmission != nil {
+            // The prompt and executor use the same captured root, never a later visible-chat fallback.
+            projectRoot = capturedToolRoot ?? ""
+        } else {
+            projectRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: sendSessionID) }
+        }
         // Only publish the placeholder once a POST actually starts.
         let providerName = appState.customProviders.first(where: { $0.id == primary.providerID })?.name
         let waitingText = SendStatusText.waitingForResponse(modelID: model, providerName: providerName)
@@ -171,7 +226,7 @@ extension ChatPanelView {
             DatabaseBridge.shared.allExpectedTasks().filter { $0.sessionID == sendSessionID }
         }
         // Предел и решения цикла — в `DirectTurnLoopLogic`.
-        let rotationTargets = appState.directRotationTargets(primary: primary)
+        let rotationTargets = ordinaryGuidance == nil ? appState.directRotationTargets(primary: primary) : [primary]
         let engineState = DirectTurnEngineState()
         guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
         // Ротация, повторы и разбор стрима живут в Services; UI только
@@ -189,10 +244,11 @@ extension ChatPanelView {
             clearOpenAIDirectPresentation(for: turn)
             return
         }
+        let guidanceDispatchFence = ordinaryGuidance == nil ? nil : OrdinaryTaskGuidanceDispatchFence()
         let transport = RotatingChatTransport(
             targets: rotationTargets,
             currentTargets: {
-                appState.directRotationTargets(primary: primary)
+                ordinaryGuidance == nil ? appState.directRotationTargets(primary: primary) : [primary]
             },
             authorizeTarget: { target in
                 guard appState.environment.turnPhases.isActive(turn),
@@ -205,6 +261,9 @@ extension ChatPanelView {
                 try DirectRequestDispatch.validate(target, custom: custom, local: local)
                 if let preparedOrdinary {
                     try preparedOrdinary.admitDispatch(store: messageStore, phases: phases)
+                    if let ordinaryGuidance, let guidanceDispatchFence {
+                        try guidanceDispatchFence.authorize(ordinaryGuidance, panel: self, primary: primary, target: target)
+                    }
                 } else if !isSettledOrdinaryPredecessorCurrent(ordinaryPredecessorScope, sessionID: sendSessionID) {
                     throw OrdinaryDirectHistoryFailure.unresolvedPriorAttempt
                 }
@@ -255,7 +314,13 @@ extension ChatPanelView {
             executor: executor, state: engineState, presenter: ChatApprovalPresenter(view: self, turn: turn),
             assistantID: assistantID, sessionID: sendSessionID, projectRoot: projectRoot,
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
-            phases: appState.environment.turnPhases, turn: turn)
+            phases: appState.environment.turnPhases, turn: turn, advertisedTools: capturedAdmission,
+            capturedScopeCurrent: {
+                self.capturedDirectToolScopeIsCurrent(turn: turn, capturedToolRoot: capturedToolRoot,
+                    isProjectless: isProjectlessTurn, predecessor: ordinaryPredecessorScope,
+                    preparedOrdinary: preparedOrdinary, handoff: projectContinuationHandoff,
+                    knownNotice: projectContinuationNotice)
+            })
         // Ремонт битого текстового вызова (п. 2.4) — движок зовёт его только
         // в ходе без нативных tools (п. 2.1).
         let planWorkspaceRedirect = executor.planWorkspaceRedirect
@@ -267,6 +332,20 @@ extension ChatPanelView {
                 sessionID: sendSessionID, phases: phases, turn: turn, backgroundCommands: backgroundCommands,
                 userTimeline: userTimeline, historyCapture: preparedOrdinary?.capture
             ) { event in
+                // At requestStarted the ordinary H05 capture already started.
+                // The report now describes the actual frozen system, not the
+                // preliminary legacy contract used during context preparation.
+                if case .requestStarted = event, let guidanceDispatchFence, let preparedOrdinary {
+                    await MainActor.run {
+                        guidanceDispatchFence.observeRequestStarted(turn: turn, phases: phases,
+                            prepared: preparedOrdinary, store: self.messageStore)
+                        if let finalGuidanceReport {
+                            _ = self.messageStore.updateLiveAssistantReply(for: turn, phases: phases) { row in
+                                MessageResponseMergeLogic.upsertContextAssemblyPart(&row.parts, report: finalGuidanceReport)
+                            }
+                        }
+                    }
+                }
                 await self.reduceEngineEvent(
                     event, assistantID: assistantID, sessionID: sendSessionID,
                     projectRoot: projectRoot,

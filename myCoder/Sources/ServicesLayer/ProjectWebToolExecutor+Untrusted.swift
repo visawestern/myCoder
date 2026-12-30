@@ -25,6 +25,7 @@ extension ProjectWebToolExecutor {
             return violation
         }
         let result = await dispatchTool(call)
+        guard capturedExecutionFence?.failure == nil else { return result }
         guard let source = untrustedSource(for: call) else {
             return result
         }

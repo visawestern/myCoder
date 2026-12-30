@@ -150,7 +150,8 @@ extension DatabaseBridge {
                     wasInterrupted: metadata.wasInterrupted,
                     sendInfo: metadata.sendInfo,
                     recordedLocalPreparationAttempts: record.role == "assistant" ? metadata.recordedLocalPreparationAttempts : nil,
-                    contextSummary: metadata.contextSummary
+                    contextSummary: metadata.contextSummary,
+                    directWaitingProviderText: metadata.directWaitingProviderText
                 )
             }
         } catch {

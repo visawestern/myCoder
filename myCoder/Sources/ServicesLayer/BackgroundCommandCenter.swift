@@ -114,6 +114,29 @@ package actor BackgroundCommandCenter {
                workingDirectory: String,
                sessionID: String? = nil,
                timeoutSeconds: TimeInterval = BackgroundCommandCenter.defaultTimeoutSeconds) -> String {
+        startProcess(command: command, workingDirectory: workingDirectory, sessionID: sessionID,
+                     timeoutSeconds: timeoutSeconds, search: nil)
+    }
+
+    /// - Input: typed find invocation and current executor owner/directory.
+    /// - Output: the tracked process ID, or nil if the scope is stale.
+    /// - What: never turns a stale or cancelled read into a shell fallback.
+    /// - Dependencies: ProjectSearchInvocation.matches and startProcess.
+    func startProjectSearch(_ search: ProjectContinuationEvidence.ProjectSearchInvocation,
+                            workingDirectory: String, sessionID: String?) -> String? {
+        guard !Task.isCancelled,
+              search.matches(sessionID: sessionID, workingDirectory: workingDirectory) else { return nil }
+        return startProcess(command: search.command, workingDirectory: workingDirectory, sessionID: sessionID,
+                            timeoutSeconds: Self.defaultTimeoutSeconds, search: search)
+    }
+
+    /// - Input: original command display, owner, deadline and optional typed local read.
+    /// - Output: one tracked process ID.
+    /// - What: ordinary commands still use the existing shell; exact find uses a fixed binary and argv.
+    /// - Dependencies: Process, DestructiveCommandGuard, LockedOutputBuffer.
+    private func startProcess(command: String, workingDirectory: String, sessionID: String?,
+                              timeoutSeconds: TimeInterval,
+                              search: ProjectContinuationEvidence.ProjectSearchInvocation?) -> String {
         readFailureEffectsRevision = UUID()
         let task = BackgroundCommandTask(
             command: command,
@@ -134,8 +157,15 @@ package actor BackgroundCommandCenter {
         tasks[task.id] = task
         let id = task.id
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: ProjectShellRunner.shellPath)
-        process.arguments = ["-c", command]
+        if let search {
+            process.executableURL = URL(fileURLWithPath: ProjectContinuationEvidence.ProjectSearchInvocation.executable)
+            process.arguments = search.arguments
+            process.environment = [:]
+            process.standardInput = FileHandle.nullDevice
+        } else {
+            process.executableURL = URL(fileURLWithPath: ProjectShellRunner.shellPath)
+            process.arguments = ["-c", command]
+        }
         process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory)
 
         let outputPipe = Pipe()
@@ -148,8 +178,11 @@ package actor BackgroundCommandCenter {
         outputPipe.fileHandleForReading.readabilityHandler = { handle in
             accumulator.append(handle.availableData)
         }
+        let suppressError = search?.suppressesStandardError == true
+        let appendMarker = search?.appendsEndMarker == true
         errorPipe.fileHandleForReading.readabilityHandler = { handle in
-            accumulator.append(handle.availableData)
+            let data = handle.availableData
+            if !suppressError { accumulator.append(data) }
         }
 
         let deadline = Date().addingTimeInterval(timeoutSeconds)
@@ -163,12 +196,13 @@ package actor BackgroundCommandCenter {
             // F17). Забираем только то, что уже лежит в пайпе.
             let leftoverOut = BackgroundCommandCenter.drainAvailable(outputPipe.fileHandleForReading)
             let leftoverErr = BackgroundCommandCenter.drainAvailable(errorPipe.fileHandleForReading)
-            let text = accumulator.finish(out: leftoverOut, err: leftoverErr)
+            let text = accumulator.finish(out: leftoverOut, err: suppressError ? Data() : leftoverErr)
             let lines = text
                 .split(separator: "\n", omittingEmptySubsequences: false)
                 .map(String.init)
             var nonEmpty = lines.filter { !$0.isEmpty }
             let exitCode = Int(proc.terminationStatus)
+            if appendMarker, proc.terminationReason == .exit { nonEmpty.append("---END---") }
             if exitCode != 0 {
                 nonEmpty.append("(exit \(exitCode))")
             }

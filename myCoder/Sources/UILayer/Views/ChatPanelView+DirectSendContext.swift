@@ -91,7 +91,10 @@ extension ChatPanelView {
                     sessionID: sendSessionID
                 )
             }
-            pointContextRecords = await Self.recordsForPointContext(projectPath: pointContextProjectRoot)
+            if ordinaryPredecessorScope?.owner.storedDirectory.utf8.elementsEqual(pointContextProjectRoot.utf8) == true {
+                pointContextRecords = await Self.recordsForPointContext(projectPath: pointContextProjectRoot,
+                                                                         database: appState.databaseBridge.db)
+            }
             await MainActor.run {
                 appState.finishContextAction(
                     key: ContextAssemblyLogLogic.indexKey,
@@ -121,10 +124,11 @@ extension ChatPanelView {
             }
             let memory = await DirectSendMemoryPreparation.collect(
                 projectPath: pointContextProjectRoot,
-                sessionID: recordingOwner == nil ? nil : sendSessionID,
+                sessionID: recordingOwner == nil || ordinaryPredecessorScope == nil ? nil : sendSessionID,
                 database: appState.databaseBridge,
                 excludingUserID: recordingOwner.flatMap { String(data: $0.messageID, encoding: .utf8) },
                 generation: recordingOwner?.visit.generation,
+                preparedStorage: ordinaryPredecessorScope,
                 visibleMessages: {
                     guard let recordingOwner, recordingOwner.visit == contextCollectionRecordingVisit(
                         sessionID: sendSessionID, projectRoot: pointContextProjectRoot) else { return [] }
@@ -241,6 +245,7 @@ extension ChatPanelView {
                     focusFiles,
                     board: board ?? ContextBoard(projectPath: pointContextProjectRoot, entries: [], builtAt: Date()),
                     projectRoot: pointContextProjectRoot),
+                graphRead: .owned(database: appState.databaseBridge.db, scope: ordinaryPredecessorScope),
                 retries: reviewRetries(sessionID: sendSessionID, turn: retryTurn),
                 complete: planningComplete,
                 admitDispatch: { @MainActor in
@@ -287,7 +292,8 @@ extension ChatPanelView {
             // этой стадии и ход не дал ответа вообще. Проход — необязательные
             // улики: по истечении бюджета идём дальше с тем графом, что есть.
             let impactRoot = pointContextProjectRoot
-            let impactRecords = pointContextRecords
+            let impactDatabase = appState.databaseBridge.db
+            let impactScope = ordinaryPredecessorScope
             let impactIntent = localPlan?.plan?.intent
             let impactTerms = (localPlan?.plan?.terms ?? []) + (localPlan?.plan?.symbols ?? []) + (localPlan?.plan?.files ?? [])
             let messageText = text
@@ -300,15 +306,13 @@ extension ChatPanelView {
             )
             let impactResult: ImpactReport?? = await ImpactBudget.runSync(budget: .seconds(impactBudget)) { () -> ImpactReport? in
                 do {
-                    return try ImpactAnalyzer.report(
-                        projectPath: impactRoot,
-                        message: messageText,
-                        query: impactQuery,
-                        records: impactRecords,
-                        intent: impactIntent,
-                        semanticTerms: impactTerms
-                    ) ?? ImpactAnalyzer.analyze(message: messageText, seeds: [], graph: .empty,
-                                                 intent: impactIntent)
+                    if let impactScope,
+                       let report = try ImpactAnalyzer.reportFromExistingGraph(scope: impactScope,
+                           database: impactDatabase, projectPath: impactRoot, message: messageText,
+                           query: impactQuery, intent: impactIntent, semanticTerms: impactTerms) {
+                        return report
+                    }
+                    return ImpactAnalyzer.analyze(message: messageText, seeds: [], graph: .empty, intent: impactIntent)
                 } catch {
                     return ImpactAnalyzer.analyze(message: messageText, seeds: [], graph: .empty,
                                                   intent: impactIntent)

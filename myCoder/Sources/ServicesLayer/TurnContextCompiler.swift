@@ -43,6 +43,7 @@ package enum TurnContextCompiler {
                         skillsDirectory: URL? = nil,
                         records: [FileIndexRecord]? = nil,
                         impact: ImpactReport? = nil,
+                        graphRead: TurnContextGraphRead = .maintenance,
                         runningBackgroundTasks: [BackgroundCommandTask] = [],
                         lspSection: ContextSection? = nil,
                         focusFiles: [String] = [],
@@ -267,7 +268,7 @@ package enum TurnContextCompiler {
                     query: query,
                     records: records,
                     focusTerms: candidates.flatMap { $0.matchedSymbols.map(\.name) }
-                        + candidates.map(\.path), language: language
+                        + candidates.map(\.path), language: language, graphRead: graphRead
                 )
                 if !graph.body.isEmpty {
                     sections.append(graph)

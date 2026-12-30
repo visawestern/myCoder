@@ -152,7 +152,8 @@ extension DatabaseManager {
             message.liteToolResultSnapshotID == nil, message.toolResultMeta.isEmpty
         else { throw OrdinaryWireLedgerError.bodyWriteDenied }
         let metadata = MessageMetadataCodec.encode(sendInfo: message.sendInfo, contextSummary: message.contextSummary,
-            wasInterrupted: message.wasInterrupted, recordedLocalPreparationAttempts: message.recordedLocalPreparationAttempts)
+            wasInterrupted: message.wasInterrupted, recordedLocalPreparationAttempts: message.recordedLocalPreparationAttempts,
+            directWaitingProviderText: message.role == .assistant ? message.directWaitingProviderText : nil)
         try lifecycleLock.withLock {
             guard let connection = db else { throw DatabaseError.notInitialized }
             try connection.transaction(.immediate) {

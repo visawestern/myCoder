@@ -65,13 +65,22 @@ extension ChatPanelView {
     /// - Output: Coherent stored scope, or nil for an unsaved new chat.
     /// - What: Check local and sibling writers plus durable unknown state before consuming work.
     /// - Dependencies: OrdinarySuccessorAdmission, selected session registry.
-    @MainActor func captureSettledOrdinaryPredecessor(sessionID: String?) throws -> OrdinaryStoredHistoryScope? {
+    @MainActor func captureSettledOrdinaryPredecessor(sessionID: String?, prepareProjectMemory: Bool = true)
+        throws -> OrdinaryStoredHistoryScope? {
         let directory = sessionID.flatMap { id in
             appState.sessions.first { $0.id.utf8.elementsEqual(id.utf8) }?.directory
         }
-        return try OrdinarySuccessorAdmission.capture(sessionID: sessionID, directory: directory,
-            bridge: appState.databaseBridge, store: messageStore, phases: appState.environment.turnPhases,
-            activity: appState.environment.workspaceActivity)
+        let bridge = appState.databaseBridge
+        let phases = appState.environment.turnPhases
+        let activity = appState.environment.workspaceActivity
+        let settled = try OrdinarySuccessorAdmission.capture(sessionID: sessionID, directory: directory,
+            bridge: bridge, store: messageStore, phases: phases, activity: activity)
+        guard prepareProjectMemory, ContextModeLogic.collectsPointContext(appState.effectiveContextMode),
+              let settled, settled.owner.storedDirectory.hasPrefix("/") else { return settled }
+        let prepared = try bridge.db.prepareDirectProjectMemory(before: settled)
+        try OrdinarySuccessorAdmission.recheck(prepared, sessionID: sessionID, bridge: bridge,
+            store: messageStore, phases: phases, activity: activity)
+        return prepared
     }
 
     /// - Input: Exact captured old-history scope and intended chat.
@@ -102,7 +111,7 @@ extension ChatPanelView {
     /// - Dependencies: captureSettledOrdinaryPredecessor.
     @MainActor func admitSettledOrdinaryPredecessor(sessionID: String?, report: Bool = true) -> Bool {
         do {
-            _ = try captureSettledOrdinaryPredecessor(sessionID: sessionID)
+            _ = try captureSettledOrdinaryPredecessor(sessionID: sessionID, prepareProjectMemory: false)
             return true
         }
         catch {

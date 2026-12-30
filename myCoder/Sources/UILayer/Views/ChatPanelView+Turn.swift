@@ -71,6 +71,9 @@ extension ChatPanelView {
             && existingUserMessageID == nil && queuedAdmission == nil && queuedSince == nil
             && retryTimeline == nil && agentModeOverride == nil && qualityGateDepth == 0 && goalVerifyDepth == 0
             ? composerGuidance : nil
+        let reviewContextMode = predecessor.flatMap { captureLegacyQualityContextMode(predecessor: $0) }
+        let reviewAgentMode = appState.agentMode
+        let reviewBridge = ObjectIdentifier(appState.databaseBridge)
         let candidate = ChatCompletionCandidate()
         await ChatCompletionCandidate.$current.withValue(candidate) {
             await performDirectSend(
@@ -99,7 +102,8 @@ extension ChatPanelView {
         // второе, параллельное продолжение со сброшенным счётчиком.
         let gateContinued = await runAnswerQualityGate(
             sessionID: gateSessionID, request: text, depth: qualityGateDepth,
-            goalVerifyDepth: goalVerifyDepth)
+            goalVerifyDepth: goalVerifyDepth, completedTurn: candidate.turn, predecessor: predecessor,
+            contextMode: reviewContextMode, agentMode: reviewAgentMode, bridge: reviewBridge)
         guard !gateContinued else { return }
         if let turn = candidate.turn, appState.environment.turnPhases.turn(for: turn.sessionID) == turn {
             announceCompletion(sessionID: turn.sessionID)

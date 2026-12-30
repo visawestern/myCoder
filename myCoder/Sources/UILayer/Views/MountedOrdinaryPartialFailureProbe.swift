@@ -36,13 +36,15 @@ package final class MountedOrdinaryPartialFailureProbe {
         let variables = ProcessInfo.processInfo.environment
         let temporary = FileManager.default.temporaryDirectory.standardizedFileURL
         let namespace = bridge.projectHomeDirectory.standardizedFileURL
+        let memoryFixture = bridge.db.isInMemory && bridge.db.dbPath == ":memory:"
+        let fileFixture = isPrivateReasoningStopDatabase(namedIn: namespace, variables: variables)
         guard TestRunDetector.isRunningTests, variables["MIMO_TEST_MODE"] == "1",
               variables["MYCODER_QA_NATIVE_ORDINARY_PARTIAL_FAILURE"] == "1",
               !consumed, panel.appState === state, panel.messageStore === store,
               state.defaults === defaults, state.databaseBridge === bridge,
               (store.dbBridge as? DatabaseBridge) === bridge,
               state.environment.drafts.hasExplicitDatabaseOwner(bridge.db),
-              bridge.db.isInMemory, bridge.db.dbPath == ":memory:",
+              memoryFixture || fileFixture,
               namespace.lastPathComponent.hasPrefix("mycoder-ordinary-partial-fixture-"),
               namespace.deletingLastPathComponent() == temporary,
               state.registryHomeDirectory.lastPathComponent.hasPrefix("mycoder-test-home-"),
@@ -50,6 +52,20 @@ package final class MountedOrdinaryPartialFailureProbe {
               state.selectedSessionID == sessionID, store.currentSessionID == sessionID,
               !state.serverConnected, !state.isLoading, panel.currentTask == nil else { return }
         captured = panel
+    }
+
+    /// - Input: the guarded synthetic fixture directory and explicit test opt-in.
+    /// - Output: allow only the one prepared file owned by the mounted reasoning Stop test.
+    /// - What: no new access for a normal mount, alternate database, or symlink outside that directory.
+    /// - Dependencies: existing exact fixture owner checks, DatabaseStartupReadReceipt.
+    private func isPrivateReasoningStopDatabase(namedIn directory: URL, variables: [String: String]) -> Bool {
+        guard variables["MYCODER_QA_NATIVE_PROJECT_REASONING_STOP"] == "1",
+              !bridge.db.isInMemory, bridge.db.startupReadReceipt != nil else { return false }
+        let expected = directory.resolvingSymlinksInPath().appendingPathComponent("reasoning-stop.sqlite")
+        let actual = URL(fileURLWithPath: bridge.db.dbPath).standardizedFileURL
+        guard actual.path.utf8.elementsEqual(directory.appendingPathComponent("reasoning-stop.sqlite").path.utf8)
+        else { return false }
+        return actual.resolvingSymlinksInPath().path.utf8.elementsEqual(expected.path.utf8)
     }
 
     /// - Input: explicit test action, after the real native mount.

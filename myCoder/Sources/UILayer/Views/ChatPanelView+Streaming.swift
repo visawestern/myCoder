@@ -17,18 +17,29 @@ extension ChatPanelView {
         return [message]
     }
 
-    /// - Input: ответы по вопросам.
-    /// - Output: нет.
-    /// - What: отправляет ответы на ожидающий запрос, если он есть.
-    /// - Dependencies: `appState.pendingQuestionRequest`.
-    package func submitQuestionAnswers(_ answers: [[String]]) {
+    /// - Input: answers and the exact request the card or caller originally observed, if available.
+    /// - Output: none.
+    /// - What: a captured question may only receive its own local answer, never a stale card or SSE fallback.
+    /// - Dependencies: PendingQuestionRequest, WebQuestionCenter and the existing SSE reply.
+    package func submitQuestionAnswers(_ answers: [[String]], expectedRequestID: String? = nil) {
         guard let pending = appState.pendingQuestionRequest,
               !pending.requestID.isEmpty else { return }
         let requestID = pending.requestID
-
-        // Веб-драйверный интерактивный вопрос (WebQuestionCenter): ответ
-        // отпускает ожидание драйвера, серверный SSE-путь не затрагивается.
         let questions = appState.environment.toolServices.questions
+        switch pending.answerRoute(expectedRequestID: expectedRequestID) {
+        case .stale:
+            return
+        case .capturedLocal:
+            guard questions.resolveCaptured(pending, answers: answers) else { return }
+            if appState.pendingQuestionRequest?.requestID.utf8.elementsEqual(requestID.utf8) == true {
+                appState.pendingQuestionRequest = nil
+            }
+            return
+        case .existing:
+            break
+        }
+
+        // Existing local mailbox and server SSE behavior for uncaptured questions.
         if questions.current?.requestID == requestID {
             questions.resolve(requestID: requestID, answers: answers)
             appState.pendingQuestionRequest = nil

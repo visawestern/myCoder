@@ -1,5 +1,6 @@
 import Foundation
 import class SQLite.Connection
+import SQLite3
 import Testing
 import MyCoderCore
 import MyCoderStorage
@@ -73,6 +74,58 @@ struct ManualGuideChooserSessionTests {
         #expect(fixture.sql.totalChanges == fixture.changes)
     }
 
+    @Test("Explicit actual chooser task metadata uses only user-entered terms and declared stack, no body or draft")
+    func explicitTaskMetadata() async throws {
+        let fixture = try makeFixture(taskCatalog: true)
+        let chooser = fixture.chooser
+        let browser = chooser.browser
+        #expect(chooser.taskMetadataStatus == .idle)
+        browser.edit(\.text, to: "cursor pagination")
+        chooser.editTaskStack("swift")
+        #expect(chooser.taskMetadataStatus == .idle)
+        let status = sqlite3_set_authorizer(fixture.sql.handle, { _, action, table, column, _, _ in
+            guard action == SQLITE_READ, let table else { return SQLITE_OK }
+            let name = String(cString: table), field = column.map { String(cString: $0) }
+            if name == "versioned_skill_body" && field == "markdown_utf8" { return SQLITE_DENY }
+            if name == "versioned_skill_edition" && field == "license_notice" { return SQLITE_DENY }
+            if name == "sessions" && (field == "draft_text" || field == "draft_attachments") { return SQLITE_DENY }
+            if name.contains("draft") || ["messages", "message_parts", "personal_skill_note",
+                "versioned_skill_reference_note", "versioned_skill_reference_head",
+                "versioned_skill_verification"].contains(name) { return SQLITE_DENY }
+            return SQLITE_OK
+        }, nil)
+        try #require(status == SQLITE_OK)
+        defer { _ = sqlite3_set_authorizer(fixture.sql.handle, nil, nil) }
+        // Verify the fixture actually refuses the two real SQLite draft columns.
+        #expect(throws: (any Error).self) { try fixture.sql.scalar("SELECT draft_text FROM main.sessions LIMIT 1") }
+        #expect(throws: (any Error).self) { try fixture.sql.scalar("SELECT draft_attachments FROM main.sessions LIMIT 1") }
+        chooser.searchTaskMetadata(currentOwner: { fixture.owner })
+        try await wait { chooser.taskMetadataStatus != .loading }
+        let hits = try #require(chooser.displayedTaskMetadata(currentOwner: fixture.owner))
+        #expect(hits.count == 1)
+        let hit = try #require(hits.first)
+        #expect(hit.edition.guideID == "task-cursor" && hit.edition.sourceRevision == "synthetic-r1")
+        #expect(hit.edition.sourceLocator == "fixture/task-cursor.md")
+        #expect(hit.edition.versionLabel == "v1" && hit.exactDeclaredStack == "swift")
+        #expect(hit.matchedTopics.map(\.token) == ["cursor", "pagination"])
+        #expect(browser.bodies.isEmpty && chooser.preparedText == nil)
+        #expect(chooser.displayedTaskMetadata(currentOwner: nil) == nil)
+        chooser.editTaskStack("rust")
+        #expect(chooser.displayedTaskMetadata(currentOwner: fixture.owner) == nil)
+        chooser.editTaskStack("swift")
+        var live: ComposerCommandPresentationOwner? = fixture.owner
+        chooser.searchTaskMetadata(currentOwner: { live })
+        live = nil
+        try await wait { chooser.taskMetadataStatus != .loading }
+        #expect(chooser.displayedTaskMetadata(currentOwner: fixture.owner) == nil)
+        chooser.close()
+        #expect(browser.bodies.isEmpty && chooser.preparedText == nil)
+        #expect(fixture.sql.totalChanges == fixture.changes)
+        _ = sqlite3_set_authorizer(fixture.sql.handle, nil, nil)
+        let draft = try fixture.db.getSessionDraft(sessionId: "chat")
+        #expect(draft.text == "User's own draft" && draft.attachmentsJSON == "User attachments")
+    }
+
     private struct Fixture {
         let db: DatabaseManager
         let sql: Connection
@@ -83,8 +136,9 @@ struct ManualGuideChooserSessionTests {
         let text: String
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(taskCatalog: Bool = false) throws -> Fixture {
         let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
         let generation = try #require(db.startupReadReceipt)
         let sentinel = ChatSession.standaloneProjectKey
         try db.insertSession(id: "chat", projectId: sentinel, title: "Synthetic", directory: sentinel)
@@ -98,6 +152,21 @@ struct ManualGuideChooserSessionTests {
             name: "Synthetic reference", summary: "Inert metadata", category: "synthetic", tags: [],
             stack: nil, declaredRequirements: nil, content: .reviewedBody(markdownUTF8: bytes, expectedSHA256: digest), head: .ifAbsent)
         _ = try db.importReviewedSkillEditions([item], expectedGeneration: generation)
+        if taskCatalog {
+            for (id, title, stack) in [("task-cursor", "Cursor pagination", "swift"),
+                                       ("foreign-stack", "Cursor pagination", "rust"),
+                                       ("task-socket", "Socket timeout", "swift"),
+                                       ("unsafe-source", "Cursor pagination", "swift")] {
+                let guide = VersionedSkillImportEdition(guideID: id, versionLabel: "v1",
+                    sourceOrigin: "synthetic",
+                    sourceLocator: id == "unsafe-source" ? "local:" + id : "fixture/" + id + ".md",
+                    sourceRevision: "synthetic-r1",
+                    licenseID: "MIT", licenseNotice: "Synthetic notice", name: title, summary: title,
+                    category: "synthetic", tags: [title], stack: [stack], declaredRequirements: nil,
+                    content: .reviewedBody(markdownUTF8: bytes, expectedSHA256: digest), head: .ifAbsent)
+                _ = try db.importReviewedSkillEditions([guide], expectedGeneration: generation)
+            }
+        }
         let sql = try #require(db.db)
         try sql.execute("PRAGMA query_only=ON")
         let storage = try #require(db.localCommandStorageStamp(expectedGeneration: generation))

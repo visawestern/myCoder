@@ -96,6 +96,27 @@ package struct CapturedTurnToolAdmission: Sendable {
     private let advertisedMCPNames: Set<Data>
     private let verifiedBindings: [Data: MCPBinding]
 
+    /// - Input: actual discovered descriptor list and live bindings from that very publication.
+    /// - Output: only descriptors with unique, byte-exact, usable captured routes.
+    /// - What: do not advertise ambiguous or unbound MCP names in an activated instruction.
+    ///   Keep the immutable registry witness; this filter cannot mint a new connection.
+    /// - Dependencies: MCPBinding, the existing built-in and question routing policies.
+    static func verifiedMCPDescriptors(_ descriptors: [MCPToolDescriptor],
+                                       bindings: [MCPBinding]) -> [MCPToolDescriptor] {
+        let candidates = Dictionary(grouping: descriptors, by: { Data($0.qualifiedName.utf8) })
+        let offered = Dictionary(grouping: bindings, by: \.nameBytes)
+        return descriptors.filter { descriptor in
+            let name = descriptor.qualifiedName
+            let key = Data(name.utf8)
+            guard name.hasPrefix("mcp__"), !name.utf8.contains(0),
+                  !PlanQuestionLogic.isQuestionTool(name),
+                  WebToolProtocolEmulator.canonicalToolName(name) == nil,
+                  candidates[key]?.count == 1, let matches = offered[key],
+                  matches.count == 1, let binding = matches.first else { return false }
+            return binding.matchesDescriptor(descriptor)
+        }
+    }
+
     /// - Input: the actual host contract and exact connection witnesses from the same registry snapshot.
     /// - Output: immutable deny-only boundary for this turn.
     /// - What: honor only actual advertised names; ambiguous/missing MCP witnesses remain ineligible.

@@ -15,13 +15,16 @@ package enum MessageMetadataCodec {
         package let contextSummary: String?
         package let wasInterrupted: Bool
         package let recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts?
+        package let directWaitingProviderText: String?
 
         package init(sendInfo: MessageSendInfo? = nil, contextSummary: String? = nil, wasInterrupted: Bool = false,
-                     recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil) {
+                     recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil,
+                     directWaitingProviderText: String? = nil) {
             self.sendInfo = sendInfo
             self.contextSummary = contextSummary
             self.wasInterrupted = wasInterrupted
             self.recordedLocalPreparationAttempts = recordedLocalPreparationAttempts
+            self.directWaitingProviderText = directWaitingProviderText
         }
     }
 
@@ -33,20 +36,24 @@ package enum MessageMetadataCodec {
         /// and damaged legacy values. Only the recovery writer uses this key.
         package var metadataBeforeInterruption: String?
         package var recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts?
+        package var directWaitingProviderText: String?
         private(set) var hadPreparationField = false
 
         private enum CodingKeys: String, CodingKey {
             case sendInfo, contextSummary, wasInterrupted, metadataBeforeInterruption, recordedLocalPreparationAttempts
+            case directWaitingProviderText
         }
 
         init(sendInfo: MessageSendInfo? = nil, contextSummary: String? = nil,
              wasInterrupted: Bool? = nil, metadataBeforeInterruption: String? = nil,
-             recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil) {
+             recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil,
+             directWaitingProviderText: String? = nil) {
             self.sendInfo = sendInfo
             self.contextSummary = contextSummary
             self.wasInterrupted = wasInterrupted
             self.metadataBeforeInterruption = metadataBeforeInterruption
             self.recordedLocalPreparationAttempts = recordedLocalPreparationAttempts
+            self.directWaitingProviderText = directWaitingProviderText
         }
 
         /// - Input: the existing envelope and optional additive local observations.
@@ -59,6 +66,8 @@ package enum MessageMetadataCodec {
             contextSummary = try values.decodeIfPresent(String.self, forKey: .contextSummary)
             wasInterrupted = try values.decodeIfPresent(Bool.self, forKey: .wasInterrupted)
             metadataBeforeInterruption = try values.decodeIfPresent(String.self, forKey: .metadataBeforeInterruption)
+            // A malformed optional receipt must not erase the existing Stop marker.
+            directWaitingProviderText = try? values.decodeIfPresent(String.self, forKey: .directWaitingProviderText)
             hadPreparationField = values.contains(.recordedLocalPreparationAttempts)
             do {
                 recordedLocalPreparationAttempts = try values.decodeIfPresent(RecordedLocalPreparationAttempts.self,
@@ -75,13 +84,15 @@ package enum MessageMetadataCodec {
     /// - What: тримит summary, пустое делает nil и кодирует Envelope.
     /// - Dependencies: `Envelope`, `JSONEncoder`.
     package static func encode(sendInfo: MessageSendInfo?, contextSummary: String?, wasInterrupted: Bool = false,
-                               recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil) -> String? {
+                               recordedLocalPreparationAttempts: RecordedLocalPreparationAttempts? = nil,
+                               directWaitingProviderText: String? = nil) -> String? {
         let summary = contextSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         let envelope = Envelope(
             sendInfo: sendInfo,
             contextSummary: (summary?.isEmpty ?? true) ? nil : summary,
             wasInterrupted: wasInterrupted ? true : nil,
-            recordedLocalPreparationAttempts: recordedLocalPreparationAttempts
+            recordedLocalPreparationAttempts: recordedLocalPreparationAttempts,
+            directWaitingProviderText: wasInterrupted ? directWaitingProviderText : nil
         )
         guard envelope.sendInfo != nil || envelope.contextSummary != nil || wasInterrupted
                 || recordedLocalPreparationAttempts != nil else { return nil }
@@ -153,7 +164,8 @@ package enum MessageMetadataCodec {
         if let envelope, envelope.sendInfo != nil || envelope.contextSummary != nil || envelope.wasInterrupted != nil {
             return Decoded(sendInfo: envelope.sendInfo, contextSummary: envelope.contextSummary,
                            wasInterrupted: envelope.wasInterrupted == true,
-                           recordedLocalPreparationAttempts: envelope.recordedLocalPreparationAttempts)
+                           recordedLocalPreparationAttempts: envelope.recordedLocalPreparationAttempts,
+                           directWaitingProviderText: envelope.wasInterrupted == true ? envelope.directWaitingProviderText : nil)
         }
         if let envelope, envelope.hadPreparationField {
             // A valid bare sendInfo from an older row may carry an unknown

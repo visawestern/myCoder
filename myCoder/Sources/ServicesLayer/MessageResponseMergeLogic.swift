@@ -237,11 +237,17 @@ package enum MessageResponseMergeLogic {
         placeholder: String,
         replacementParts: [MessagePartContent]? = nil
     ) {
-        let kept = stoppedDisplayText(content: message.content, parts: message.parts,
+        var kept = stoppedDisplayText(content: message.content, parts: message.parts,
                                       streamingText: streamingText, finalText: finalText,
                                       placeholder: placeholder)
+        // Status stripping remains strict for every unknown or host-written
+        // body. Only the actual direct provider receipt may survive it.
+        let providerWaiting = message.directWaitingProviderText
+        if kept.utf8.elementsEqual(placeholder.utf8), let providerWaiting {
+            kept = providerWaiting
+        }
         message.finishInterrupted()
-        message.content = kept
+        if providerWaiting?.utf8.elementsEqual(kept.utf8) != true { message.content = kept }
         if let replacementParts { message.parts = replacementParts }
         upsertTextPart(&message.parts, text: kept)
     }

@@ -20,6 +20,8 @@ package final class DirectTurnEngineState {
     package var allRawEvents: [String] = []
     package var reasoningChunks: [String] = []
     package var reasoningStartedAt: Date?
+    /// Exact body installed by the host, invalidated on the first true provider text.
+    package var installedWaitingBody: String?
     /// id фоновых задач, чей результат уже попал в чат.
     package var reportedBackgroundIDs: Set<String> = []
     /// Последняя служебная строка (дедуп заметок в сообщении).

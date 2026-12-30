@@ -166,6 +166,83 @@ struct TaskGuidanceFinalCompositionTests {
             ["Hello!", "Synthetic answer.", "สวัสดีค่ะ", "Synthetic answer.", "Brainstorm options", ""])
     }
 
+    @Test("Actual H05 prepare projects the bound guidance into the ordinary encoded body without modifying history")
+    func actualOrdinaryProjectionUsesFinalGuidance() async throws {
+        let f = try Fixture()
+        let earlier = try f.admit("Prior human.")
+        try f.complete(earlier)
+        let active = try f.admit("Hello!")
+        let store = MessageStore(bridge: f.bridge, historyTurnPhases: f.phases,
+                                 initialRenderAppearance: (.black, true))
+        store.currentSessionID = f.stored.sessionID
+        let schemas = f.existing.contract.nativeTools(supported: true)
+        var observations = 0
+        let prepared = try await OrdinaryDirectHistorySendService.prepare(
+            .init(userID: active.scope.owner.taskID.uuidString, directory: f.stored.storedDirectory,
+                  rawAuthoredText: active.raw, knownNotices: []),
+            turn: active.phase, modelText: active.raw, directParts: [], system: f.existing.text,
+            dialect: .native, bridge: f.bridge, store: store, phases: f.phases,
+            resolveGuidance: { snapshot in
+                observations += 1
+                #expect(snapshot.entries.map(\.record.content) == ["Prior human.", "Synthetic answer.", "Hello!", ""])
+                let result = Final.bindAndCompose(authored: active.authored, plan: active.plan,
+                    latestHumanPrompt: active.raw, scope: active.scope, actualRoute: f.identity,
+                    bridge: f.bridge, snapshot: snapshot, turn: active.phase, phases: f.phases,
+                    existing: f.existing, actualNativeTools: schemas, toolInterface: .native,
+                    environment: f.environment, ownerRules: "Preserve user data.", interactionMode: .askWhenUncertain)
+                return try #require(result.prepared)
+            })
+        defer { store.unbindOrdinaryWirePresentation(prepared.binding) }
+        #expect(observations == 1)
+        let final = try #require(prepared.taskGuidance)
+        #expect(final.guidance.recommendation.recommendedProfile == .conversation)
+        #expect(prepared.systemPrompt == final.instruction.text)
+        #expect(!prepared.systemPrompt.contains("TDD"))
+        #expect(prepared.messages.map(\.role) == ["system", "user", "assistant", "user"])
+        #expect(prepared.messages.map(\.content) == [prepared.systemPrompt, "Prior human.", "Synthetic answer.", "Hello!"])
+        let body = DirectChatClient.requestBody(model: "model", messages: prepared.messages,
+                                                stream: true, tools: final.advertisedNativeTools)
+        let object = try #require(body.objectValue)
+        let encoded = try #require(object["messages"])
+        #expect(encoded == .array(prepared.messages.map { $0.openAIWireJSON() }))
+        #expect(object["tools"] == schemas.map { .array($0.map(\.json)) })
+        try prepared.admitDispatch(store: store, phases: f.phases)
+        let stored = try f.db.readOrdinaryStoredHistory(owner: f.stored, expectedStorage: f.stamp,
+                                                        includeOrdinaryWireLedger: true)
+        #expect(stored.entries.map(\.record.content) == ["Prior human.", "Synthetic answer.", "Hello!", ""])
+        #expect(stored.recordedTurns.isEmpty)
+    }
+
+    @Test("Actual H05 preparation cannot fall back or bind when final guidance refuses")
+    func actualOrdinaryProjectionRefusal() async throws {
+        let f = try Fixture()
+        let active = try f.admit("Hello!")
+        let store = MessageStore(bridge: f.bridge, historyTurnPhases: f.phases,
+                                 initialRenderAppearance: (.black, true))
+        store.currentSessionID = f.stored.sessionID
+        var observations = 0
+        do {
+            _ = try await OrdinaryDirectHistorySendService.prepare(
+                .init(userID: active.scope.owner.taskID.uuidString, directory: f.stored.storedDirectory,
+                      rawAuthoredText: active.raw, knownNotices: []),
+                turn: active.phase, modelText: active.raw, directParts: [], system: f.existing.text,
+                dialect: .native, bridge: f.bridge, store: store, phases: f.phases,
+                resolveGuidance: { _ in
+                    observations += 1
+                    throw OrdinaryDirectHistoryFailure.staleTurn
+                })
+            Issue.record("A refused final composer must not return legacy messages")
+        } catch let error as OrdinaryDirectHistoryFailure {
+            #expect(error == .staleTurn)
+        }
+        #expect(observations == 1)
+        #expect(!store.hasUnsettledOrdinaryWirePresentation(sessionID: f.stored.sessionID))
+        let stored = try f.db.readOrdinaryStoredHistory(owner: f.stored, expectedStorage: f.stamp,
+                                                        includeOrdinaryWireLedger: true)
+        #expect(stored.entries.map(\.record.content) == ["Hello!", ""])
+        #expect(stored.recordedTurns.isEmpty)
+    }
+
     @Test("Foreign route/bridge, altered same-name schemas and retired exact phase refuse final composition")
     func deniesForeignAndRetired() throws {
         let f = try Fixture()
