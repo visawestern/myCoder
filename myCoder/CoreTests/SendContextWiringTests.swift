@@ -78,45 +78,54 @@ struct SendContextWiringTests {
     }
 }
 
-/// The user's design (2026-11-03): the system instruction is built BEFORE the
-/// context is compiled, so the pack can carry it and the context viewer shows
-/// the whole payload (system + context + request) instead of only evidence.
+/// The real send/compiler and mounted context destination now have behavioral
+/// coverage in TurnPlannerWiringRegressionTests, ContextInspectionTabsTests,
+/// MessageContextDestinationTests and NativeMountedTaskGuidanceComposerTests.
+/// Core keeps only its own data contracts; no dependency on Services/UI.
 @MainActor
-@Suite("Системная инструкция собирается до контекста")
+@Suite("Системная инструкция и фактический контекст")
 struct SendSystemPromptWiringTests {
-
-    @Test("Системная инструкция передаётся в сборку контекста")
-    func systemPromptReachesPreparation() throws {
-        let source = try RepoRoot.chatPanelSourceText
-        #expect(source.contains("systemPrompt: sysPrompt"))
-        #expect(source.contains("skillsDirectory:"))
+    @Test("Системный блок сохраняется отдельно в запросе и перед контекстом в аудите")
+    func finalSystemAndContextBytes() throws {
+        let system = "Final fixture system e\u{0301}"
+        let request = "Question e\u{0301}"
+        let text = "## Evidence\nFixture fact\n\n## Request\n" + request
+        let pack = CompiledContextPack(sections: [.init(title: "Evidence", body: "Fixture fact"),
+            .init(title: "Request", body: request)], citations: [], unknowns: [],
+            manifest: .init(included: [], dropped: [], considered: 0), estimatedTokens: 25,
+            text: text, memoryIDs: [], ledgerSummary: nil, planStatus: nil, systemPrompt: system,
+            language: .english)
+        let wire = ChatHistoryBuilder.messages(systemPrompt: pack.systemPrompt, priorTurns: [], userText: pack.text)
+        try #require(wire.count == 2)
+        #expect(wire.map(\.role) == ["system", "user"])
+        #expect(wire[0].content.utf8.elementsEqual(system.utf8))
+        #expect(wire[1].content.utf8.elementsEqual(text.utf8))
+        #expect(!wire[1].content.contains(system))
+        #expect(pack.auditText.utf8.elementsEqual(("## System instruction\n" + system + "\n\n" + text).utf8))
     }
 
-    @Test("Пакет строится после системной инструкции, а не до неё")
-    func systemPromptIsBuiltBeforePreparation() throws {
-        let source = try RepoRoot.chatPanelSourceText
-        let sysIndex = try #require(source.range(of: "let instruction = ChatPanelView.turnInstruction("))
-        let textIndex = try #require(source.range(of: "let sysPrompt = instruction.text"))
-        let prepIndex = try #require(source.range(of: "SendContextPreparationLogic.prepareAsync("))
-        #expect(sysIndex.lowerBound < prepIndex.lowerBound)
-        #expect(textIndex.lowerBound < prepIndex.lowerBound)
-    }
-
-    @Test("Harness выбирается по запросу, плану планировщика и истории чата")
-    func harnessReceivesMessagePlanAndHistory() throws {
-        let source = try RepoRoot.chatPanelSourceText
-        let call = try #require(source.range(of: "ChatPanelView.turnInstruction("))
-        let tail = String(source[call.upperBound...].prefix(700))
-        #expect(tail.contains("message: text,"))
-        #expect(tail.contains("localPlan: localPlan,"))
-        #expect(tail.contains("priorTurns: priorTurnsForContext"))
-        // В самой сборке «продолжай» опирается на предыдущий запрос.
-        #expect(source.contains("previousRequest: HarnessDecisionLogic.previousRequest("))
-    }
-
-    @Test("Вкладки контекста показывают системную инструкцию")
-    func contextSheetShowsSystemInstruction() throws {
-        let source = try RepoRoot.messageRowSourceText
-        #expect(source.contains("TurnPresentation.inspectionTabs("))
+    @Test("Harness использует фактическую историю автора и проверенный локальный план")
+    func harnessReceivesMessagePlanAndHistory() {
+        let previous = "исправь ошибку сериализации"
+        let continuation = "продолжай"
+        let history = [
+            ChatHistoryBuilder.Turn(role: "user", content: "объясни как работает отправка", isFinished: true),
+            .init(role: "user", content: previous, isFinished: true),
+            .init(role: "assistant", content: "Output", isFinished: true),
+            .init(role: "user", content: continuation, isFinished: true),
+            .init(role: "user", content: "Incomplete other request", isFinished: false)
+        ]
+        let subject = HarnessDecisionLogic.previousRequest(turns: history, current: continuation)
+        #expect(subject == previous)
+        let inherited = TaskInstructionCatalog.harness(message: continuation, previousRequest: subject)
+        #expect(inherited.changesCode && inherited.tools.contains(.editFile))
+        let guidance = "Compare current source and observed evidence."
+        let plan = LocalQueryPlan(intent: .review, terms: ["parser"], symbols: [], files: [], memoryTags: [],
+            instructions: [guidance], modules: [.analysis])
+        let selected = TaskInstructionCatalog.harness(message: "Review the Swift parser",
+            localPlan: .init(plan: plan, status: .local(model: "fixture"), dropped: []), previousRequest: subject)
+        #expect(selected.intent == .review && selected.source == .planner)
+        #expect(selected.usesPlannerInstructions && selected.instructions.contains(guidance))
+        #expect(!selected.changesCode && !selected.tools.contains(.writeFile))
     }
 }
