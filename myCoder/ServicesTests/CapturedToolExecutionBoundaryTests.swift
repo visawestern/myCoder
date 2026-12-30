@@ -469,6 +469,17 @@ struct CapturedToolExecutionBoundaryTests {
         #expect(rejected.text == CapturedTurnToolAdmission.Refusal.staleMCPBinding.modelText)
         let secondActual = try String(contentsOf: secondLog, encoding: .utf8)
         #expect(!secondActual.contains("tools/call") && !secondActual.contains("tools\\/call"))
+        // A persisted session route may disagree even when both registered rows still have the original exact root.
+        let foreignRoot = path.appendingPathComponent("foreign-route").path
+        try db.setSessionRoute(sessionId: scope.owner.sessionID, projectPath: foreignRoot)
+        let conflicting = try db.captureRoutedProjectRegistry(scope)
+        #expect(conflicting == nil)
+        #expect(!(try db.isRoutedProjectRegistryCurrent(registry)))
+        let staleRoute = await runtime.executeOutcome(call)
+        #expect(staleRoute.disposition == .cancelled && !staleRoute.cachedReplay)
+        #expect(try String(contentsOf: secondLog, encoding: .utf8) == secondActual)
+        try db.setSessionRoute(sessionId: scope.owner.sessionID, projectPath: path.path)
+        #expect(try db.isRoutedProjectRegistryCurrent(registry))
         let sql = try #require(db.db)
         try sql.run("UPDATE projects SET stable_id=? WHERE id=?", UUID().uuidString, path.path)
         #expect(!((try? db.isRoutedProjectRegistryCurrent(registry)) == true) && phases.isActive(turn))

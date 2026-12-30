@@ -50,9 +50,26 @@ package final class HeadlessDirectTurns {
     package func start(sessionID: String, model: String, message: String, systemPrompt: String?,
                        bridge: DatabaseBridge, phases: TurnPhaseCenter,
                        transport: @MainActor (TurnPhaseCenter.Turn) -> any ChatTransport) -> Receipt? {
+        startGuidanceAware(sessionID: sessionID, model: model, message: message, systemPrompt: systemPrompt,
+            bridge: bridge, phases: phases, guidanceRoute: nil) { turn, _ in transport(turn) }
+    }
+
+    /// - Input: actual API target and optional admitted single direct text-only route identity.
+    /// - Output: the existing headless receipt, or refusal before provider dispatch.
+    /// - What: bind optional guidance to the actual API-authored user row and real reserved phase.
+    /// - Dependencies: bounded headless saved-owner witness and unchanged no-tool engine.
+    package func startGuidanceAware(sessionID: String, model: String, message: String, systemPrompt: String?,
+        bridge: DatabaseBridge, phases: TurnPhaseCenter, guidanceRoute: TaskGuidanceOwnerReceipt.RouteIdentity?,
+        transport: @MainActor (TurnPhaseCenter.Turn, HeadlessTaskGuidance.Prepared?) -> any ChatTransport) -> Receipt? {
         guard !Task.isCancelled, !sessionID.isEmpty, !model.isEmpty, !isRunning(sessionID),
               phases.phase(for: sessionID)?.isActive != true else { return nil }
-        let user = Message(role: .user, content: message, isFinished: true)
+        let userID = UUID().uuidString
+        let pending: HeadlessTaskGuidance.Pending?
+        do {
+            pending = try guidanceRoute.map { try HeadlessTaskGuidance.capture(bridge: bridge, sessionID: sessionID,
+                model: model, userID: userID, prompt: message, route: $0) }
+        } catch { return nil }
+        let user = Message(id: userID, role: .user, content: message, isFinished: true)
         let history = bridge.loadMessages(sessionId: sessionID)
         guard !Task.isCancelled, !isRunning(sessionID),
               phases.phase(for: sessionID)?.isActive != true else { return nil }
@@ -69,27 +86,76 @@ package final class HeadlessDirectTurns {
             phases.move(to: .cancelled, for: turn)
             return nil
         }
-        guard bridge.saveMessageReportingFailure(user, sessionId: sessionID) else {
-            phases.move(to: .failed(reason: "Could not save user message"), for: turn)
+        let prepared: HeadlessTaskGuidance.Prepared?
+        switch saveAndPrepare(user, sessionID: sessionID, pending: pending, bridge: bridge,
+                              turn: turn, phases: phases, systemPrompt: systemPrompt) {
+        case .ready(let value): prepared = value
+        case .cancelled:
+            phases.move(to: .cancelled, for: turn)
+            return nil
+        case .failed(let reason):
+            phases.move(to: .failed(reason: reason), for: turn)
             return nil
         }
         let compacted = ConversationCompactionLogic.historyForModel(history + [user])
         let prior = DirectHistorySelectionLogic.priorTurns(from: compacted, currentUserMessageID: user.id)
         let messages = ChatHistoryBuilder.messages(
-            systemPrompt: systemPrompt, priorTurns: prior.map {
+            systemPrompt: prepared?.systemPrompt ?? systemPrompt, priorTurns: prior.map {
                 ChatHistoryBuilder.Turn(role: $0.role == .assistant ? "assistant" : "user",
                                         content: $0.content, isFinished: $0.isFinished)
             }, userText: message)
-        let stream = transport(turn)
+        let stream = transport(turn, prepared)
         let task = Task {
             defer { jobs[sessionID] = nil }
-            var terminal = TurnPhase.finished
+            await runJob(messages: messages, model: model, stream: stream, sessionID: sessionID,
+                receipt: receipt, bridge: bridge, phases: phases, turn: turn, guidance: prepared)
+        }
+        // The synchronous transport factory can also observe Stop. Preserve
+        // the already-written user row and settle via the usual cancellation path.
+        if case .preparing(stopRequested: true) = jobs[sessionID] { task.cancel() }
+        jobs[sessionID] = .running(task)
+        return receipt
+    }
+    private enum SavedPreparation {
+        case ready(HeadlessTaskGuidance.Prepared?)
+        case cancelled
+        case failed(String)
+    }
+
+    /// - Input: actual API user, retained optional no-tool witness and exact live phase.
+    /// - Output: the unchanged legacy save or bound genuine headless receipt, or a local failure reason.
+    /// - What: prove the saved session before write and original physical human immediately after it.
+    /// - Dependencies: existing user persistence and bounded headless observation.
+    private func saveAndPrepare(_ user: Message, sessionID: String, pending: HeadlessTaskGuidance.Pending?,
+        bridge: DatabaseBridge, turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter, systemPrompt: String?)
+        -> SavedPreparation {
+        guard !Task.isCancelled, phases.isActive(turn) else { return .cancelled }
+        if let pending {
             do {
-                try Task.checkCancellation()
-                let result = try await DirectTurnService.run(
-                    messages: messages, model: model, transport: stream,
-                    sessionID: sessionID, phases: phases, turn: turn
-                ) { event in
+                return try .ready(pending.saveAndPrepare(bridge: bridge, turn: turn, phases: phases, ownerRules: systemPrompt))
+            } catch is CancellationError {
+                return .cancelled
+            } catch {
+                return .failed("Could not verify headless request")
+            }
+        }
+        guard bridge.saveMessageReportingFailure(user, sessionId: sessionID)
+        else { return .failed("Could not save user message") }
+        return .ready(nil)
+    }
+
+    /// - Input: admitted existing request, no-tool transport and precise output owner.
+    /// - Output: one settled response or explicit error.
+    /// - What: preserve cancellation and phase reduction; the guided path checks ownership before any transport.
+    /// - Dependencies: DirectTurnService, bounded headless source admission and existing phase reducer.
+    private func runJob(messages: [DirectChatMessage], model: String, stream: any ChatTransport, sessionID: String,
+        receipt: Receipt, bridge: DatabaseBridge, phases: TurnPhaseCenter, turn: TurnPhaseCenter.Turn,
+        guidance: HeadlessTaskGuidance.Prepared?) async {
+        do {
+            try Task.checkCancellation()
+            try guidance?.admit(bridge: bridge, turn: turn, phases: phases)
+            let result = try await DirectTurnService.run(messages: messages, model: model, transport: stream,
+                sessionID: sessionID, phases: phases, turn: turn) { event in
                     await MainActor.run {
                         guard phases.isActive(turn), !Task.isCancelled else { return }
                         if case .finished = event { return }
@@ -101,32 +167,47 @@ package final class HeadlessDirectTurns {
                         }
                     }
                 }
-                try Task.checkCancellation()
-                if result != .finalAnswer { receipt.error = "Model did not provide a complete answer" }
+            try Task.checkCancellation()
+            if result != .finalAnswer { receipt.error = "Model did not provide a complete answer" }
+        } catch {
+            receipt.error = Task.isCancelled || error is CancellationError
+                ? "Turn cancelled" : "Direct API request failed"
+        }
+        settle(receipt: receipt, bridge: bridge, sessionID: sessionID, phases: phases, turn: turn, guidance: guidance)
+    }
+
+    /// - Input: original reply receipt and actual live phase/owner after the existing request.
+    /// - Output: ordinary local terminal write and phase, or explicit stale-owner refusal.
+    /// - What: a guided stale source cannot write its assistant into a replacement chat; Stop may still settle its current owner.
+    /// - Dependencies: exact phase center and DatabaseBridge terminal persistence.
+    private func settle(receipt: Receipt, bridge: DatabaseBridge, sessionID: String, phases: TurnPhaseCenter,
+        turn: TurnPhaseCenter.Turn, guidance: HeadlessTaskGuidance.Prepared?) {
+        guard phases.isActive(turn) else {
+            receipt.error = "Turn no longer active"
+            return
+        }
+        let text = ToolProtocolStripping.visibleText(from: receipt.text)
+        if text.isEmpty && receipt.error == nil { receipt.error = "Empty model response" }
+        let reply = Message(id: receipt.assistantID, role: .assistant,
+            content: receipt.error ?? text, isFinished: true, usage: receipt.usage)
+        if let guidance {
+            do {
+                try guidance.commitReply(bridge: bridge, turn: turn, phases: phases, reply: reply)
             } catch {
-                receipt.error = Task.isCancelled || error is CancellationError
-                    ? "Turn cancelled" : "Direct API request failed"
-            }
-            guard phases.isActive(turn) else {
-                receipt.error = "Turn no longer active"
+                receipt.error = "Headless chat changed"
+                phases.move(to: Task.isCancelled ? .cancelled : .failed(reason: "Headless chat changed"), for: turn)
                 return
             }
-            let text = ToolProtocolStripping.visibleText(from: receipt.text)
-            if text.isEmpty && receipt.error == nil { receipt.error = "Empty model response" }
-            let reply = Message(id: receipt.assistantID, role: .assistant,
-                                content: receipt.error ?? text, isFinished: true, usage: receipt.usage)
-            if !bridge.saveMessageReportingFailure(reply, sessionId: sessionID) {
-                receipt.error = "Could not save assistant response"
-            }
-            if let error = receipt.error {
-                terminal = Task.isCancelled ? .cancelled : .failed(reason: error)
-            }
-            phases.move(to: terminal, for: turn)
+        } else if !bridge.saveMessageReportingFailure(reply, sessionId: sessionID) {
+            receipt.error = "Could not save assistant response"
         }
-        // The synchronous transport factory can also observe Stop. Preserve
-        // the already-written user row and settle via the usual cancellation path.
-        if case .preparing(stopRequested: true) = jobs[sessionID] { task.cancel() }
-        jobs[sessionID] = .running(task)
-        return receipt
+        let terminal: TurnPhase
+        if let error = receipt.error {
+            terminal = Task.isCancelled ? .cancelled : .failed(reason: error)
+        } else {
+            terminal = .finished
+        }
+        phases.move(to: terminal, for: turn)
     }
+
 }

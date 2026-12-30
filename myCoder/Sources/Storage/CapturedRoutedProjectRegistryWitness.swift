@@ -27,8 +27,9 @@ extension DatabaseManager {
                   == scope.storage else { return nil }
         var witness: CapturedRoutedProjectRegistryWitness?
         try db.transaction(.deferred) {
-            guard localCommandStorageStamp(on: db, expectedGeneration: scope.storage.generation)
-                    == scope.storage else { return }
+            guard localCommandStorageStamp(on: db, expectedGeneration: scope.storage.generation) == scope.storage,
+                  try PassiveVisualHistorySQL.ownsSession(db, sessionID: owner.sessionID, projectRoot: root, directory: root)
+            else { return }
             let rows = try SQLiteSafeQuery.rows(db.prepare("""
                 SELECT p.rowid,s.rowid,CAST(p.stable_id AS BLOB)
                 FROM main.sessions s JOIN main.projects p ON p.id=s.project_id COLLATE BINARY

@@ -61,19 +61,28 @@ extension MyCoderAPIServer {
         guard env.turnPhases.phase(for: chat)?.isActive != true else { return .failure(.busy) }
         let prompt = ModelParameterResolver.parameters(for: primary.model, defaults: state.defaults,
                                                        providers: custom).systemPrompt
-        target.receipt = env.headlessTurns.start(
+        // This is an actual unattended text-only turn, not the selected chat's mounted scene or H05 route.
+        let guidanceRoute = state.modelRoutingConfiguration.rotation.isEmpty && HeadlessTaskGuidance.supports(message)
+            ? TaskGuidanceOwnerReceipt.RouteIdentity(route: route, providerID: target.providerID, modelID: primary.model)
+            : nil
+        let bridge = state.databaseBridge
+        target.receipt = env.headlessTurns.startGuidanceAware(
             sessionID: chat, model: primary.model, message: message, systemPrompt: prompt,
-            bridge: state.databaseBridge, phases: env.turnPhases
-        ) { turn in
+            bridge: bridge, phases: env.turnPhases, guidanceRoute: guidanceRoute
+        ) { turn, guidance in
             RotatingChatTransport(
-                targets: state.directRotationTargets(primary: primary),
-                currentTargets: { state.directRotationTargets(primary: primary) },
+                targets: guidance == nil ? state.directRotationTargets(primary: primary) : [primary],
+                currentTargets: { guidance == nil ? state.directRotationTargets(primary: primary) : [primary] },
                 authorizeTarget: { candidate in
                     guard env.turnPhases.isActive(turn) else { throw CancellationError() }
                     let providers = state.customProviders
                     let locals = LocalProviderLogic.load(defaults: state.defaults)
                     try DirectRequestDispatch.validate(primary, custom: providers, local: locals)
                     try DirectRequestDispatch.validate(candidate, custom: providers, local: locals)
+                    if let guidance {
+                        guard ObjectIdentifier(state.databaseBridge) == ObjectIdentifier(bridge) else { throw DirectRouteInvalidated() }
+                        try guidance.authorizeTarget(candidate, bridge: bridge, turn: turn, phases: env.turnPhases)
+                    }
                 },
                 onProviderHealth: { report in env.providerHealth.record(report) },
                 consoleSessionID: chat, console: env.console,

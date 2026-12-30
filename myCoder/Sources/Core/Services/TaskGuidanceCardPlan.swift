@@ -256,6 +256,28 @@ package enum TaskGuidanceCardPlan {
         return Plan(receipt: receipt, blocks: blocks)
     }
 
+    /// Text-only advice is intentionally separate from mounted continuation ownership.
+    package struct TextOnlyAdvice: Equatable, Sendable {
+        package let policyVersion: String
+        package let selectorSourceSHA256: String
+        package let thaiMatcherSourceSHA256: String
+        package let recommendation: TaskGuidanceProfileSelection.Recommendation
+        package let blocks: [Block]
+    }
+
+    /// - Input: original plain-text request of an unattended no-tool host.
+    /// - Output: same canonical English invariant and relevant non-executing profile, no mounted receipt.
+    /// - What: Compose is a conservative selector constraint for a no-tool host, not an observed UI mode.
+    ///   No unverified software stage, continuation or catalog body is inferred.
+    /// - Dependencies: canonical invariant, same pure selector and profile block.
+    package static func textOnlyAdvice(latestHumanPrompt: String) -> TextOnlyAdvice {
+        let recommendation = TaskGuidanceProfileSelection.recommend(latestHumanPrompt: latestHumanPrompt, mode: .compose)
+        var blocks = [invariantBlock]
+        if let profile = profileBlock(recommendation.recommendedProfile) { blocks.append(profile) }
+        return .init(policyVersion: policyVersion, selectorSourceSHA256: selectorSourceSHA256,
+            thaiMatcherSourceSHA256: thaiMatcherSourceSHA256, recommendation: recommendation, blocks: blocks)
+    }
+
     /// - Input: the already recommended profile and typed current stage.
     /// - Output: at most two relevant built-in card IDs; empty for unproven scope.
     /// - What: a conversation, brainstorm or research remains non-engineering even with an open repository.

@@ -15,7 +15,7 @@ package struct TaskGuidanceStoredHumanObservation: Sendable {
     package let record: MessageRecord
     package let parts: [MessagePartRecord]
 
-    fileprivate init(owner: OrdinaryStoredHistoryOwner, storage: LocalCommandStorageStamp,
+    init(owner: OrdinaryStoredHistoryOwner, storage: LocalCommandStorageStamp,
                      rowID: Int64, createdAtSeconds: Int64, record: MessageRecord,
                      parts: [MessagePartRecord]) {
         self.owner = owner
@@ -50,22 +50,48 @@ extension DatabaseManager {
             expectation: .digest(authoredPromptSHA256))
     }
 
+    /// - Input: exact current project/chat, generation and original authored human.
+    /// - Output: physical newest saved human for this owner, or denial.
+    /// - What: verify the persisted project registry and route in the same SQL read, including the first request.
+    /// - Dependencies: LocalCommandStorageStamp and bounded latest-human SQL.
+    package func readPointEditorialLatestHuman(scope: PassiveRecordedFileJournalScope,
+        expectedGeneration: DatabaseStartupReadReceipt, userID: String, rawAuthoredText: String)
+        throws -> TaskGuidanceStoredHumanObservation {
+        guard let stamp = localCommandStorageStamp(expectedGeneration: expectedGeneration) else {
+            throw OrdinaryStoredHistoryReadError.storageChanged
+        }
+        let owner = OrdinaryStoredHistoryOwner(sessionID: scope.sessionID, storedProjectID: scope.projectRoot,
+                                                storedDirectory: scope.projectRoot)
+        return try readTaskGuidanceLatestHuman(owner: owner, expectedStorage: stamp, userID: userID,
+            expectation: .exact(rawAuthoredText), exactProjectRoot: scope.projectRoot)
+    }
+
     /// - Input: exact saved scope and one validated authored-text witness.
     /// - Output: coherent newest physical human observation.
     /// - What: shared bounded read, no additional query in the existing send path.
     /// - Dependencies: lifecycleLock, TaskGuidanceHumanSQL, exact expectation.
     private func readTaskGuidanceLatestHuman(owner: OrdinaryStoredHistoryOwner,
                                              expectedStorage: LocalCommandStorageStamp, userID: String,
-                                             expectation: TaskGuidanceHumanExpectation) throws -> TaskGuidanceStoredHumanObservation {
+                                             expectation: TaskGuidanceHumanExpectation,
+                                             exactProjectRoot: String? = nil) throws -> TaskGuidanceStoredHumanObservation {
         try Task.checkCancellation()
         try TaskGuidanceHumanSQL.validate(owner: owner, userID: userID, expectation: expectation)
         return try lifecycleLock.withLock {
             guard let connection = db else { throw DatabaseError.notInitialized }
             var observed: TaskGuidanceStoredHumanObservation?
+            var editorialStamp: PassiveVisualHistoryReadStamp?
             try connection.transaction(.deferred) {
                 guard localCommandStorageStamp(on: connection, expectedGeneration: expectedStorage.generation) == expectedStorage
                 else { throw OrdinaryStoredHistoryReadError.storageChanged }
                 try TaskGuidanceHumanSQL.requireOwner(owner, connection: connection)
+                if let exactProjectRoot {
+                    guard try PassiveVisualHistorySQL.ownsSession(connection, sessionID: owner.sessionID,
+                        projectRoot: exactProjectRoot, directory: owner.storedDirectory),
+                        let stamp = try PassiveVisualHistorySQL.readStamp(connection) else {
+                        throw OrdinaryStoredHistoryReadError.ownerNotFound
+                    }
+                    editorialStamp = stamp
+                }
                 let row = try TaskGuidanceHumanSQL.latest(owner: owner, userID: userID,
                     expectation: expectation, connection: connection)
                 let parts = try TaskGuidanceHumanSQL.textParts(userID: userID, rawText: row.record.content,
@@ -75,6 +101,11 @@ extension DatabaseManager {
             }
             guard localCommandStorageStamp(on: connection, expectedGeneration: expectedStorage.generation) == expectedStorage
             else { throw OrdinaryStoredHistoryReadError.storageChanged }
+            if exactProjectRoot != nil {
+                guard let editorialStamp, try PassiveVisualHistorySQL.readStamp(connection) == editorialStamp else {
+                    throw OrdinaryStoredHistoryReadError.storageChanged
+                }
+            }
             try Task.checkCancellation()
             guard let observed else { throw OrdinaryStoredHistoryReadError.invalidRecord }
             return observed
@@ -124,7 +155,7 @@ extension DatabaseBridge {
 }
 
 /// Either original literal bytes or an independently captured authored digest.
-private enum TaskGuidanceHumanExpectation {
+enum TaskGuidanceHumanExpectation {
     case exact(String)
     case digest(String)
 
@@ -156,7 +187,7 @@ private enum TaskGuidanceHumanExpectation {
     }
 }
 
-private enum TaskGuidanceHumanSQL {
+enum TaskGuidanceHumanSQL {
     static let identityLimit: Int64 = 4_096
     static let textLimit: Int64 = 65_536
     static let metadataLimit: Int64 = 65_536
