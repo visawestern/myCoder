@@ -11,12 +11,14 @@ extension NativeMountedTaskGuidanceComposerTests {
     /// Actual session-local fake POST only; no live provider or engine response delivery.
     func verifyPointBoundHost(panel: ChatPanelView, state: AppState, store: MessageStore,
                                       prepared: DirectSendPreparationResult, prompt: String,
-                                      expectedProfile: TaskGuidanceProfile) async throws {
+                                      expectedProfile: TaskGuidanceProfile,
+                                      languageScenario: CanonicalGuidanceLanguageScenario? = nil) async throws {
         let primary = try #require(prepared.capturedRoute.primary)
         let predecessor = try #require(prepared.ordinaryPredecessorScope)
         let session = try #require(prepared.sendSessionID)
         let human = try #require(prepared.appendedUserMessageID)
-        let legacy = TurnDelivery.build(route: prepared.capturedRoute.route, userRules: "",
+        let legacy = TurnDelivery.build(route: prepared.capturedRoute.route,
+            userRules: prepared.capturedParameters.systemPrompt ?? "",
             projectRoot: prepared.capturedToolRoot, isProject: true, agentMode: prepared.agentMode,
             homeDirectory: state.registryHomeDirectory, message: prompt, archive: .disabled,
             contextMode: prepared.collectionMode, capturedMCPBindings: prepared.capturedMCPBindingsForDirectTurn([]))
@@ -30,8 +32,20 @@ extension NativeMountedTaskGuidanceComposerTests {
         #expect(preflight.provisional.plan.receipt.recommendation.recommendedProfile == expectedProfile)
         if expectedProfile == .brainstorm { #expect(!actual.text.contains("TDD")) }
         else { #expect(actual.text.contains(TurnDelivery.projectWorkflow)) }
-        let compiled = SendContextPreparationLogic.prepare(message: prompt, records: [],
-            projectPath: prepared.capturedProjectRoot, isEnabled: true, systemPrompt: actual.text, language: .english)
+        let records: [FileIndexRecord]
+        if let languageScenario {
+            #expect(state.appLanguage == languageScenario.uiLanguage)
+            records = [try languageScenario.sourceRecord(in: prepared.capturedProjectRoot)]
+        } else { records = [] }
+        // Use the exact same language policy as production guided DirectSend.
+        #expect(preflight.wireLanguage == .english)
+        let compiled = SendContextPreparationLogic.prepare(message: prompt, records: records,
+            projectPath: prepared.capturedProjectRoot, isEnabled: true,
+            isPlanMode: languageScenario != nil && prepared.agentMode == .plan, systemPrompt: actual.text,
+            hasTaskInstructions: languageScenario != nil, toolNames: languageScenario == nil ? nil : actual.contract.names,
+            skillsDirectory: languageScenario == nil ? nil : state.registryHomeDirectory.appendingPathComponent("skills"),
+            graphRead: languageScenario == nil ? .maintenance : .owned(database: state.databaseBridge.db, scope: predecessor),
+            language: preflight.wireLanguage)
         let ordered = await PointMaterialPreparation.prepare(compiled, previous: [])
         let context = ordered.preparation
         let pack = try #require(context.pack)
@@ -71,16 +85,18 @@ extension NativeMountedTaskGuidanceComposerTests {
         let fence = PointTaskGuidanceDispatchFence()
         try fence.authorize(input, panel: panel, turn: turn, primary: primary, target: primary,
             instruction: actual, nativeTools: preflight.nativeTools, modelText: context.modelText)
-        let checksPhysical = expectedProfile == .brainstorm
+        let checksPhysical = expectedProfile == .brainstorm || languageScenario != nil
         if checksPhysical {
             let saved = try #require(store.messages(in: session).first { $0.id == human })
             let savedAudit = try #require(MessageContextSheetLogic.compiledContext(in: saved.parts))
             #expect(Data(MessageContextSheetLogic.content(for: saved).text.utf8)
                 == Data(savedAudit.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
+            let canonical = try languageScenario?.expectation(plan: preflight.provisional.plan,
+                mode: prepared.agentMode, projectRoot: prepared.capturedProjectRoot, point: true)
             let physicalFence = PointTaskGuidanceDispatchFence()
             try await MountedGuidancePhysicalEvidence.accepted(target: primary, messages: wire,
                 tools: preflight.nativeTools, preparation: context, rawPrompt: prompt, savedAudit: savedAudit,
-                defaults: state.defaults, authorize: { target in
+                canonical: canonical, defaults: state.defaults, authorize: { target in
                     let local = LocalProviderLogic.load(defaults: state.defaults)
                     try DirectRequestDispatch.validate(primary, custom: state.customProviders, local: local)
                     try DirectRequestDispatch.validate(target, custom: state.customProviders, local: local)

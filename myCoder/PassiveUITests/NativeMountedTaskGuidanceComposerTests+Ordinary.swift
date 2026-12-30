@@ -13,14 +13,16 @@ extension NativeMountedTaskGuidanceComposerTests {
     /// - Dependencies: ordinary guidance host, DirectChatClient serializer and H05 binding.
     func verifyBoundHost(panel: ChatPanelView, state: AppState, store: MessageStore,
                                  prepared: DirectSendPreparationResult, prompt: String,
-                                 expectedProfile: TaskGuidanceProfile) async throws {
+                                 expectedProfile: TaskGuidanceProfile,
+                                 languageScenario: CanonicalGuidanceLanguageScenario? = nil) async throws {
         let primary = try #require(prepared.capturedRoute.primary)
         let predecessor = try #require(prepared.ordinaryPredecessorScope)
         let session = try #require(prepared.sendSessionID)
         // The production contract builder, excluding the legacy global prompt
         // archive so the fixture never initializes or reads the real profile.
         let projectless = prepared.capturedProjectRoot.isEmpty
-        let instruction = TurnDelivery.build(route: prepared.capturedRoute.route, userRules: "",
+        let instruction = TurnDelivery.build(route: prepared.capturedRoute.route,
+            userRules: prepared.capturedParameters.systemPrompt ?? "",
             projectRoot: projectless ? "" : prepared.capturedToolRoot, isProject: !projectless, agentMode: prepared.agentMode,
             homeDirectory: state.registryHomeDirectory, message: prompt,
             archive: .disabled, contextMode: .normal,
@@ -98,11 +100,14 @@ extension NativeMountedTaskGuidanceComposerTests {
             isProjectless: !projectless, predecessor: predecessor, preparedOrdinary: bound, handoff: nil, knownNotice: nil))
         // One actual mounted project per context enters an isolated physical
         // encoder. This fixture never delivers the response to production UI.
-        let checksPhysical = !projectless && expectedProfile == .brainstorm
+        let checksPhysical = !projectless && (expectedProfile == .brainstorm || languageScenario != nil)
         let positiveFence = OrdinaryTaskGuidanceDispatchFence()
         if checksPhysical {
+            let canonical = try languageScenario?.expectation(plan: host.provisional.plan, mode: prepared.agentMode,
+                                                               projectRoot: prepared.capturedProjectRoot, point: false)
             try await MountedGuidancePhysicalEvidence.accepted(target: primary, messages: bound.messages,
-                tools: schemas, preparation: context, rawPrompt: prompt, defaults: state.defaults, authorize: { target in
+                tools: schemas, preparation: context, rawPrompt: prompt, canonical: canonical,
+                defaults: state.defaults, authorize: { target in
                     let local = LocalProviderLogic.load(defaults: state.defaults)
                     try DirectRequestDispatch.validate(primary, custom: state.customProviders, local: local)
                     try DirectRequestDispatch.validate(target, custom: state.customProviders, local: local)

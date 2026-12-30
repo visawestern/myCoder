@@ -224,13 +224,22 @@ struct ReviewedLocalReferenceLookupTests {
             ("Review Rust modules.", "manual-rust-architecture-planning"),
             ("Review React component architecture.", "manual-react-architecture-planning")
         ]
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: "/synthetic-reference"))
+        try db.insertProject(id: "/synthetic-reference", name: "Synthetic", path: "/synthetic-reference")
+        var owners: [Projection.Owner] = []
+        for (index, pair) in cases.enumerated() {
+            let mode: ContextMode = index.isMultiple(of: 2) ? .pointContext : .orchestrator
+            let owner = try makeOwner(db, revision: fixture.revision, prompt: pair.0, mode: mode,
+                sessionID: "fixture-chat-" + String(index), userID: "fixture-user-" + String(index))
+            try saveHuman(db: db, bridge: bridge, owner: owner, prompt: pair.0)
+            owners.append(owner)
+        }
         let sql = try #require(db.db)
         try sql.execute("PRAGMA query_only=ON")
         let writes = sql.totalChanges
         for (index, pair) in cases.enumerated() {
             let (prompt, id) = pair
-            let mode: ContextMode = index.isMultiple(of: 2) ? .pointContext : .orchestrator
-            let owner = try makeOwner(db, revision: fixture.revision, prompt: prompt, mode: mode)
+            let owner = owners[index]
             let pack = CompiledContextPack(sections: [.init(title: "Запрос", body: prompt)],
                 citations: [], unknowns: [], manifest: .init(included: [], dropped: [], considered: 0),
                 estimatedTokens: 10, text: prompt, memoryIDs: [], ledgerSummary: nil, planStatus: nil, systemPrompt: "sys")
@@ -258,15 +267,155 @@ struct ReviewedLocalReferenceLookupTests {
         }
     }
 
+    @Test("Hidden or restored first-party note and a newer saved human cannot publish stale automatic text")
+    func finalEditorialWitness() throws {
+        let db = DatabaseManager.createInMemory()
+        let fixture = try seed(db, withNote: true)
+        let owner = try makeOwner(db, revision: fixture.revision)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: "/synthetic-reference"))
+        try db.insertProject(id: owner.scope.projectRoot, name: "Synthetic", path: owner.scope.projectRoot)
+        try saveHuman(db: db, bridge: bridge, owner: owner, prompt: prompt)
+        let pack = CompiledContextPack(sections: [.init(title: "Запрос", body: prompt)],
+            citations: [], unknowns: [], manifest: .init(included: [], dropped: [], considered: 0),
+            estimatedTokens: 10, text: prompt, memoryIDs: [], ledgerSummary: nil, planStatus: nil, systemPrompt: "sys")
+        var base = SendContextPreparation(modelText: prompt, pack: pack, status: .noEvidence)
+        base.onlyCurrentRequest = true
+        func visibility(hidden: Bool) throws {
+            let query = try #require(VersionedSkillSearchQuery(text: "", shelfVisibility: hidden ? .visible : .hidden, limit: 20))
+            let page = try #require(try db.searchVersionedSkills(query, expectedGeneration: owner.generation))
+            let selected = try #require(page.hits.first { $0.guideID == fixture.target.guideID })
+            try db.setVersionedSkillHiddenInShelf(hidden, selected: selected, page: page)
+        }
+        var callbacks = 0
+        let positive = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys", limit: 8192,
+            database: db, owner: owner, includeNote: true, current: { callbacks += 1; return owner })
+        #expect(positive.guides.first?.status == .included && positive.text != prompt)
+        let witness = try #require(positive.editorial)
+        #expect(try witness.isCurrent(database: db))
+        try visibility(hidden: true)
+        #expect(try !witness.isCurrent(database: db))
+        try visibility(hidden: false)
+        #expect(try !witness.isCurrent(database: db))
+        let unsupported = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys", limit: 8192,
+            database: db, owner: owner, includeNote: true, allowSupplement: false, current: { owner })
+        #expect(unsupported.text == prompt && unsupported.guides.first?.status == .metadata)
+        #expect(unsupported.editorial == nil)
+        let finalCallback = callbacks
+        for restored in [false, true] {
+            callbacks = 0
+            var changed = false
+            let stale = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys", limit: 8192,
+                database: db, owner: owner, includeNote: true, current: {
+                    callbacks += 1
+                    if callbacks == finalCallback {
+                        do {
+                            try visibility(hidden: true)
+                            if restored { try visibility(hidden: false) }
+                            changed = true
+                        } catch { Issue.record("Synthetic shelf change failed") }
+                    }
+                    return owner
+                })
+            #expect(changed && callbacks == finalCallback)
+            #expect(stale.text == prompt && stale.guides.isEmpty)
+            if !restored {
+                let hidden = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys", limit: 8192,
+                    database: db, owner: owner, includeNote: true, current: { owner })
+                #expect(hidden.text == prompt && hidden.guides.isEmpty)
+                try visibility(hidden: false)
+            }
+        }
+        // Same chronological human, but a foreign persisted route cannot
+        // pass the saved project proof or publish any optional note.
+        try db.setSessionRoute(sessionId: owner.scope.sessionID, projectPath: "/foreign-reference")
+        let foreign = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys", limit: 8192,
+            database: db, owner: owner, includeNote: true, current: { owner })
+        #expect(foreign.text == prompt && foreign.guides.isEmpty)
+        try db.setSessionRoute(sessionId: owner.scope.sessionID, projectPath: owner.scope.projectRoot)
+        let sql = try #require(db.db)
+        callbacks = 0
+        var changedPart = false
+        let replacedPart = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys", limit: 8192,
+            database: db, owner: owner, includeNote: true, current: {
+                callbacks += 1
+                if callbacks == finalCallback {
+                    do {
+                        try sql.run("UPDATE message_parts SET id=? WHERE message_id=? COLLATE BINARY",
+                                    "synthetic-replaced-physical-part", owner.userID)
+                        changedPart = sql.changes == 1
+                    } catch { Issue.record("Synthetic part identity change failed") }
+                }
+                return owner
+            })
+        #expect(changedPart && callbacks == finalCallback)
+        #expect(replacedPart.text == prompt && replacedPart.guides.isEmpty)
+        callbacks = 0
+        var appended = false
+        let retired = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys", limit: 8192,
+            database: db, owner: owner, includeNote: true, current: {
+                callbacks += 1
+                if callbacks == finalCallback {
+                    let newer = Message(role: .user, content: "A newer task",
+                        parts: MessagePartsBuilder.displayParts(text: "A newer task", images: []))
+                    appended = bridge.saveMessageReportingFailure(newer, sessionId: owner.scope.sessionID)
+                }
+                return owner
+            })
+        #expect(appended && callbacks == finalCallback)
+        #expect(retired.guides.isEmpty && retired.text == prompt)
+        let noSaved = try makeOwner(db, revision: fixture.revision, sessionID: "unsaved", userID: "unsaved")
+        let unknown = try PointGuidePreparation.prepare(prompt: prompt, base: base, system: "sys", limit: 8192,
+            database: db, owner: noSaved, includeNote: true, current: { noSaved })
+        #expect(unknown.guides.isEmpty && unknown.text == prompt)
+    }
+
+    @Test("Prepared visible note denies wrong manager and a changed current editorial version")
+    func preparedShelfAndNoteReceipt() throws {
+        let db = DatabaseManager.createInMemory()
+        let fixture = try seed(db, withNote: true)
+        let owner = try makeOwner(db, revision: fixture.revision)
+        let prepared = try #require(try ReviewedLocalReferenceLookup.prepare(prompt: prompt, captured: owner,
+            database: db, current: { owner }))
+        #expect(try prepared.isCurrent(database: db))
+        #expect(try !prepared.isCurrent(database: DatabaseManager.createInMemory()))
+        let replacement = "A distinct synthetic reference for a later local review."
+        try #require(VersionedSkillReferenceValidation.validApprovedNoteText(replacement,
+            expectedSHA256: Projection.digest(replacement)))
+        let candidate = VersionedSkillReferenceNoteInput(target: fixture.target, editorialID: UUID(),
+            editorialSource: "myCoder synthetic reference", reviewerDeclared: "Synthetic reviewer",
+            reviewedAt: time, text: replacement, noteSHA256: Projection.digest(replacement), head: .keep)
+        let inserted = try db.importReviewedOwnSkillReferenceNotes([candidate], expectedGeneration: owner.generation,
+            expectedCatalogRevision: fixture.revision)
+        let newID = try #require(inserted.notes.first?.noteID)
+        let next = try db.setReviewedSkillReferenceHead(target: fixture.target,
+            expectedCurrentNoteID: fixture.noteID, selectedNoteID: newID,
+            expectedGeneration: owner.generation, expectedCatalogRevision: inserted.catalogRevision)
+        #expect(try !prepared.isCurrent(database: db))
+        let fresh = try makeOwner(db, revision: next)
+        let current = try #require(try ReviewedLocalReferenceLookup.prepare(prompt: prompt, captured: fresh,
+            database: db, current: { fresh }))
+        #expect(current.result.recommendations.compactMap(\.referenceNote).isEmpty)
+        #expect(current.result.projectedReferenceBytes == 0)
+    }
+
+    private func saveHuman(db: DatabaseManager, bridge: DatabaseBridge, owner: Projection.Owner, prompt: String) throws {
+        try db.insertSession(id: owner.scope.sessionID, projectId: owner.scope.projectRoot,
+            title: "Synthetic", directory: owner.scope.projectRoot)
+        let human = Message(id: owner.userID, role: .user, content: prompt,
+            parts: MessagePartsBuilder.displayParts(text: prompt, images: []))
+        try #require(bridge.saveMessageReportingFailure(human, sessionId: owner.scope.sessionID))
+    }
+
     private enum FixtureError: Error { case missingBody }
 
     private func makeOwner(_ db: DatabaseManager, revision: Int64, prompt: String? = nil,
-                           mode: ContextMode = .pointContext) throws -> Projection.Owner {
+                           mode: ContextMode = .pointContext, sessionID: String = "fixture-chat",
+                           userID: String = "fixture-user") throws -> Projection.Owner {
         let generation = try #require(db.startupReadReceipt)
-        let scope = try #require(PassiveRecordedFileJournalScope(sessionID: "fixture-chat",
+        let scope = try #require(PassiveRecordedFileJournalScope(sessionID: sessionID,
             projectRoot: "/synthetic-reference", workspaceRoot: "/synthetic-reference"))
         let actual = prompt ?? self.prompt
-        let snapshot = PointRequestSnapshot(requestID: "fixture-request", userID: "fixture-user",
+        let snapshot = PointRequestSnapshot(requestID: "fixture-request", userID: userID,
             assistantID: "fixture-answer", mode: mode, recordedAt: time, sessionID: scope.sessionID,
             projectRoot: scope.projectRoot, prompt: actual, materials: [], sources: [], omitted: 0)
         return try #require(Projection.Owner(snapshot: snapshot, scope: scope, userID: snapshot.userID, prompt: actual,

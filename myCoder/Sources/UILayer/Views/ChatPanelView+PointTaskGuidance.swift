@@ -13,6 +13,9 @@ package struct PointTaskGuidancePreflight {
     let instruction: TurnDelivery.Instruction
     let nativeTools: [ToolSchema]?
 
+    /// A positively bound guided request always renders model context headers in English.
+    var wireLanguage: AppLanguage { .english }
+
     /// - Input: actual saved history owner.
     /// - Output: true for the owner shape representable by the point-request persistence contract.
     /// - What: exclude other valid GA1 owners before changing the compiler system.

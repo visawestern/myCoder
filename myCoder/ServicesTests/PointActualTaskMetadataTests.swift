@@ -93,6 +93,11 @@ struct PointActualTaskMetadataTests {
                 records: [record], owner: owner, database: db, current: { owner }).isEmpty)
         }
         #expect(sql.totalChanges == writes)
+        // The first saved project chat can be observed without a pre-append predecessor.
+        let (firstPrompt, firstID, firstOwner, _) = cases[0]
+        let firstTurn = try Recommendation.recommendations(prompt: firstPrompt, agentMode: .build,
+            storedScope: nil, records: [record], owner: firstOwner, database: db, current: { firstOwner })
+        #expect(firstTurn.map(\.id) == [firstID] && firstTurn.first?.declaredStack == "Swift")
 
         // Synthetic-only preference changes in the *outer* publication
         // callback, after the metadata helper already searched successfully.
@@ -134,6 +139,24 @@ struct PointActualTaskMetadataTests {
             #expect(fresh.guides.map(\.id) == [id] && fresh.text == prompt)
         }
 
+        // Same family but changed live manifest bytes or a foreign route revoke the old metadata.
+        let retained = try #require(try Recommendation.prepareRecommendations(prompt: prompt, agentMode: .build,
+            storedScope: stored, records: [record], owner: owner, database: db, current: { owner }))
+        let manifest = root.appendingPathComponent("Package.swift")
+        try Data("// swift-tools-version: 6.1\nimport PackageDescription\n".utf8).write(to: manifest)
+        #expect(try Recommendation.metadataForPublication(retained, prompt: prompt, records: [record],
+            database: db, currentOwner: owner) == nil)
+        let newEvidence = try #require(try Recommendation.prepareRecommendations(prompt: prompt, agentMode: .build,
+            storedScope: nil, records: [record], owner: owner, database: db, current: { owner }))
+        #expect(try Recommendation.metadataForPublication(newEvidence, prompt: prompt, records: [record],
+            database: db, currentOwner: owner)?.map(\.id) == [id])
+        try db.setSessionRoute(sessionId: stored.owner.sessionID, projectPath: "/foreign-project")
+        #expect(throws: (any Error).self) {
+            try Recommendation.metadataForPublication(newEvidence, prompt: prompt, records: [record],
+                database: db, currentOwner: owner)
+        }
+        try db.setSessionRoute(sessionId: stored.owner.sessionID, projectPath: owner.scope.projectRoot)
+
         // An actual newer saved user row during that final callback must
         // likewise prevent publication under the previously authored request.
         var callbacks = 0
@@ -151,6 +174,81 @@ struct PointActualTaskMetadataTests {
             })
         #expect(callbacks == 5 && appended)
         #expect(stale.guides.isEmpty && stale.text == prompt)
+    }
+
+    @Test("Two thousand local editions still return at most five exact stack/topic matches without a body read")
+    func largeShelfBoundedActualRequest() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("// swift-tools-version: 6.0\nimport PackageDescription\n".utf8)
+            .write(to: root.appendingPathComponent("Package.swift"))
+        let record = FileIndexRecord(path: "Package.swift", hash: "synthetic-index", size: 0,
+            lastModified: 0, language: "swift")
+        let db = DatabaseManager.createInMemory()
+        let generation = try #require(db.startupReadReceipt)
+        for start in stride(from: 0, to: 2_000, by: 128) {
+            var editions: [VersionedSkillImportEdition] = []
+            for index in start..<min(start + 128, 2_000) {
+                let eligible = index < 8
+                let id = (eligible ? "eligible-" : "other-stack-") + String(index)
+                let body = Data(("UNTRUSTED_IMPORTED_BODY_DO_NOT_READ " + id).utf8)
+                editions.append(.init(guideID: id, versionLabel: "v1",
+                    sourceOrigin: "github:synthetic/large-shelf", sourceLocator: "fixture/" + id + ".md",
+                    sourceRevision: "synthetic-r1", licenseID: "MIT", licenseNotice: "Synthetic notice",
+                    name: "Cursor pagination", summary: "Cursor pagination", category: "synthetic",
+                    tags: ["Cursor pagination"], stack: [eligible ? "Swift" : "Rust"], declaredRequirements: nil,
+                    content: .reviewedBody(markdownUTF8: body,
+                        expectedSHA256: VersionedSkillCatalogIdentity.digest(body)), head: .ifAbsent))
+            }
+            let imported = try db.importReviewedSkillEditions(editions, expectedGeneration: generation)
+            #expect(imported.count == editions.count)
+        }
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
+        let session = "synthetic-large-shelf-chat"
+        let prompt = "Fix Swift cursor pagination"
+        try db.insertProject(id: root.path, name: "Synthetic", path: root.path)
+        try db.insertSession(id: session, projectId: root.path, title: "Synthetic", directory: root.path)
+        let human = Message(role: .user, content: prompt, parts: MessagePartsBuilder.displayParts(text: prompt, images: []))
+        #expect(bridge.saveMessageReportingFailure(human, sessionId: session))
+        let scope = try #require(PassiveRecordedFileJournalScope(sessionID: session,
+            projectRoot: root.path, workspaceRoot: root.path))
+        let revision = try #require(try db.readCurrentVersionedSkillCatalogRevision(expectedGeneration: generation))
+        let now = Date()
+        let snapshot = PointRequestSnapshot(requestID: UUID().uuidString, userID: human.id,
+            assistantID: UUID().uuidString, mode: .pointContext, recordedAt: now, sessionID: session,
+            projectRoot: root.path, prompt: prompt, materials: [], sources: [], omitted: 0)
+        let owner = try #require(Projection.Owner(snapshot: snapshot, scope: scope, userID: human.id,
+            prompt: prompt, observation: .init(mode: .pointContext, enteredPointCollection: true, observedAt: now),
+            taskScope: .reviewedBenignDevelopment, generation: generation, sceneID: UUID(),
+            selectionVisit: UUID(), feedVisit: UUID(), bridgeIdentity: ObjectIdentifier(bridge),
+            catalogRevision: revision, catalogPresentationRevision: UUID()))
+        let sql = try #require(db.db)
+        #expect(try sql.scalar("SELECT COUNT(*) FROM versioned_skill_head") as? Int64 == 2_000)
+        try sql.execute("PRAGMA query_only=ON")
+        let writes = sql.totalChanges
+        let authorizer = sqlite3_set_authorizer(sql.handle, { _, action, table, column, _, _ in
+            guard action == SQLITE_READ, let table else { return SQLITE_OK }
+            let name = String(cString: table)
+            if name == "versioned_skill_body", let column, String(cString: column) == "markdown_utf8" {
+                return SQLITE_DENY
+            }
+            if ["personal_skill_note", "versioned_skill_reference_note", "versioned_skill_reference_head"].contains(name) {
+                return SQLITE_DENY
+            }
+            return SQLITE_OK
+        }, nil)
+        try #require(authorizer == SQLITE_OK)
+        defer { _ = sqlite3_set_authorizer(sql.handle, nil, nil) }
+        #expect(throws: (any Error).self) { try sql.scalar("SELECT markdown_utf8 FROM versioned_skill_body LIMIT 1") }
+        let results = try Recommendation.recommendations(prompt: prompt, agentMode: .build,
+            storedScope: nil, records: [record], owner: owner, database: db, current: { owner })
+        #expect(results.count == 5 && Set(results.map(\.id)).count == 5)
+        #expect(results.allSatisfy {
+            $0.id.hasPrefix("eligible-") && $0.declaredStack == "Swift" && $0.matchedTopics == ["cursor", "pagination"]
+                && $0.status == .metadata && $0.note == nil && $0.noteSHA256 == nil && $0.preparedTextSHA256 == nil
+        })
+        #expect(sql.totalChanges == writes)
     }
 
     @Test("Only benign exact engineering tasks can offer explicit metadata; no stack is claimed in the draft")
@@ -193,6 +291,8 @@ struct PointActualTaskMetadataTests {
         try swiftText.write(to: manifest)
         #expect(Recommendation.observedStack(projectRoot: root.path, records: [swift], prompt: "Fix Swift cursor pagination") == "Swift")
         #expect(Recommendation.observedStack(projectRoot: root.path, records: [swift], prompt: "Fix Rust cursor pagination") == nil)
+        #expect(Recommendation.observedStack(projectRoot: root.path, records: [swift, rust],
+            prompt: "Fix cursor pagination") == nil) // A missing indexed manifest leaves ambiguity.
         try Data("[package]\nname='synthetic'\n".utf8).write(to: root.appendingPathComponent("Cargo.toml"))
         #expect(Recommendation.observedStack(projectRoot: root.path, records: [swift, rust], prompt: "Fix cursor pagination") == nil)
         #expect(Recommendation.observedStack(projectRoot: root.path, records: [swift, rust], prompt: "Fix Rust cursor pagination") == "Rust")

@@ -65,18 +65,52 @@ extension MessageStore {
         return acknowledged ? .committedAndAcknowledged : .committedWithoutAcknowledgement
     }
 
+    /// - Input: actual atomically committed system review note and exact originating phase check.
+    /// - Output: whether it was safely published once in the correct feed.
+    /// - What: do not re-save; recheck after objectWillChange before mutating the feed.
+    ///   If the newest DB suffix or phase changed, defer display to the normal reload.
+    /// - Dependencies: committed note receipt and existing feed-only append path.
+    package func publishCommittedTaskGuidanceReviewNote(_ message: Message, receipt: CommittedTaskGuidanceReviewNote,
+        ownerCurrent: @escaping @MainActor () -> Bool) -> Bool {
+        let sessionID = receipt.owner.sessionID
+        guard let bridge = dbBridge as? DatabaseBridge,
+              message.id.utf8.elementsEqual(receipt.messageID.utf8), message.role == .system
+        else { return false }
+        /// - Input: original owner's live callback and the actual committed note receipt.
+        /// - Output: true only for its still-current newest note and original phase.
+        /// - What: reuse the same read check after synchronous notifications.
+        /// - Dependencies: committed note storage proof and exact owner callback.
+        func admitsFeed() -> Bool {
+            guard ownerCurrent() else { return false }
+            do { return try bridge.db.isCommittedTaskGuidanceReviewNoteCurrent(receipt, body: message.content) }
+            catch { return false }
+        }
+        guard admitsFeed() else { return false }
+        if messages(in: sessionID).contains(where: { $0.id.utf8.elementsEqual(message.id.utf8) }) {
+            return true
+        }
+        appendToFeed(message, to: sessionID, recordingLocalPreparation: nil,
+            storedCountBeforeCommittedAppend: receipt.storedCountBeforeAppend,
+            afterNotificationAdmission: {
+                admitsFeed() && !self.messages(in: sessionID).contains(where: { $0.id.utf8.elementsEqual(message.id.utf8) })
+            })
+        return admitsFeed() && messages(in: sessionID).contains(where: { $0.id.utf8.elementsEqual(message.id.utf8) })
+    }
+
     /// - Input: ordinary append or already committed fresh queue row.
     /// - Output: same session feed publication and applicable single persistence.
     /// - What: committed rows use pre-insert count and never write twice.
     /// - Dependencies: SessionFeed, history writer, navigator.
     private func appendToFeed(_ original: Message, to sessionID: String?,
                               recordingLocalPreparation: RecordedLocalPreparationRowWrite?,
-                              storedCountBeforeCommittedAppend: Int?) {
+                              storedCountBeforeCommittedAppend: Int?,
+                              afterNotificationAdmission: (@MainActor () -> Bool)? = nil) {
         let key = sessionID ?? ""
         // S11: фоновый чат не на экране — его строки не перерисовывают
         // видимую ленту (и не дёргают её прокрутку). Индикаторы в сайдбаре
         // обновляются через `streamingSessionIDs`.
         if key == visibleKey { objectWillChange.send() }
+        guard afterNotificationAdmission?() != false else { return }
         var feed = feeds[key] ?? SessionFeed()
         // Первая строка пустой ленты получает реальный глобальный индекс:
         // всё, что уже сохранено в БД, лежит выше неё. В новом чате индекс 0,

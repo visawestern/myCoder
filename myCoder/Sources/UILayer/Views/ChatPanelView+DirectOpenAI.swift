@@ -1,10 +1,8 @@
 import SwiftUI
 import AppKit
-
 import MyCoderCore
 import MyCoderStorage
 import MyCoderServices
-
 extension ChatPanelView {
     /// Binds a direct turn to the chat panel and persists its final presentation.
     /// - Input: endpoint/key/model, assistant message id, session, texts, files/images, preparation, system prompt, mode, projectless flag.
@@ -30,7 +28,7 @@ extension ChatPanelView {
         projectContinuationNotice: Message? = nil,
         ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil,
         ordinaryGuidance: OrdinaryTaskGuidanceHostInput? = nil, capturedToolRoot: String? = nil,
-        pointGuidance: PointTaskGuidanceDispatchInput? = nil,
+        pointGuidance: PointTaskGuidanceDispatchInput? = nil, editorialDispatch: PointEditorialDispatchInput? = nil,
         capturedRoutedRegistry: CapturedRoutedProjectRegistryWitness? = nil,
         capturedRoutedTargets: [RotationTarget]? = nil
     ) async {
@@ -48,8 +46,7 @@ extension ChatPanelView {
         defer { rotationPresentation.release(turn: turn) }
         var ordinaryPresentation: OrdinaryWirePresentationBinding?
         var ordinaryPreparationRefused = false
-        // Eligible normal guidance never starts the point-context loader.
-        // A stale refusal must not end a successor's session-keyed compilation.
+        // Normal guidance skips the point loader; stale refusal must not end a successor compilation.
         defer {
             if !ordinaryPreparationRefused, Task.isCancelled,
                phases.committedOrdinaryTerminalState(for: turn) == nil {
@@ -109,7 +106,8 @@ extension ChatPanelView {
                         clearOpenAIDirectPresentation(for: turn)
                         return
                     }
-                    finalGuidanceReport = ordinaryGuidance.finishReport(final.instruction, final.guidance)
+                    finalGuidanceReport = await ordinaryGuidance.finishReportWithOwnedMetadata(final: final,
+                        complete: complete, panel: self, primary: primary, phases: phases)
                 } else {
                     finalGuidanceReport = nil
                 }
@@ -232,8 +230,7 @@ extension ChatPanelView {
         let ordinaryCompaction = installedOrdinaryCompactionSession(admission: historyAdmission,
             prepared: preparedOrdinary, fence: recoveryFence, phases: phases)
         if case .ordinary = historyAdmission, ordinaryCompaction == nil {
-            // No physical request or H05 terminal exists. In particular a
-            // stale database cannot receive a generic failure or cancellation row.
+            // No physical request/H05 terminal: a stale database cannot receive generic failure or cancellation.
             ordinaryPreparationRefused = true
             let reason = OrdinaryHistoryFailureCopy.preparationUnavailable(appState.appLanguage)
             Self.retireOrdinaryPreparationRefusal(admission: historyAdmission,
@@ -244,6 +241,7 @@ extension ChatPanelView {
         }
         let guidanceDispatchFence = ordinaryGuidance == nil ? nil : OrdinaryTaskGuidanceDispatchFence()
         let pointFence = pointGuidance == nil ? nil : PointTaskGuidanceDispatchFence()
+        let editorialFence = editorialDispatch.map { PointEditorialDispatchFence(input: $0) }
         let guidanceReviewCandidate = ChatCompletionCandidate.current
         let transport = RotatingChatTransport(
             targets: rotationTargets,
@@ -269,6 +267,7 @@ extension ChatPanelView {
                 } else if !isSettledOrdinaryPredecessorCurrent(ordinaryPredecessorScope, sessionID: sendSessionID) {
                     throw OrdinaryDirectHistoryFailure.unresolvedPriorAttempt
                 }
+                try editorialFence?.authorize(panel: self, turn: turn, modelText: modelText)
                 if let pointGuidance, let pointFence {
                     guard preparedOrdinary == nil, preparation.onlyCurrentRequest else { throw DirectRouteInvalidated() }
                     try pointFence.authorize(pointGuidance, panel: self, turn: turn, primary: primary, target: target,
@@ -351,11 +350,14 @@ extension ChatPanelView {
                         }
                     }
                 }
-                if case .requestStarted = event, let pointFence, let pointGuidance {
+                if case .requestStarted = event {
                     await MainActor.run {
-                        pointFence.observeRequestStarted(turn: turn, phases: phases)
-                        guidanceReviewCandidate?.observeDispatchedPointGuidance(pointGuidance,
-                            turn: turn, physicallyStarted: pointFence.physicallyStarted)
+                        editorialFence?.observeRequestStarted(turn: turn, phases: phases)
+                        if let pointFence, let pointGuidance {
+                            pointFence.observeRequestStarted(turn: turn, phases: phases)
+                            guidanceReviewCandidate?.observeDispatchedPointGuidance(pointGuidance,
+                                turn: turn, physicallyStarted: pointFence.physicallyStarted)
+                        }
                     }
                 }
                 await self.reduceEngineEvent(
@@ -400,9 +402,10 @@ extension ChatPanelView {
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: settled) }
         } catch {
             userTimeline?.beginDelivery()
-            if let pointFence, !pointFence.physicallyStarted {
+            if pointFence?.physicallyStarted == false || editorialFence?.physicallyStarted == false {
                 ordinaryPreparationRefused = true
-                retireUnsentPointGuidance(turn, input: pointGuidance)
+                if let pointFence, !pointFence.physicallyStarted { retireUnsentPointGuidance(turn, input: pointGuidance) }
+                else { editorialFence?.retire(panel: self, turn: turn) }
                 if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
                 return
             }

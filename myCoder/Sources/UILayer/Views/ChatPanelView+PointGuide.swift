@@ -44,7 +44,7 @@ extension ChatPanelView {
                     agentMode: appState.agentMode) else { return nil }
         }
         return .init(visit: appState.workspaceSceneBackendVisit, sessionID: appState.selectedSession.map { Data($0.id.utf8) },
-                     stack: topic?.stackLabel, hasApprovedTopic: topic != nil,
+                     stack: topic.map { $0.stackLabel + " · " + $0.approvedEditionLabel }, hasApprovedTopic: topic != nil,
                      promptDigest: PointRequestSnapshot.digest(messageText), mode: mode, agentMode: appState.agentMode)
     }
 
@@ -119,7 +119,11 @@ extension ChatPanelView {
             return try PointGuidePreparation.prepare(prompt: prompt, base: base, system: system, limit: limit,
                 database: db, owner: owner, includeNote: include,
                 actualMetadataScope: prepared.ordinaryPredecessorScope, actualRecords: records,
-                agentMode: prepared.agentMode) {
+                agentMode: prepared.agentMode,
+                allowSupplement: prepared.capturedRoutingMode == .single
+                    && prepared.ordinaryPredecessorScope != nil
+                    && prepared.projectContinuationHandoff == nil
+                    && prepared.collectionRecordingOwner?.materialPresentation != nil) {
                     guard !Task.isCancelled, stillOwnsPointSelection(prepared),
                           appState.effectiveContextMode == prepared.collectionMode,
                           selection == appState.presentation.projectlessBindingSelectionGeneration,

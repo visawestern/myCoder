@@ -76,6 +76,13 @@ struct NativeMountedTaskGuidanceComposerTests {
         try await exercise(standalone: false, mutation: .none, verifyFinalHost: true, contextMode: mode)
     }
 
+    @Test("Mounted actual guided wire keeps canonical English, exact owner rules and source/user bytes across UI languages",
+          arguments: ContextMode.allCases, CanonicalGuidanceLanguageScenario.allCases)
+    func actualCanonicalGuidanceLanguage(mode: ContextMode, scenario: CanonicalGuidanceLanguageScenario) async throws {
+        try await exercise(standalone: false, mutation: .none, verifyFinalHost: true,
+                           contextMode: mode, languageScenario: scenario)
+    }
+
     private enum LegacyEngineering: CaseIterable, Equatable, Sendable {
         case neutral, mixedResearch
         var prompt: String {
@@ -124,6 +131,12 @@ struct NativeMountedTaskGuidanceComposerTests {
         }
     }
 
+    @Test("Mounted editorial preparation binds exact current shelf and denies stale first physical POST",
+          arguments: [ContextMode.pointContext, .orchestrator])
+    func actualEditorialDispatch(mode: ContextMode) async throws {
+        try await exercise(standalone: false, mutation: .none, contextMode: mode, editorialReview: true)
+    }
+
     @Test("General build-mode tool capability alone does not suppress genuine discussion")
     func projectDiscussionNotSuppressedByTools() {
         let text = "Brainstorm possibilities"
@@ -160,7 +173,9 @@ struct NativeMountedTaskGuidanceComposerTests {
     /// - Dependencies: existing mounted probe, ComposerTurnHandoff, bounded human SQL.
     private func exercise(standalone: Bool, mutation: Mutation, verifyFinalHost: Bool = false,
                           contextMode: ContextMode = .normal, legacyEngineering: LegacyEngineering? = nil,
-                          guidedEngineering: GuidedEngineering? = nil) async throws {
+                          guidedEngineering: GuidedEngineering? = nil,
+                          languageScenario: CanonicalGuidanceLanguageScenario? = nil,
+                          editorialReview: Bool = false) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         let oldLanguage = LocalizationRuntime.currentLanguage
@@ -175,6 +190,17 @@ struct NativeMountedTaskGuidanceComposerTests {
                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: home) }
         let state = try await makeState(standalone: standalone, home: home, defaults: defaults, contextMode: contextMode)
+        if let languageScenario {
+            // Only this mounted synthetic AppState uses the chosen UI locale.
+            state.updateSettings { $0.language = languageScenario.uiLanguage.rawValue }
+            #expect(state.appLanguage == languageScenario.uiLanguage)
+            let model = state.effectiveSelectedModel()
+            ModelCallParametersStore.set(.init(systemPrompt: languageScenario.ownerRules),
+                                         for: model, defaults: defaults)
+            let captured = ModelParameterResolver.parameters(for: model, defaults: defaults).systemPrompt
+            #expect(captured?.utf8.elementsEqual(languageScenario.ownerRules.utf8) == true)
+        }
+        if editorialReview { try seedEditorialFixture(database: state.databaseBridge.db) }
         if let guidedEngineering { state.agentMode = guidedEngineering.mode }
         else if legacyEngineering != nil { state.agentMode = .build }
         let registry = state.registryHomeDirectory
@@ -233,10 +259,14 @@ struct NativeMountedTaskGuidanceComposerTests {
             && NSApp.keyWindow === previousKey && NSScreen.screens.allSatisfy { !$0.frame.intersects(window.frame) })
         let panel = try #require(probe.takeOnce(), "The installed primary composer must be mounted")
         try #require(panel.commandPresentationOwner() != nil)
-        try await verifyPreparer(panel: panel, state: state, store: store, chat: chat, foreign: foreign,
-                                 sessionVisit: visibility.livePresentationID, mutation: mutation,
-                                 verifyFinalHost: verifyFinalHost, legacyEngineering: legacyEngineering,
-                                 guidedEngineering: guidedEngineering)
+        if editorialReview {
+            try await verifyEditorialDispatch(panel: panel, state: state, store: store, chat: chat)
+        } else {
+            try await verifyPreparer(panel: panel, state: state, store: store, chat: chat, foreign: foreign,
+                                     sessionVisit: visibility.livePresentationID, mutation: mutation,
+                                     verifyFinalHost: verifyFinalHost, legacyEngineering: legacyEngineering,
+                                     guidedEngineering: guidedEngineering, languageScenario: languageScenario)
+        }
         #expect(NSApp.keyWindow === previousKey && !window.isKeyWindow && !state.serverConnected)
     }
 
@@ -311,8 +341,9 @@ struct NativeMountedTaskGuidanceComposerTests {
     private func verifyPreparer(panel: ChatPanelView, state: AppState, store: MessageStore, chat: ChatSession,
                                 foreign: ChatSession, sessionVisit: UUID?, mutation: Mutation,
                                 verifyFinalHost: Bool, legacyEngineering: LegacyEngineering?,
-                                guidedEngineering: GuidedEngineering?) async throws {
-        let prompt = guidedEngineering?.prompt ?? legacyEngineering?.prompt ?? "Brainstorm possibilities e\u{0301}"
+                                guidedEngineering: GuidedEngineering?,
+                                languageScenario: CanonicalGuidanceLanguageScenario?) async throws {
+        let prompt = languageScenario?.prompt ?? guidedEngineering?.prompt ?? legacyEngineering?.prompt ?? "Brainstorm possibilities e\u{0301}"
         let predecessorCandidate = try panel.captureSettledOrdinaryPredecessor(sessionID: chat.id)
         let predecessor = try #require(predecessorCandidate)
         let capture = try #require(panel.captureComposerTaskGuidance(predecessor: predecessor,
@@ -350,6 +381,10 @@ struct NativeMountedTaskGuidanceComposerTests {
         #expect(delivered)
         let prepared = try #require(actual)
         let savedID = try #require(prepared.appendedUserMessageID)
+        if let languageScenario {
+            #expect(state.appLanguage == languageScenario.uiLanguage)
+            #expect(prepared.capturedParameters.systemPrompt?.utf8.elementsEqual(languageScenario.ownerRules.utf8) == true)
+        }
         let bridge = state.databaseBridge
         let rows = try bridge.db.getMessagesBySession(sessionId: chat.id)
         try #require(rows.count == 1)
@@ -383,10 +418,12 @@ struct NativeMountedTaskGuidanceComposerTests {
             let receipt = try #require(prepared.composerGuidance)
             #expect(savedID == capture.userID && receipt.authored.pending == capture.pending)
             #expect(receipt.plan.receipt.taskOwner == capture.pending.scope.owner)
-            let expectedProfile = guidedEngineering?.profile ?? legacyEngineering?.profile ?? .brainstorm
+            let expectedProfile = languageScenario?.expectedProfile ?? guidedEngineering?.profile ?? legacyEngineering?.profile ?? .brainstorm
             #expect(receipt.plan.receipt.recommendation.recommendedProfile == expectedProfile)
             if legacyEngineering == .neutral { #expect(receipt.plan.receipt.recommendation.source == .neutralFallback) }
-            if guidedEngineering == nil || guidedEngineering == .implementation {
+            if let languageScenario {
+                #expect(receipt.plan.receipt.selectedCards == languageScenario.expectedCards)
+            } else if guidedEngineering == nil || guidedEngineering == .implementation {
                 #expect(receipt.plan.receipt.selectedCards.isEmpty)
             } else {
                 #expect(!receipt.plan.receipt.selectedCards.isEmpty)
@@ -401,10 +438,10 @@ struct NativeMountedTaskGuidanceComposerTests {
                     try verifyLegacyProjectEngineering(panel: panel, state: state, prepared: prepared, prompt: prompt)
                 } else if prepared.collectionMode == .normal {
                     try await verifyBoundHost(panel: panel, state: state, store: store, prepared: prepared,
-                                              prompt: prompt, expectedProfile: expectedProfile)
+                                              prompt: prompt, expectedProfile: expectedProfile, languageScenario: languageScenario)
                 } else {
                     try await verifyPointBoundHost(panel: panel, state: state, store: store, prepared: prepared,
-                                                   prompt: prompt, expectedProfile: expectedProfile)
+                                                   prompt: prompt, expectedProfile: expectedProfile, languageScenario: languageScenario)
                 }
             }
         } else {

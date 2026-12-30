@@ -189,7 +189,7 @@ extension ChatPanelView {
             fullWindowTokens: fullWindowTokens,
             lspSection: lspSection, attachedFiles: files,
             priorAttachedFiles: prepared.priorAttachedFiles, focusFiles: prepared.focusFiles,
-            language: pointGuidance == nil ? promptLanguage : .english
+            language: pointGuidance?.wireLanguage ?? promptLanguage
         )
         let ordered: PointMaterialPreparation.Result?
         if prepared.collectionMode != .normal {
@@ -228,30 +228,25 @@ extension ChatPanelView {
             return
         }
         guard await admitPreparedProjectContinuation(prepared) else { return }
-        let modelText: String
-        let guides: [PointRequestSnapshot.Guide]
+        let guidePreparation: PointGuidePreparation.Result
         switch route {
         case .openAICompatible:
-            let enriched = preparePointGuide(prepared, prompt: text, base: preparation,
+            guidePreparation = preparePointGuide(prepared, prompt: text, base: preparation,
                 observation: directContext.recordedCollection, system: sysPrompt, limit: fullWindowTokens,
                 include: files.isEmpty && images.isEmpty && retryPlan == nil ? includeGuide : nil,
                 records: pointContextRecords)
-            modelText = enriched.text
-            guides = enriched.guides
         default:
-            guides = []
-            modelText = TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText, language: promptLanguage)
+            guidePreparation = .init(text: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText,
+                language: promptLanguage))
         }
-        // Когда пакета нет, `contextParts` пуст — тогда в `MessageRowView`
-        // единственная кнопка контекста показывает причину, а не
-        // запасной фолбэк-часть (которая навсегда прятала причину).
+        let modelText = guidePreparation.text, guides = guidePreparation.guides
+        // Without a pack, the context button must show the reason, not a fallback part.
         guard stillOwnsPointSelection(prepared) else {
             appState.endContextCompilation(sessionID: sendSessionID)
             return
         }
         let contextParts = SendContextPreparationLogic.contextParts(preparation, enrichedText: guides.isEmpty ? nil : modelText)
-        // Сообщение уже показано заранее; теперь прикрепляем результат
-        // сборки контекста к нему.
+        // Attach the compiled result to the already-presented user row.
         var pointSnapshot: PointRequestSnapshot?
         if let appendedUserMessageID {
             pointSnapshot = await MainActor.run {
@@ -339,6 +334,12 @@ extension ChatPanelView {
             retireUnsentPointGuidance(turn)
             return
         }
+        let editorialDispatch = bindEditorialDispatch(guidePreparation, prepared: prepared, snapshot: pointSnapshot, rawPrompt: text,
+            preparation: preparation, parts: contextParts, knownNotice: currentNotice, report: contextAssemblyReport, turn: turn)
+        guard guidePreparation.editorial == nil || editorialDispatch != nil else {
+            retireUnsentPointGuidance(turn, input: pointDispatch)
+            return
+        }
         // M1: per-role routing executes the whole role graph locally. It runs
         // BEFORE the route guard: a routed send never uses the composer's
         // nominal provider branch, and each node fails honestly on its own.
@@ -404,7 +405,7 @@ extension ChatPanelView {
                     projectContinuationNotice: currentNotice,
                     ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
                     ordinaryGuidance: ordinaryGuidance, capturedToolRoot: capturedToolRoot,
-                    pointGuidance: pointDispatch
+                    pointGuidance: pointDispatch, editorialDispatch: editorialDispatch
                 )
                 // Stop or supersession before dispatch leaves preparation open.
                 // A normal or handled failure already consumed its receipt.

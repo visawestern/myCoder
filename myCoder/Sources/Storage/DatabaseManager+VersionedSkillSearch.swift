@@ -30,6 +30,33 @@ extension DatabaseManager {
         return preparedReceipt(for: db) == expectedGeneration ? result : nil
     }
 
+    /// - Input: one actual visible metadata page from the local catalogue.
+    /// - Output: true only for its unchanged shelf epoch, current revision and still visible results.
+    /// - What: denial-only observation for an already selected local reference; no body or note read.
+    /// - Dependencies: same prepared SQLite connection and exact shelf/catalog snapshot.
+    package func isVersionedSkillVisibleSearchPageCurrent(_ page: VersionedSkillSearchPage) throws -> Bool {
+        guard page.query.shelfVisibility == .visible, let shelf = page.shelfSnapshot,
+              let db, preparedReceipt(for: db) == page.generation else { return false }
+        var observed: PassiveVisualHistoryReadStamp?
+        try db.transaction(.deferred) {
+            guard try VersionedSkillShelfSchema.read(on: db) == shelf,
+                  try VersionedSkillSearchSQL.revision(db) == page.catalogRevision,
+                  let stamp = try PassiveVisualHistorySQL.readStamp(db) else { return }
+            for hit in page.hits {
+                guard hit.isCurrent, try Self.hasExactShelfHead(hit, db: db),
+                      try db.scalar("""
+                    SELECT 1 FROM main.versioned_skill_shelf_hidden
+                    WHERE guide_id=? COLLATE BINARY LIMIT 1
+                    """, hit.guideID) == nil else { return }
+            }
+            observed = stamp
+        }
+        guard let observed, preparedReceipt(for: db) == page.generation,
+              try PassiveVisualHistorySQL.readStamp(db) == observed,
+              preparedReceipt(for: db) == page.generation else { return false }
+        return true
+    }
+
     /// Ranked browsing may be refined after a bounded offset. Empty-text
     /// manual browsing instead uses exact edition ID keyset pagination.
     private static let versionedSkillRankedOffsetLimit: Int64 = 4_096

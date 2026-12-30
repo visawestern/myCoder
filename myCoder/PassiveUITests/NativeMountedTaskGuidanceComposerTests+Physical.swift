@@ -17,7 +17,7 @@ enum MountedGuidancePhysicalEvidence {
     /// The pre-send API preview is a separate route, not claimed by this test.
     static func accepted(target: RotationTarget, messages: [DirectChatMessage], tools: [ToolSchema]?,
                          preparation: SendContextPreparation, rawPrompt: String, savedAudit: String? = nil,
-                         defaults: UserDefaults, authorize: @escaping @MainActor @Sendable (RotationTarget) throws -> Void) async throws {
+                         canonical: CanonicalGuidanceWireExpectation? = nil, defaults: UserDefaults, authorize: @escaping @MainActor @Sendable (RotationTarget) throws -> Void) async throws {
         let captured = try await request(target: target, messages: messages, tools: tools,
                                          shouldSend: true, defaults: defaults, authorize: authorize)
         let body = try #require(captured)
@@ -36,6 +36,7 @@ enum MountedGuidancePhysicalEvidence {
         #expect(presentation["modelTextBytes"] as? Int == user.utf8.count)
         #expect(presentation["systemPromptBytes"] as? Int == system.utf8.count)
         let audit = try #require(presentation["auditText"] as? String)
+        try canonical?.verify(system: system, user: user, audit: audit)
         if let pack = preparation.pack {
             let expected = CompiledContextPack.join(system: system, text: user, language: pack.language)
             #expect(Data(audit.utf8) == Data(expected.utf8))

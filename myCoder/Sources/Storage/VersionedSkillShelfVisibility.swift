@@ -120,7 +120,7 @@ extension DatabaseManager {
     /// - Output: true only for the same exact current head and immutable origin.
     /// - What: does not open any stored document, URI or file.
     /// - Dependencies: binary comparison and existing head identity.
-    private static func hasExactShelfHead(_ selected: VersionedSkillSearchHit, db: Connection) throws -> Bool {
+    static func hasExactShelfHead(_ selected: VersionedSkillSearchHit, db: Connection) throws -> Bool {
         try db.scalar("""
             SELECT 1 FROM main.versioned_skill_head h JOIN main.versioned_skill_edition e ON h.edition_id=e.edition_id
             WHERE h.guide_id=? COLLATE BINARY AND e.guide_id=h.guide_id COLLATE BINARY AND e.edition_id=?

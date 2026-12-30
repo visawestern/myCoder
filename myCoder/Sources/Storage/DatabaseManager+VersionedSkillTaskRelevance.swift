@@ -39,19 +39,24 @@ extension DatabaseManager {
     /// - Dependencies: prepared generation, one read transaction and binary shelf identities.
     package func isVersionedSkillTaskRelevanceCurrent(_ page: VersionedSkillTaskRelevancePage) throws -> Bool {
         guard let db, preparedReceipt(for: db) == page.generation else { return false }
-        var current = false
+        var observed: PassiveVisualHistoryReadStamp?
         try db.transaction(.deferred) {
             guard try VersionedSkillSearchSQL.revision(db) == page.catalogRevision,
-                  try VersionedSkillShelfSchema.read(on: db) == page.shelfSnapshot else { return }
+                  try VersionedSkillShelfSchema.read(on: db) == page.shelfSnapshot,
+                  let stamp = try PassiveVisualHistorySQL.readStamp(db) else { return }
             for hit in page.hits {
-                guard try db.scalar("""
+                guard hit.isCurrent, try Self.hasExactShelfHead(hit, db: db),
+                      try db.scalar("""
                     SELECT 1 FROM main.versioned_skill_shelf_hidden
                     WHERE guide_id=? COLLATE BINARY LIMIT 1
                     """, hit.guideID) == nil else { return }
             }
-            current = true
+            observed = stamp
         }
-        return current && preparedReceipt(for: db) == page.generation
+        guard let observed, preparedReceipt(for: db) == page.generation,
+              try PassiveVisualHistorySQL.readStamp(db) == observed,
+              preparedReceipt(for: db) == page.generation else { return false }
+        return true
     }
 
     /// - Input: fixed projection plus exact SQLite FTS topic bitset/count.

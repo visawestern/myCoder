@@ -161,8 +161,9 @@ package enum TaskGuidanceMetadataShortlist {
     /// - Output: at most five inert edition identities with observed match reasons.
     /// - What: no raw imported summary/body or selection, same projection for both manual and fixed hints.
     /// - Dependencies: exact source/version/digest and declared stack.
-    private static func suggestions(page: VersionedSkillTaskRelevancePage,
+    package static func suggestions(page: VersionedSkillTaskRelevancePage,
                                     query: VersionedSkillTaskRelevanceQuery) -> [Suggestion] {
+        guard page.query == query else { return [] }
         var suggestions: [Suggestion] = []
         for match in page.matches {
             guard suggestions.count < maximumSuggestions else { break }

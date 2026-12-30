@@ -45,6 +45,8 @@ struct LegacyQualityReviewObservation {
     let acceptance: [String]
     let projectRoot: String?
     let planItems: [PlanTodoItem]
+    let planSourceIdentity: [Data]?
+    let publicationStamp: TaskGuidanceReviewPublicationStamp?
     let capturedReview: TaskGuidanceQualityReviewCapture?
 
     /// - Input: another complete observation of the same retained exact owner.
@@ -59,6 +61,7 @@ struct LegacyQualityReviewObservation {
             && effectiveRequest.utf8.elementsEqual(other.effectiveRequest.utf8)
             && acceptance.map { Data($0.utf8) } == other.acceptance.map { Data($0.utf8) }
             && projectRoot.map { Data($0.utf8) } == other.projectRoot.map { Data($0.utf8) }
+            && planSourceIdentity == other.planSourceIdentity && publicationStamp == other.publicationStamp
             && Self.planIdentity(planItems) == Self.planIdentity(other.planItems)
     }
 
@@ -114,17 +117,7 @@ extension ChatPanelView {
         guard standalone || root.map({ !$0.isEmpty }) == true else { return nil }
 
         if let receipt = owner.dispatchedGuidance {
-            let scope = receipt.scope
-            guard scope.storedOwner == owner.predecessor.owner, scope.storage == owner.predecessor.storage,
-                  scope.owner.projectRoot == root.map({ Data($0.utf8) }), scope.agentMode == owner.agentMode,
-                  scope.contextMode == owner.contextMode.effectiveMode else { return nil }
-            let planItems = receipt.mayUseProjectPlan ? root.map { PlanTodoBridge.planItems(projectPath: $0) } ?? [] : []
-            guard let capture = receipt.completedCapture(bridge: appState.databaseBridge, turn: owner.turn,
-                phases: appState.environment.turnPhases, visibleAnswer: terminal.content, planItems: planItems) else { return nil }
-            return .init(terminalAnswer: Data(terminal.content.utf8), humanID: receipt.humanID,
-                answer: capture.answer, toolEvidence: capture.toolEvidence, alreadyDone: capture.alreadyDone,
-                effectiveRequest: capture.request, acceptance: capture.acceptance, projectRoot: root,
-                planItems: planItems, capturedReview: capture)
+            return ownedTaskGuidanceReviewObservation(owner, receipt: receipt, root: root, terminalContent: terminal.content)
         }
         let planItems = root.map { PlanTodoBridge.planItems(projectPath: $0) } ?? []
         let finished = messages.filter(CompletedQualityReviewGuard.isCompletedAnswer)
@@ -147,6 +140,61 @@ extension ChatPanelView {
         return .init(terminalAnswer: Data(terminal.content.utf8), humanID: current.map { Data($0.id.utf8) },
             answer: aggregated.answer, toolEvidence: aggregated.evidence, alreadyDone: aggregated.alreadyDone,
             effectiveRequest: effective, acceptance: acceptance, projectRoot: root,
-            planItems: planItems, capturedReview: nil)
+            planItems: planItems, planSourceIdentity: nil, publicationStamp: nil, capturedReview: nil)
+    }
+
+    /// - Input: retained typed completion, exact original project root and visible terminal text.
+    /// - Output: coherent current typed review and exact publication stamp, or refusal of changed ownership.
+    /// - What: read the full task/terminal/plan proof within the unchanged active-owner write epoch.
+    /// - Dependencies: typed completed capture and bounded exact-owner plan reader.
+    @MainActor private func ownedTaskGuidanceReviewObservation(_ owner: LegacyQualityReviewOwner,
+        receipt: RetainedTaskGuidanceReviewReceipt, root: String?, terminalContent: String) -> LegacyQualityReviewObservation? {
+        let scope = receipt.scope
+        guard scope.storedOwner == owner.predecessor.owner, scope.storage == owner.predecessor.storage,
+              scope.owner.projectRoot == root.map({ Data($0.utf8) }), scope.agentMode == owner.agentMode,
+              scope.contextMode == owner.contextMode.effectiveMode else { return nil }
+        // All typed reviews, including no-plan discussion, require an active non-managed saved owner.
+        // Bracket the physical terminal and optional plan with the same observed DB epoch, including status ABA.
+        guard let before = ownedReviewPublicationStamp(owner, root: root),
+              let plan = readOwnedGuidanceReviewPlan(receipt, projectRoot: root),
+              let capture = receipt.completedCapture(bridge: appState.databaseBridge, turn: owner.turn,
+                phases: appState.environment.turnPhases, visibleAnswer: terminalContent, planItems: plan.items),
+              ownedReviewPublicationStamp(owner, root: root) == before
+        else { return nil }
+        return .init(terminalAnswer: Data(terminalContent.utf8), humanID: receipt.humanID,
+            answer: capture.answer, toolEvidence: capture.toolEvidence, alreadyDone: capture.alreadyDone,
+            effectiveRequest: capture.request, acceptance: capture.acceptance, projectRoot: root,
+            planItems: plan.items, planSourceIdentity: plan.sourceIdentity, publicationStamp: before, capturedReview: capture)
+    }
+
+    /// - Input: retained completed owner and independently verified project root.
+    /// - Output: active non-managed owner and exact observed write epoch, or nil on any stale evidence.
+    /// - What: deny archived/delegated/reassigned owner even for a typed reviewer that does not use a project plan.
+    /// - Dependencies: read-only existing exact owner and same SQLite connection.
+    @MainActor private func ownedReviewPublicationStamp(_ owner: LegacyQualityReviewOwner,
+        root: String?) -> TaskGuidanceReviewPublicationStamp? {
+        do {
+            return try appState.databaseBridge.db.captureTaskGuidanceReviewPublication(scope: owner.predecessor, projectRoot: root)
+        } catch { return nil }
+    }
+
+    /// - Input: original retained task profile, exact saved owner/stamp and independently verified root.
+    /// - Output: applicable complete plan and exact physical source identity, or nil when evidence is unavailable.
+    /// - What: no global manager, cold database open, schema initialization or empty-plan fallback from failed evidence.
+    /// - Dependencies: same existing retained DatabaseBridge, bounded exact-owner review plan reader.
+    @MainActor private func readOwnedGuidanceReviewPlan(_ receipt: RetainedTaskGuidanceReviewReceipt, projectRoot: String?)
+        -> (items: [PlanTodoItem], sourceIdentity: [Data]?)? {
+        guard receipt.mayUseProjectPlan, projectRoot != nil else { return ([], nil) }
+        let scope = receipt.scope
+        do {
+            let stored = try appState.databaseBridge.db.readTaskGuidanceReviewPlan(owner: scope.storedOwner,
+                expectedStorage: scope.storage)
+            let items = stored.items.map { item in
+                PlanTodoItem(id: item.id, title: item.title, status: item.status,
+                    todoStatus: PlanTodoBridge.todoStatus(for: item.status), dependsOn: item.dependsOn,
+                    acceptanceCriteria: item.acceptanceCriteria, isActive: item.isActive)
+            }
+            return (items, stored.sourceIdentity)
+        } catch { return nil }
     }
 }

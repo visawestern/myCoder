@@ -225,7 +225,7 @@ package enum PointCopy: CaseIterable {
         case .excludedGuide:
             ["Excluded by user", "Исключено пользователем", "Excluida por el usuario", "Exclu par l’utilisateur", "Vom Nutzer ausgeschlossen", "用户已排除", "ユーザーが除外", "사용자가 제외함", "Excluído pelo utilizador", "استبعده المستخدم"]
         case .includedGuide:
-            ["Editorial note included", "Редакционная заметка включена", "Nota editorial incluida", "Note éditoriale incluse", "Redaktioneller Hinweis enthalten", "已包含编辑说明", "編集メモを含む", "편집 메모 포함", "Nota editorial incluída", "تم تضمين الملاحظة التحريرية"]
+            ["Editorial note in prepared input", "Редакционная заметка в подготовленном запросе", "Nota editorial en la entrada preparada", "Note éditoriale dans la requête préparée", "Redaktioneller Hinweis in der vorbereiteten Eingabe", "预备输入中的编辑说明", "準備済み入力の編集メモ", "준비된 입력의 편집 메모", "Nota editorial na entrada preparada", "ملاحظة تحريرية في الإدخال المُعدّ"]
         case .matchingGuide:
             ["Task and stack match", "Совпали задача и стек", "Coinciden tarea y tecnología", "Tâche et pile correspondantes", "Aufgabe und Stack stimmen überein", "任务和技术栈匹配", "タスクと技術が一致", "작업 및 기술 일치", "Tarefa e tecnologia correspondem", "تطابق المهمة والتقنية"]
         case .localOnly:

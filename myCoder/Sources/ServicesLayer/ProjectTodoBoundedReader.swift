@@ -16,7 +16,7 @@ final class ProjectTodoBoundedReader {
         case refused(consumed: Int)
     }
 
-    private struct FileStamp: Equatable {
+    fileprivate struct FileStamp: Equatable, Sendable {
         let device: UInt64
         let inode: UInt64
         let bytes: off_t
@@ -43,6 +43,15 @@ final class ProjectTodoBoundedReader {
             changedNanos = Int64(info.st_ctim.tv_nsec)
             #endif
         }
+    }
+
+    /// Physical, content-free evidence from a single bounded owned manifest read.
+    struct StackManifestWitness: Equatable, Sendable {
+        fileprivate let rootDevice: UInt64
+        fileprivate let rootInode: UInt64
+        fileprivate let file: FileStamp
+        let relativePath: Data
+        let sha256: String
     }
 
     private struct DirectoryLink {
@@ -287,6 +296,22 @@ final class ProjectTodoBoundedReader {
         read(relativePath: relativePath, limit: limit, afterOpening: {})
     }
 
+    /// - Input: one already indexed project-relative standard manifest path.
+    /// - Output: complete live bytes and their exact read-only root/file/hash witness, or nil.
+    /// - What: reuse the same bounded, no-follow descriptor read; no search, write or version inference.
+    /// - Dependencies: read, FileStamp, original root descriptor and SHA-256.
+    func readStackManifest(relativePath: String) -> (bytes: Data, witness: StackManifestWitness)? {
+        var captured: FileStamp?
+        let result = read(relativePath: relativePath, limit: 16_384,
+                          onVerified: { captured = $0 }, afterOpening: {})
+        guard case let .data(bytes) = result, let captured, stillOwnsRoot(rootURL) else { return nil }
+        var rootInfo = stat()
+        guard fstat(rootFD, &rootInfo) == 0 else { return nil }
+        return (bytes, .init(rootDevice: UInt64(truncatingIfNeeded: rootInfo.st_dev),
+            rootInode: UInt64(truncatingIfNeeded: rootInfo.st_ino), file: captured,
+            relativePath: Data(relativePath.utf8), sha256: VersionedSkillCatalogIdentity.digest(bytes)))
+    }
+
     #if DEBUG
     /// - Input: exact synthetic path and a deterministic fixture mutation between admission and read.
     /// - Output: the same production read receipt, never a different path or descriptor.
@@ -310,7 +335,7 @@ final class ProjectTodoBoundedReader {
     /// - What: bound actual reads and revalidate the retained names/descriptor before returning any content.
     /// - Dependencies: openRelative, matchesFile and FileHandle.
     private func read(relativePath: String, limit: Int, expectedStamp: FileStamp? = nil,
-                      afterOpening: () -> Void) -> Outcome {
+                      onVerified: ((FileStamp) -> Void)? = nil, afterOpening: () -> Void) -> Outcome {
         guard limit > 0, limit <= 512 * 1024, stillOwnsRoot(rootURL), stillOwnsRootPolicy() else {
             return .refused(consumed: 0)
         }
@@ -345,6 +370,7 @@ final class ProjectTodoBoundedReader {
         guard file.stamp.bytes == off_t(bytes.count), matchesFile(file) else {
             return .refused(consumed: bytes.count)
         }
+        onVerified?(file.stamp)
         return .data(bytes)
     }
 }

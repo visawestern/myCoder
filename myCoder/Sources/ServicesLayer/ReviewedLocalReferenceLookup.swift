@@ -40,21 +40,21 @@ package enum ReviewedLocalReferenceTopic: Sendable {
     package var query: VersionedSkillSearchQuery? {
         switch self {
         case .syntheticLabelWrapping:
-            .init(text: "swiftui", tag: "line-wrapping", stack: "swiftui", limit: 5)
+            .init(text: "swiftui", tag: "line-wrapping", stack: "swiftui", shelfVisibility: .visible, limit: 5)
         case .localStaticHTML:
-            .init(text: "html", tag: "static-content", stack: "static-html", limit: 5)
+            .init(text: "html", tag: "static-content", stack: "static-html", shelfVisibility: .visible, limit: 5)
         case .localModelRoundTrip:
-            .init(text: "3d", tag: "geometry-verification", stack: "gltf", limit: 5)
+            .init(text: "3d", tag: "geometry-verification", stack: "gltf", shelfVisibility: .visible, limit: 5)
         case .renderedPWA:
-            .init(text: "pwa", tag: "dynamic-content", stack: "pwa", limit: 5)
+            .init(text: "pwa", tag: "dynamic-content", stack: "pwa", shelfVisibility: .visible, limit: 5)
         case .animationTiming:
-            .init(text: "animation", tag: "timing-verification", stack: "animation", limit: 5)
+            .init(text: "animation", tag: "timing-verification", stack: "animation", shelfVisibility: .visible, limit: 5)
         case .swiftModules:
-            .init(text: "swift", tag: "module-testing", stack: "swift", limit: 5)
+            .init(text: "swift", tag: "module-testing", stack: "swift", shelfVisibility: .visible, limit: 5)
         case .rustModules:
-            .init(text: "rust", tag: "module-testing", stack: "rust", limit: 5)
+            .init(text: "rust", tag: "module-testing", stack: "rust", shelfVisibility: .visible, limit: 5)
         case .reactComponents:
-            .init(text: "react", tag: "component-testing", stack: "react", limit: 5)
+            .init(text: "react", tag: "component-testing", stack: "react", shelfVisibility: .visible, limit: 5)
         }
     }
 
@@ -63,6 +63,24 @@ package enum ReviewedLocalReferenceTopic: Sendable {
     /// - What: a newly imported or changed edition cannot inherit the match.
     /// - Dependencies: pinned guide ID, source identity, version and body digest.
     package func matchesEdition(_ edition: PointSkillRecommendationProjection.Edition) -> Bool {
+        let expected = expectedEdition
+        let locator = "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=\(expected.0)]"
+        return edition.guideID.utf8.elementsEqual(expected.0.utf8)
+            && edition.versionLabel.utf8.elementsEqual(expected.1.utf8)
+            && edition.sourceOrigin.utf8.elementsEqual("github:visawestern/myCoder".utf8)
+            && edition.sourceLocator.utf8.elementsEqual(locator.utf8)
+            && edition.sourceRevision.utf8.elementsEqual(expected.2.utf8)
+            && edition.bodySHA256.utf8.elementsEqual(expected.3.utf8)
+    }
+
+    /// The exact static first-party edition offered by the draft checkbox,
+    /// never a live compatibility or availability claim.
+    package var approvedEditionLabel: String {
+        let expected = expectedEdition
+        return expected.0 + "@" + expected.1 + " · github:visawestern/myCoder"
+    }
+
+    private var expectedEdition: (String, String, String, String) {
         let expected: (String, String, String, String)
         switch self {
         case .renderedPWA:
@@ -98,13 +116,7 @@ package enum ReviewedLocalReferenceTopic: Sendable {
                         "sha256:4e4387ca98910b3f8f65792af54232cdda3e787b387266f64b58b684d6c55c2c",
                         "afbbcf367b5edcb4ca7d819d5b6409e2a9e6417bc5d8ac6890b106a94bffc622")
         }
-        let locator = "myCoder/Sources/Storage/Resources/Catalog/agent_resource_catalog.json#manualReferences[id=\(expected.0)]"
-        return edition.guideID.utf8.elementsEqual(expected.0.utf8)
-            && edition.versionLabel.utf8.elementsEqual(expected.1.utf8)
-            && edition.sourceOrigin.utf8.elementsEqual("github:visawestern/myCoder".utf8)
-            && edition.sourceLocator.utf8.elementsEqual(locator.utf8)
-            && edition.sourceRevision.utf8.elementsEqual(expected.2.utf8)
-            && edition.bodySHA256.utf8.elementsEqual(expected.3.utf8)
+        return expected
     }
     /// - Input: one exact current editorial note receipt on the pinned own edition.
     /// - Output: true only for the separately reviewed initial seed note bytes.
@@ -156,6 +168,31 @@ package enum ReviewedLocalReferenceTopic: Sendable {
 package enum ReviewedLocalReferenceLookup {
     private typealias Projection = PointSkillRecommendationProjection
 
+    package struct Prepared: Sendable {
+        package let result: PointSkillRecommendationProjection.Result
+        fileprivate let page: VersionedSkillSearchPage
+        fileprivate let topic: ReviewedLocalReferenceTopic
+
+        /// - Input: original explicitly prepared local database.
+        /// - Output: false after a changed shelf, edition or current editorial note.
+        /// - What: recheck only exact approved note text and unchanged visible metadata.
+        /// - Dependencies: visible search page, pinned topic and bounded note read.
+        package func isCurrent(database: DatabaseManager) throws -> Bool {
+            guard try database.isVersionedSkillVisibleSearchPageCurrent(page) else { return false }
+            for item in result.recommendations {
+                guard let note = item.referenceNote else { continue }
+                guard topic.matchesEdition(item.edition), topic.matchesApprovedReferenceNote(note),
+                      let latest = try database.readCurrentReviewedSkillReferenceNote(target: note.target,
+                        expectedGeneration: page.generation, expectedCatalogRevision: page.catalogRevision),
+                      latest.noteID == note.noteID, latest.target == note.target,
+                      latest.generation == note.generation, latest.catalogRevision == note.catalogRevision,
+                      topic.matchesApprovedReferenceNote(latest),
+                      latest.text.utf8.elementsEqual(note.text.utf8) else { return false }
+            }
+            return try database.isVersionedSkillVisibleSearchPageCurrent(page)
+        }
+    }
+
     /// - Input: a captured exact request owner, literal current human prompt,
     ///   storage generation/revision, and a live owner validator.
     /// - Output: passive recommendation facts for only this still-current request.
@@ -167,6 +204,18 @@ package enum ReviewedLocalReferenceLookup {
         exclusions: PointSkillRecommendationProjection.Exclusions? = nil,
         readNote: Bool = true)
         throws -> PointSkillRecommendationProjection.Result? {
+        try prepare(prompt: prompt, captured: captured, database: database, current: current,
+                    exclusions: exclusions, readNote: readNote)?.result
+    }
+
+    /// - Input: exact authored request, current owner and optional note/exclusion selection.
+    /// - Output: bounded passive recommendations with their original visible-page witness.
+    /// - What: retain exact shelf/catalog identity through final request composition.
+    /// - Dependencies: current owner callback and reviewed first-party note lookup.
+    package static func prepare(prompt: String, captured: PointSkillRecommendationProjection.Owner,
+        database: DatabaseManager, current: () -> PointSkillRecommendationProjection.Owner?,
+        exclusions: PointSkillRecommendationProjection.Exclusions? = nil, readNote: Bool = true)
+        throws -> Prepared? {
         guard captured.matchesPrompt(prompt),
               let topic = ReviewedLocalReferenceTopic.match(prompt, mode: captured.mode),
               let query = topic.query,
@@ -187,14 +236,16 @@ package enum ReviewedLocalReferenceLookup {
             searchCatalogRevision: page.catalogRevision, candidates: candidates)
         guard let shortlist = Projection.project(captured: captured, current: current(), scored: scored,
                                                   reviewedNotes: [], exclusions: exclusions) else { return nil }
-        guard readNote else { return shortlist }
+        guard try database.isVersionedSkillVisibleSearchPageCurrent(page) else { return nil }
+        guard readNote else { return .init(result: shortlist, page: page, topic: topic) }
         var notes: [VersionedSkillReferenceNoteRead] = []
         for item in shortlist.recommendations {
             guard notes.count < Projection.maximumReferenceNotes else { break }
             guard item.disposition == .metadataOnly, topic.matchesEdition(item.edition) else { continue }
             guard captured == current(), database.startupReadReceipt == captured.generation,
                   try database.readCurrentVersionedSkillCatalogRevision(expectedGeneration: captured.generation)
-                    == captured.catalogRevision else { return nil }
+                    == captured.catalogRevision, try database.isVersionedSkillVisibleSearchPageCurrent(page)
+            else { return nil }
             let edition = item.edition
             let target = VersionedSkillReferenceTarget(editionID: edition.editionID, guideID: edition.guideID,
                 versionLabel: edition.versionLabel, sourceOrigin: edition.sourceOrigin,
@@ -210,7 +261,9 @@ package enum ReviewedLocalReferenceLookup {
         guard captured == current(), database.startupReadReceipt == captured.generation,
               try database.readCurrentVersionedSkillCatalogRevision(expectedGeneration: captured.generation)
                 == captured.catalogRevision else { return nil }
-        return Projection.project(captured: captured, current: current(), scored: scored,
-                                  reviewedNotes: notes, exclusions: exclusions)
+        guard let result = Projection.project(captured: captured, current: current(), scored: scored,
+                                               reviewedNotes: notes, exclusions: exclusions),
+              try database.isVersionedSkillVisibleSearchPageCurrent(page) else { return nil }
+        return .init(result: result, page: page, topic: topic)
     }
 }
