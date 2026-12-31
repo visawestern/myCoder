@@ -38,7 +38,7 @@ package enum QuotaGateLogic {
     }
 
     /// Limits for one scope (provider / model / key). 0 means unlimited.
-    package struct Policy: Equatable {
+    package struct Policy: Equatable, Sendable {
         package var requestLimit: Int
         package var tokenQuota: Int
 

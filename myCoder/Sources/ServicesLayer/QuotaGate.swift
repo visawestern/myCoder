@@ -25,7 +25,7 @@ package actor QuotaGate {
     package init() {}
 
     /// All configured limits for one request, resolved from app settings.
-    package struct Limits {
+    package struct Limits: Sendable {
         package var provider: QuotaGateLogic.Policy = .unlimited
         package var model: QuotaGateLogic.Policy = .unlimited
         package var perKey: QuotaGateLogic.Policy = .unlimited

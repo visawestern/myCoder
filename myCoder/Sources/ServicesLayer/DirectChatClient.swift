@@ -258,16 +258,23 @@ package enum DirectChatClient {
                     diagnosticDispatchReason: OrdinaryAttemptDiagnostics.DispatchReason? = nil,
                     onDispatchStarted: (@Sendable () -> Void)? = nil,
                     ordinaryPostPermit: OrdinaryCompactionPostPermit? = nil,
-                    ordinaryPhysical: OrdinaryPhysicalStreamAttempt? = nil) async throws -> DirectChatResult {
+                    ordinaryPhysical: OrdinaryPhysicalStreamAttempt? = nil,
+                    roleRequestDomain: RoleRequestDomain? = nil) async throws -> DirectChatResult {
         try await DirectRequestDispatch.check(authorizeDispatch)
         let url = DirectRequestDispatch.completionURL(baseURL)
 
         // Quota pre-flight: pick the pool key and (when limited) wait.
-        let resolved = QuotaPolicyResolver.resolve(
-            baseURL: baseURL, model: model, providerID: requestedProviderID, callerKey: apiKey,
-            providers: quotaProviders ?? CustomProviderCatalogStore.load(defaults: quotaDefaults),
-            defaults: quotaDefaults
-        )
+        let resolved: QuotaPolicyResolver.Resolution
+        if let roleRequestDomain {
+            resolved = await roleRequestDomain.resolveQuota(baseURL: baseURL, model: model,
+                providerID: requestedProviderID, callerKey: apiKey, providers: quotaProviders)
+        } else {
+            resolved = QuotaPolicyResolver.resolve(
+                baseURL: baseURL, model: model, providerID: requestedProviderID, callerKey: apiKey,
+                providers: quotaProviders ?? CustomProviderCatalogStore.load(defaults: quotaDefaults),
+                defaults: quotaDefaults
+            )
+        }
         guard !resolved.unavailable else { throw DirectChatError.provider("The selected provider is unavailable.") }
         let providerID = resolved.providerID ?? "provider:\(baseURL)"
         let effectiveKey = try await QuotaPreflight.run(
@@ -281,6 +288,7 @@ package enum DirectChatClient {
             parameters: parameters,
             maxWaitSeconds: maxWaitSeconds,
             defaults: quotaDefaults,
+            roleRequestDomain: roleRequestDomain,
             onWait: onQuotaWait
         )
 

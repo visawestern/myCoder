@@ -282,8 +282,8 @@ package enum SubagentRunner {
                 transport: context.directTransport,
                 quotaGate: context.quotaGate,
                 quotaProviders: context.requestQuotaProviders,
-                quotaDefaults: context.requestDomain?.defaults ?? .standard,
-                authorizeDispatch: authorization, diagnostics: context.requestDomain?.diagnostics ?? .live
+                authorizeDispatch: authorization, diagnostics: context.requestDomain?.diagnostics ?? .live,
+                roleRequestDomain: context.requestDomain
             )
         case .unsupported(let reason):
             return DirectChatResult(content: "error: \(reason)")

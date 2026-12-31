@@ -13,7 +13,7 @@ import MyCoderStorage
 /// Dependencies: `CustomProvider`, `ModelCallParametersStore`,
 /// `ProviderAPIKeyPoolStore`.
 package enum QuotaPolicyResolver {
-    package struct Resolution {
+    package struct Resolution: Sendable {
         package let limits: QuotaGate.Limits
         package let primaryKey: String?
         package let pool: [String]

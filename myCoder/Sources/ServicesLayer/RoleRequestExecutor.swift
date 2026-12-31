@@ -168,9 +168,9 @@ package struct RoleRequestExecutor {
             transport: directTransport,
             quotaGate: context.quotaGate,
             quotaProviders: context.customProviders,
-            quotaDefaults: context.requestDomain?.defaults ?? .standard,
             authorizeDispatch: authorizeDispatch,
-            diagnostics: context.requestDomain?.diagnostics ?? .live
+            diagnostics: context.requestDomain?.diagnostics ?? .live,
+            roleRequestDomain: context.requestDomain
         )
         return ModelRoleResult(
             text: result.content,

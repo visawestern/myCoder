@@ -72,6 +72,7 @@ package enum QuotaPreflight {
                     parameters: ModelCallParameters,
                     maxWaitSeconds: Int,
                     defaults: UserDefaults = .standard,
+                    roleRequestDomain: RoleRequestDomain? = nil,
                     onWait: ((String) -> Void)?,
                     onKeyNotice: ((String) -> Void)? = nil) async throws -> String? {
         guard let gate, limits.provider.hasAnyLimit
@@ -82,8 +83,13 @@ package enum QuotaPreflight {
         }
         // Ключи, отклонённые провайдером (401/403), 5 минут не используются,
         // но не выбрасываются навсегда: баланс могут пополнить (п. 1.2).
-        let health = ProviderKeyHealthStore.eligible(
-            providerID: providerID, primary: primaryKey, pool: pool, defaults: defaults)
+        let health: (primary: String?, pool: [String], deferred: Int)
+        if let roleRequestDomain {
+            health = await roleRequestDomain.eligibleQuotaKeys(providerID: providerID, primary: primaryKey, pool: pool)
+        } else {
+            health = ProviderKeyHealthStore.eligible(
+                providerID: providerID, primary: primaryKey, pool: pool, defaults: defaults)
+        }
         if health.deferred > 0 {
             onKeyNotice?(L.t("%@ API key(s) resting after rejection; using the next key",
                              String(health.deferred)))
