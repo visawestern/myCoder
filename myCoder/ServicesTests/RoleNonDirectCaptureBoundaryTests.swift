@@ -15,15 +15,29 @@ private final class NonDirectFixtureWire: URLProtocol {
         let body: Data
     }
 
+    struct Hold: Sendable {
+        let path: String
+        let failAfterRelease: Bool
+        let entered = SendableBox(false)
+        let release = SendableBox(false)
+        let expired = SendableBox(false)
+
+        init(path: String, failAfterRelease: Bool = false) {
+            self.path = path
+            self.failAfterRelease = failAfterRelease
+        }
+    }
+
     private struct Script: Sendable {
-        let responses: [String: Data]
+        var responses: [String: [Data]]
+        let hold: Hold?
         var receipts: [Receipt] = []
     }
 
     private static let scripts = SendableBox<[String: Script]>([:])
 
-    static func register(_ host: String, _ responses: [String: Data]) {
-        scripts.mutate { $0[host] = Script(responses: responses) }
+    static func register(_ host: String, _ responses: [String: [Data]], hold: Hold?) {
+        scripts.mutate { $0[host] = Script(responses: responses, hold: hold) }
     }
 
     static func receipts(_ host: String) -> [Receipt] { scripts.value[host]?.receipts ?? [] }
@@ -43,18 +57,35 @@ private final class NonDirectFixtureWire: URLProtocol {
         let method = request.httpMethod ?? ""
         let receipt = Receipt(method: method, url: url.absoluteString,
             authorization: request.value(forHTTPHeaderField: "Authorization"), body: body)
-        let reply = Self.scripts.update { scripts -> Data? in
+        let next = Self.scripts.update { scripts -> (Data, Hold?)? in
             guard var script = scripts[host] else { return nil }
             script.receipts.append(receipt)
-            scripts[host] = script
+            defer { scripts[host] = script }
             guard method == "POST", url.scheme == "http", url.port == 8765,
-                  url.query == nil, url.fragment == nil else { return nil }
-            return script.responses[url.path]
+                  url.query == nil, url.fragment == nil,
+                  var pending = script.responses[url.path], !pending.isEmpty else { return nil }
+            let reply = pending.removeFirst()
+            script.responses[url.path] = pending
+            return (reply, script.hold)
         }
-        guard let reply, let response = HTTPURLResponse(url: url, statusCode: 200,
+        guard let (reply, hold) = next, let response = HTTPURLResponse(url: url, statusCode: 200,
             httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) else {
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
             return
+        }
+        if let hold, hold.path == url.path {
+            hold.entered.set(true)
+            let deadline = Date().addingTimeInterval(8)
+            while !hold.release.value, Date() < deadline { Thread.sleep(forTimeInterval: 0.002) }
+            if !hold.release.value {
+                hold.expired.set(true)
+                client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+                return
+            }
+            if hold.failAfterRelease {
+                client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                return
+            }
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: reply)
@@ -116,6 +147,7 @@ struct RoleNonDirectCaptureBoundaryTests {
         let fallback: SendableBox<Int>
         let diagnostics: SendableBox<[String]>
         let diagnosticEnabled: Bool
+        let liveKey: SendableBox<String>
     }
 
     private let key = "fixture-only-acp-key"
@@ -123,15 +155,19 @@ struct RoleNonDirectCaptureBoundaryTests {
 
     /// The primary is an unrelated, usable direct model. Only the specified
     /// non-direct role may invoke its injected synthetic HTTP client.
-    private func makeFixture(_ route: Route, responseText: String, diagnosticEnabled: Bool = true) throws -> Fixture {
+    private func makeFixture(_ route: Route, responseText: String, diagnosticEnabled: Bool = true,
+        secondResponse: String? = nil, hold: NonDirectFixtureWire.Hold? = nil,
+        agentMode: AgentMode = .plan) throws -> Fixture {
         let host = UUID().uuidString.lowercased() + ".role.invalid"
         let endpoint = "http://\(host):8765/v1"
         let endpointURL = try #require(URL(string: endpoint))
         let acpID = "original-acp-" + host
         let mimoID = "original-mimo-" + host
         let acp = CustomProvider(id: acpID, name: "Synthetic ACP", type: .acp,
-            baseURL: endpoint, apiKey: "", isEnabled: true, acpEnabled: true, requiresAPIKey: false)
-        let mimo = MimoProviderResponse(id: mimoID, name: "Synthetic MiMo", models: [:])
+            baseURL: endpoint, apiKey: "", isEnabled: true, models: ["original-acp-model"],
+            acpEnabled: true, requiresAPIKey: false)
+        let mimo = MimoProviderResponse(id: mimoID, name: "Synthetic MiMo",
+            models: ["original-mimo-model": .init(id: "original-mimo-model")])
         let direct = LocalProviderConfig(id: "foreign-direct-" + host, kind: .strata,
             host: "127.0.0.1", port: 1, models: ["foreign-model"])
         let selected = ModelAssignment(providerID: route == .acp ? acpID : mimoID,
@@ -140,33 +176,42 @@ struct RoleNonDirectCaptureBoundaryTests {
         let config = ModelRoutingConfiguration(mode: .perRole,
             assignments: [.planning: selected], rolesUseTools: false)
         let syntheticKey = key
+        let liveKey = SendableBox(syntheticKey)
         let defaults = TestDefaults("non-direct-role-boundary")
         let diagnostics = SendableBox<[String]>([])
         let context = RoleTransportContext(customProviders: [acp], localProviders: [direct],
-            serverProviders: [mimo], serverConnected: true, serverPort: 8765, agentMode: .plan,
+            serverProviders: [mimo], serverConnected: true, serverPort: 8765, agentMode: agentMode,
             requestDomain: .init(defaults: defaults,
-                credentialLookup: { $0.id == acpID ? syntheticKey : nil },
+                credentialLookup: { $0.id == acpID ? liveKey.value : nil },
                 diagnostics: .init(isEnabled: { diagnosticEnabled }, log: { line in diagnostics.mutate { $0.append(line) } })))
         let fallback = SendableBox(0)
         let factories = SendableBox(Factories())
         let sessionConfig = URLSessionConfiguration.ephemeral
         sessionConfig.protocolClasses = [NonDirectFixtureWire.self]
         let session = URLSession(configuration: sessionConfig)
-        let acpBody: [String: Any] = ["id": "fixture", "object": "chat.completion", "created": 1,
-            "model": selected.modelID, "choices": [[
-                "index": 0, "message": ["role": "assistant", "content": responseText], "finish_reason": "stop"
-            ]]]
-        let mimoBody: [[String: Any]] = [["info": ["role": "assistant", "id": "fixture-message"],
-            "parts": [["type": "text", "text": responseText]]]]
+        let replies = [responseText] + (secondResponse.map { [$0] } ?? [])
         if route == .acp {
-            NonDirectFixtureWire.register(host, [
-                "/v1/chat/completions": try JSONSerialization.data(withJSONObject: acpBody)
-            ])
+            let encoded = try replies.map { text in
+                try JSONSerialization.data(withJSONObject: [
+                    "id": "fixture", "object": "chat.completion", "created": 1,
+                    "model": selected.modelID, "choices": [[
+                        "index": 0, "message": ["role": "assistant", "content": text], "finish_reason": "stop"
+                    ]]
+                ])
+            }
+            NonDirectFixtureWire.register(host, ["/v1/chat/completions": encoded], hold: hold)
         } else {
-            NonDirectFixtureWire.register(host, [
-                "/session": Data(#"{"id":"fixture-ephemeral","slug":"","projectID":"","directory":"","title":"fixture","version":"1.0","time":{"created":1,"updated":1}}"#.utf8),
-                "/session/fixture-ephemeral/message": try JSONSerialization.data(withJSONObject: mimoBody)
-            ])
+            var encoded: [String: [Data]] = ["/session": []]
+            for (index, text) in replies.enumerated() {
+                let id = index == 0 ? "fixture-ephemeral" : "fixture-ephemeral-\(index)"
+                let created = Data(#"{"id":"\#(id)","slug":"","projectID":"","directory":"","title":"fixture","version":"1.0","time":{"created":1,"updated":1}}"#.utf8)
+                encoded["/session", default: []].append(created)
+                encoded["/session/\(id)/message"] = [try JSONSerialization.data(withJSONObject: [[
+                    "info": ["role": "assistant", "id": "fixture-message"],
+                    "parts": [["type": "text", "text": text]]
+                ]])]
+            }
+            NonDirectFixtureWire.register(host, encoded, hold: hold)
         }
         var executor = RoleRequestExecutor(context: context, directTransport: NonDirectFixtureNoFallback(calls: fallback))
         executor.acpClientFactory = { url, key in
@@ -180,7 +225,7 @@ struct RoleNonDirectCaptureBoundaryTests {
         }
         return Fixture(host: host, context: context, config: config, primary: primary,
             selected: selected, executor: executor, session: session, factories: factories, fallback: fallback,
-            diagnostics: diagnostics, diagnosticEnabled: diagnosticEnabled)
+            diagnostics: diagnostics, diagnosticEnabled: diagnosticEnabled, liveKey: liveKey)
     }
 
     private func finish(_ fixture: Fixture) {
@@ -269,6 +314,225 @@ struct RoleNonDirectCaptureBoundaryTests {
         }
         #expect(executions.value == 0 && fixture.fallback.value == 0)
         try verifyWire(route, fixture)
+    }
+
+    @MainActor
+    private final class RegisteredPresenter: RoutedTurnPresenter {
+        let db: DatabaseManager
+        let context: RoleTransportContext
+        var ownerAlive = true
+        init(db: DatabaseManager, context: RoleTransportContext) { self.db = db; self.context = context }
+        func showRouteProgress(role: ModelRole, assignment: ModelAssignment, messageID: String?) {}
+        func appendRouteNotice(_ text: String, sessionID: String?) {}
+        func startCorrectionMessage(sessionID: String?) -> String { "unexpected" }
+        func markWriterTextOnly(messageID: String) {}
+        func runWriter(target: RoutedToolTurnLogic.WriterTarget, text: String, messageID: String,
+                       input: RoutedToolTurnInput) async -> String { "unexpected" }
+        func finish(_ input: RoutedToolTurnInput, messageID: String, entries: [TurnRouteJournalEntry],
+                    text: String?, writerAnswered: Bool) {}
+        func isCapturedReaderCurrent(_ scope: CapturedRoutedReaderScope) -> Bool {
+            ownerAlive && ((try? db.isRoutedProjectRegistryCurrent(scope.registry)) == true)
+        }
+        func isCapturedReaderDirectRouteCurrent(_ target: RotationTarget) -> Bool { false }
+        func isCapturedReaderNonDirectRouteCurrent(_ target: CapturedRoutedNonDirectReaderRoute) -> Bool {
+            target.matches(role: target.role, assignment: target.assignment, context: context)
+                && target.connectionCurrent()
+        }
+    }
+
+    private struct RegisteredBoundary {
+        let presenter: RegisteredPresenter
+        let connectionAlive: SendableBox<Bool>
+        let boundary: RoutedToolTurnRunner.ReaderDispatchBoundary
+        let sessionID: String
+        let root: String
+    }
+
+    /// Actual stored owner/registry and actual production reader boundary;
+    /// only the presenter connection lifecycle is synthetic.
+    private func registeredBoundary(_ fixture: Fixture) throws -> RegisteredBoundary {
+        let db = DatabaseManager.createInMemory()
+        let root = "/synthetic-role-" + UUID().uuidString
+        let chat = UUID().uuidString
+        try db.insertProject(id: root, name: "Synthetic", path: root)
+        try db.insertSession(id: chat, projectId: root, title: "Synthetic", directory: root)
+        let generation = try #require(db.startupReadReceipt)
+        let predecessor = try db.readOrdinaryHistoryScope(sessionID: chat, expectedDirectory: root, expectedGeneration: generation)
+        let registry = try #require(try db.captureRoutedProjectRegistry(predecessor))
+        let config = ModelRoutingConfiguration(mode: .perRole, assignments: [.planning: fixture.selected], rolesUseTools: true)
+        let connectionAlive = SendableBox(true)
+        let connection = CapturedRoutedServeConnection(port: 8765, current: { connectionAlive.value })
+        let routes = CapturedRoutedWriterRoutes(configuration: config, primary: fixture.primary,
+            context: fixture.context, serveConnection: connection)
+        let decision = HarnessDecision(intent: .explain, profile: .minimal, modules: [], instructions: [],
+            usesPlannerInstructions: false, source: .catalog, reason: "Synthetic", isGeneral: false, tools: [])
+        let contract = TurnToolContract(decision: decision, message: prompt,
+            route: .openAICompatible(baseURL: "http://127.0.0.1:1/v1", apiKey: nil, model: fixture.primary.modelID),
+            agentMode: fixture.context.agentMode, profile: nil, size: .small, goal: false, all: false,
+            plannerUnavailable: false, mcpTools: [])
+        let instruction = TurnDelivery.Instruction(text: "Synthetic", decision: decision, blocks: [], contract: contract)
+        let input = RoutedToolTurnInput(assistantID: UUID().uuidString, sendSessionID: chat, request: prompt,
+            modelText: prompt, files: [], images: [], preparation: .init(modelText: prompt, status: .disabled),
+            instruction: instruction, agentMode: fixture.context.agentMode, isProjectlessTurn: false, ordinaryPredecessorScope: predecessor,
+            capturedReaderRegistry: registry, capturedRoleRoutes: routes)
+        let snapshot = RoutedTurnSnapshot(configuration: config, primary: fixture.primary, context: fixture.context,
+            availableModels: RoleTransportResolver.availableModels(context: fixture.context), visionSupport: [:],
+            agentMode: fixture.context.agentMode, sessionID: chat, request: prompt, images: [])
+        let presenter = RegisteredPresenter(db: db, context: fixture.context)
+        let runner = RoutedToolTurnRunner(input: input, snapshot: snapshot, presenter: presenter)
+        let scope = try #require(input.readerScope)
+        let boundary = try runner.readerDispatchBoundary(role: .planning, assignment: fixture.selected,
+            scope: scope, context: fixture.context)
+        try #require(boundary.nonDirect != nil && boundary.target == nil && boundary.required
+            && boundary.nonDirectAuthorization != nil && boundary.current())
+        return .init(presenter: presenter, connectionAlive: connectionAlive, boundary: boundary, sessionID: chat, root: root)
+    }
+
+    @Test("Registered non-direct reader with revoked owner starts no physical request",
+          arguments: Route.allCases)
+    private func registeredOwnerBeforeDispatch(_ route: Route) async throws {
+        let fixture = try makeFixture(route, responseText: "must not start")
+        defer { finish(fixture) }
+        let registered = try registeredBoundary(fixture)
+        registered.presenter.ownerAlive = false
+        do {
+            _ = try await fixture.executor.send(role: .planning, assignment: fixture.selected, input: prompt,
+                capturedNonDirectTarget: registered.boundary.nonDirect,
+                authorizeNonDirectDispatch: registered.boundary.nonDirectAuthorization)
+            Issue.record("Stale registered owner dispatched")
+        } catch {
+            #expect(error is CancellationError)
+        }
+        #expect(NonDirectFixtureWire.receipts(fixture.host).isEmpty)
+        #expect(fixture.factories.value.mimo == 0 && fixture.factories.value.acpURLs.isEmpty)
+        registered.presenter.ownerAlive = true
+        #expect(!registered.boundary.current(), "Observed revocation may not resurrect the old receipt")
+    }
+
+    private enum HeldStage: String, CaseIterable, Sendable {
+        case acpReply, acpError, mimoCreate, mimoFinal, mimoFinalError
+        var route: Route { self == .acpReply || self == .acpError ? .acp : .mimo }
+        var path: String {
+            switch self {
+            case .acpReply, .acpError: return "/v1/chat/completions"
+            case .mimoCreate: return "/session"
+            case .mimoFinal, .mimoFinalError: return "/session/fixture-ephemeral/message"
+            }
+        }
+        var expectedCount: Int { self == .mimoFinal || self == .mimoFinalError ? 2 : 1 }
+        var fails: Bool { self == .acpError || self == .mimoFinalError }
+        var deletesRegistry: Bool { self == .mimoFinal || self == .mimoFinalError }
+    }
+
+    @Test("Registered owner loss during actual ACP or MiMo response/error fences late result and retries",
+          arguments: HeldStage.allCases)
+    private func registeredOwnerDuringHeldResponse(_ stage: HeldStage) async throws {
+        let hold = NonDirectFixtureWire.Hold(path: stage.path, failAfterRelease: stage.fails)
+        let fixture = try makeFixture(stage.route, responseText: "late reply", hold: hold)
+        defer { hold.release.set(true); finish(fixture) }
+        let registered = try registeredBoundary(fixture)
+        let task = Task { @MainActor in
+            try await fixture.executor.send(role: .planning, assignment: fixture.selected, input: prompt,
+                capturedNonDirectTarget: registered.boundary.nonDirect,
+                authorizeNonDirectDispatch: registered.boundary.nonDirectAuthorization)
+        }
+        defer { task.cancel() }
+        for _ in 0..<200 {
+            if hold.entered.value { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(hold.entered.value)
+        #expect(NonDirectFixtureWire.receipts(fixture.host).count == stage.expectedCount)
+        if stage.deletesRegistry {
+            try #require(try registered.presenter.db.deleteSession(id: registered.sessionID))
+        } else if stage.route == .mimo {
+            registered.connectionAlive.set(false) // same-port connection owner revoked
+        } else {
+            fixture.liveKey.set("changed-fixture-key")
+        }
+        hold.release.set(true)
+        do {
+            _ = try await task.value
+            Issue.record("Stale registered role reply/error escaped the physical fence")
+        } catch {
+            #expect(error is CancellationError || error is DirectRouteInvalidated)
+        }
+        #expect(!hold.expired.value && NonDirectFixtureWire.receipts(fixture.host).count == stage.expectedCount)
+        #expect(fixture.fallback.value == 0)
+        registered.connectionAlive.set(true)
+        fixture.liveKey.set(key)
+        if stage.deletesRegistry {
+            try registered.presenter.db.insertSession(id: registered.sessionID, projectId: registered.root,
+                title: "Synthetic", directory: registered.root)
+        }
+        // Reuse of the same bytes/port/row ID cannot revive this observed-lost attempt.
+        #expect(!registered.boundary.current())
+        do {
+            _ = try await fixture.executor.send(role: .planning, assignment: fixture.selected, input: prompt,
+                capturedNonDirectTarget: registered.boundary.nonDirect,
+                authorizeNonDirectDispatch: registered.boundary.nonDirectAuthorization)
+            Issue.record("Stale registered receipt retried")
+        } catch {
+            #expect(error is CancellationError || error is DirectRouteInvalidated)
+        }
+        #expect(NonDirectFixtureWire.receipts(fixture.host).count == stage.expectedCount)
+    }
+
+    private enum NonPlan: String, CaseIterable, Sendable {
+        case acpBuild, acpCompose, mimoBuild, mimoCompose
+        var route: Route { self == .acpBuild || self == .acpCompose ? .acp : .mimo }
+        var mode: AgentMode { self == .acpBuild || self == .mimoBuild ? .build : .compose }
+    }
+
+    @Test("Registered non-direct Build/Compose cannot dispatch a remote autonomous reader without a read-only server contract",
+          arguments: NonPlan.allCases)
+    private func registeredNonPlanDenial(_ scenario: NonPlan) async throws {
+        let fixture = try makeFixture(scenario.route, responseText: "must not reach remote agent", agentMode: scenario.mode)
+        defer { finish(fixture) }
+        do {
+            _ = try registeredBoundary(fixture)
+            Issue.record("Non-Plan server-side reader obtained a local registration fence")
+        } catch {
+            #expect(error is DirectRouteInvalidated)
+        }
+        #expect(NonDirectFixtureWire.receipts(fixture.host).isEmpty && fixture.fallback.value == 0)
+        #expect(fixture.factories.value.mimo == 0 && fixture.factories.value.acpURLs.isEmpty)
+    }
+
+    @Test("Original registered unguided role retains existing local read tool and sends only its own follow-up",
+          arguments: Route.allCases)
+    private func registeredOriginalRead(_ route: Route) async throws {
+        let fence = String(repeating: "\u{0060}", count: 3)
+        let tool = fence + "tool\n" + #"{"name":"read_file","args":{"path":"fixture.txt"}}"# + "\n" + fence
+        let fixture = try makeFixture(route, responseText: tool, secondResponse: "completed read")
+        defer { finish(fixture) }
+        let registered = try registeredBoundary(fixture)
+        let calls = SendableBox(0)
+        let marker = "SYNTHETIC_REGISTERED_READER_RESULT"
+        let result = try await RoleToolLoop(role: .planning, allowedTools: ["read_file"]).run(baseInput: prompt,
+            send: { text in
+                try await fixture.executor.send(role: .planning, assignment: fixture.selected, input: text,
+                    capturedNonDirectTarget: registered.boundary.nonDirect,
+                    authorizeNonDirectDispatch: registered.boundary.nonDirectAuthorization)
+            }, execute: { call in
+                #expect(registered.boundary.current())
+                #expect(call.name == "read_file" && call.arguments["path"] == "fixture.txt")
+                calls.mutate { $0 += 1 }
+                return marker // Explicitly synthetic local read; no real file.
+            })
+        #expect(result.text == "completed read" && calls.value == 1 && fixture.fallback.value == 0)
+        let wire = NonDirectFixtureWire.receipts(fixture.host)
+        try #require(wire.count == (route == .acp ? 2 : 4))
+        let last = try #require(wire.last)
+        #expect(String(decoding: last.body, as: UTF8.self).contains(marker))
+        #expect(String(decoding: last.body, as: UTF8.self).contains(fixture.selected.modelID))
+        #expect(!String(decoding: last.body, as: UTF8.self).contains(fixture.primary.modelID))
+        if route == .mimo {
+            #expect(wire.map(\.url) == [
+                "http://\(fixture.host):8765/session", "http://\(fixture.host):8765/session/fixture-ephemeral/message",
+                "http://\(fixture.host):8765/session", "http://\(fixture.host):8765/session/fixture-ephemeral-1/message"
+            ])
+        }
     }
 
     private func verifyWire(_ route: Route, _ fixture: Fixture) throws {

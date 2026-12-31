@@ -56,6 +56,9 @@ extension AppState {
     package func connectToServeUsingSession(hostname: String, port: Int, session: URLSession?) async {
         let newClient = MimoServeClient(host: hostname, port: port, session: session)
         let ownerDefaults = defaults
+        // A replacement connection cannot inherit old readiness while its
+        // health request is in flight.
+        serverConnected = false
         serverHost = hostname
         serverPort = port
         mimoClient = newClient
@@ -93,15 +96,16 @@ extension AppState {
     /// - What: на main actor сбрасывает подключение, провайдеров и уведомляет сервис.
     /// - Dependencies: `notificationService`, `serverConnected`, `serverProviders`.
     package func stopServe() {
-        // Revoke a pending read now; the existing disconnect UI work is queued.
-        server.accessConfigReadID = nil
+        // Revoke readiness and the probe opt-in synchronously: neither an
+        // in-flight health reply nor a new reader capture owns this stop.
+        serverConnected = false
+        defaults.set(false, forKey: "com.mycoder.serverConnectionEnabled")
+        let stoppedClient = ObjectIdentifier(mimoClient)
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.serverConnected = false
+            guard let self, ObjectIdentifier(self.mimoClient) == stoppedClient,
+                  !Self.serverConnectionEnabled(defaults: self.defaults) else { return }
             self.notificationService.serverDisconnected()
             self.serverProviders = []
-            // Disconnecting also drops the opt-in for the startup probe.
-            self.defaults.set(false, forKey: "com.mycoder.serverConnectionEnabled")
             ServerProviderCatalogStore.save([], defaults: self.defaults)
             guard !self.isRetiredProvider(self.selectedProviderID) else { return }
             if !self.customProviders.contains(where: { $0.id == self.selectedProviderID && $0.isEnabled }) {

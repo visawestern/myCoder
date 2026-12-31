@@ -134,7 +134,12 @@ package class AppState: ObservableObject {
     private var languageChanges: AnyCancellable?
 
     package var mimoClient: MimoServeClient {
-        didSet { if oldValue !== mimoClient { server.accessConfigReadID = nil } }
+        didSet {
+            if oldValue !== mimoClient {
+                server.accessConfigReadID = nil
+                server.routedRoleConnectionEpoch = UUID()
+            }
+        }
     }
     package var isSyncingAccessLevel = false
     package let gitRefreshCoalescer = GitRefreshCoalescer()

@@ -19,7 +19,30 @@ extension ChatPanelView {
         guard configuration.mode == .perRole,
               configuration.rolesUseTools || RoutedComposerGuidanceSlot.current != nil else { return nil }
         return .init(configuration: configuration, primary: appState.primaryModelAssignment(),
-            context: appState.roleTransportContext(agentMode: agentMode))
+            context: appState.roleTransportContext(agentMode: agentMode),
+            serveConnection: capturedLocalRoleServeConnection())
+    }
+
+    /// - Input: the original existing app-local Serve client.
+    /// - Output: exact local connection witness or absence, never remote fallback.
+    /// - What: preserve the role transport's existing loopback contract and synchronous disconnect authority.
+    /// - Dependencies: app connection epoch, client identity and owning readiness.
+    @MainActor private func capturedLocalRoleServeConnection() -> CapturedRoutedServeConnection? {
+        let state = appState
+        let port = state.serverPort
+        guard state.serverConnected, AppState.serverConnectionEnabled(defaults: state.defaults),
+              state.serverHost.utf8.elementsEqual("127.0.0.1".utf8),
+              state.mimoClient.host.utf8.elementsEqual("127.0.0.1".utf8),
+              state.mimoClient.port == port else { return nil }
+        let epoch = state.server.routedRoleConnectionEpoch
+        let client = ObjectIdentifier(state.mimoClient)
+        return .init(port: port, current: { [weak state] in
+            guard let state else { return false }
+            return state.server.routedRoleConnectionEpoch == epoch
+                && ObjectIdentifier(state.mimoClient) == client && state.serverConnected
+                && state.serverPort == port && AppState.serverConnectionEnabled(defaults: state.defaults)
+                && state.serverHost.utf8.elementsEqual("127.0.0.1".utf8)
+        })
     }
 
     /// - Input: original per-role selection, saved predecessor and both captured physical roots.
@@ -462,6 +485,15 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
                 local: LocalProviderLogic.load(defaults: view.appState.defaults))
             return true
         } catch { return false }
+    }
+
+    /// - Input: original captured registered non-direct reader descriptor.
+    /// - Output: true only for its still-configured route and original local connection.
+    /// - What: no selected chat/model fallback, no writer or guided non-direct grant.
+    /// - Dependencies: same app-owned catalog and captured connection witness.
+    package func isCapturedReaderNonDirectRouteCurrent(_ target: CapturedRoutedNonDirectReaderRoute) -> Bool {
+        target.matches(role: target.role, assignment: target.assignment,
+            context: view.appState.roleTransportContext(agentMode: target.mode)) && target.connectionCurrent()
     }
 }
 

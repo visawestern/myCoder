@@ -15,6 +15,8 @@ import MyCoderServices
 package final class ServerConnectionState {
     /// Exact read receipt; not a second readiness or permission flag.
     @ObservationIgnored var accessConfigReadID: UUID?
+    /// App-local routed reader authority; a disconnect or reconnection retires old receipts.
+    @ObservationIgnored var routedRoleConnectionEpoch = UUID()
     package var serverConnected = false
     package var serverHost = "127.0.0.1"
     package var serverPort = 4096
@@ -34,17 +36,26 @@ extension AppState {
     package var serverConnected: Bool {
         get { server.serverConnected }
         set {
-            if !newValue { server.accessConfigReadID = nil }
+            if !newValue {
+                server.accessConfigReadID = nil
+                server.routedRoleConnectionEpoch = UUID()
+            }
             server.serverConnected = newValue
         }
     }
     package var serverHost: String {
         get { server.serverHost }
-        set { server.serverHost = newValue }
+        set {
+            if !server.serverHost.utf8.elementsEqual(newValue.utf8) { server.routedRoleConnectionEpoch = UUID() }
+            server.serverHost = newValue
+        }
     }
     package var serverPort: Int {
         get { server.serverPort }
-        set { server.serverPort = newValue }
+        set {
+            if server.serverPort != newValue { server.routedRoleConnectionEpoch = UUID() }
+            server.serverPort = newValue
+        }
     }
     package var serverProviders: [MimoProviderResponse] {
         get { server.serverProviders }
@@ -53,7 +64,10 @@ extension AppState {
     package var serverConnectionManager: MimoServeConnectionManager? {
         get { server.serverConnectionManager }
         set {
-            if server.serverConnectionManager !== newValue { server.accessConfigReadID = nil }
+            if server.serverConnectionManager !== newValue {
+                server.accessConfigReadID = nil
+                server.routedRoleConnectionEpoch = UUID()
+            }
             server.serverConnectionManager = newValue
         }
     }

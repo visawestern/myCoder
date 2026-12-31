@@ -2,9 +2,31 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 
+/// Revocation is sticky once observed, even if the selected route is restored.
+@MainActor
+private final class RegisteredNonDirectReaderLifetime {
+    private var revoked = false
+    private let verify: @MainActor @Sendable () -> Bool
+
+    init(verify: @escaping @MainActor @Sendable () -> Bool) { self.verify = verify }
+
+    /// - Input: original live owner callback.
+    /// - Output: whether the same registered attempt is still valid.
+    /// - What: permanently retain any observed revocation.
+    /// - Dependencies: captured owner and route witness.
+    func current() -> Bool {
+        guard !revoked, verify() else {
+            revoked = true
+            return false
+        }
+        return true
+    }
+}
+
 extension RoutedToolTurnRunner {
     struct ReaderDispatchBoundary: Sendable {
         let target: RotationTarget?
+        let nonDirect: CapturedRoutedNonDirectReaderRoute?
         let required: Bool
         let current: @MainActor @Sendable () -> Bool
 
@@ -14,6 +36,18 @@ extension RoutedToolTurnRunner {
         /// - Dependencies: existing main-actor denial callback.
         var authorization: DirectRequestDispatch.Authorization? {
             guard target != nil else { return nil }
+            let validate = current
+            return { @MainActor in
+                guard validate() else { throw CancellationError() }
+            }
+        }
+
+        /// - Input: captured non-direct reader only.
+        /// - Output: denial-only authorization for each physical provider request.
+        /// - What: never reuse direct authorization or grant new tool access.
+        /// - Dependencies: same registered owner lifetime.
+        var nonDirectAuthorization: DirectRequestDispatch.Authorization? {
+            guard nonDirect != nil else { return nil }
             let validate = current
             return { @MainActor in
                 guard validate() else { throw CancellationError() }
@@ -30,7 +64,19 @@ extension RoutedToolTurnRunner {
         let presentation = presenter
         let guidedPhysical = try snapshot.guidanceFence?.admission(role: role, assignment: assignment, context: context)
         let target = guidedPhysical?.target ?? (scope == nil ? nil : input.capturedRoleRoutes?.directReaderTarget(for: role))
-        return .init(target: target, required: scope != nil || guidedPhysical != nil, current: {
+        if let scope, target == nil {
+            guard guidedPhysical == nil, input.roleGuidance?.plan == nil,
+                  let nonDirect = input.capturedRoleRoutes?.nonDirectReaderTarget(for: role),
+                  nonDirect.matches(role: role, assignment: assignment, context: context) else { throw DirectRouteInvalidated() }
+            let lifetime = RegisteredNonDirectReaderLifetime(verify: {
+                presentation.isCapturedReaderCurrent(scope)
+                    && presentation.isCapturedReaderNonDirectRouteCurrent(nonDirect)
+                    && nonDirect.matches(role: role, assignment: assignment, context: context)
+                    && nonDirect.connectionCurrent()
+            })
+            return .init(target: nil, nonDirect: nonDirect, required: true, current: { lifetime.current() })
+        }
+        return .init(target: target, nonDirect: nil, required: scope != nil || guidedPhysical != nil, current: {
             if let guidedPhysical {
                 do { try guidedPhysical.authorize() } catch { return false }
             }

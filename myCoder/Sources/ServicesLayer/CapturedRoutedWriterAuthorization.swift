@@ -10,6 +10,7 @@ package struct CapturedRoutedWriterRoutes: Sendable {
     package let requestContext: RoleTransportContext
     private let targets: [ModelRole: RotationTarget]
     private let readerTargets: [ModelRole: RotationTarget]
+    private let nonDirectReaders: [ModelRole: CapturedRoutedNonDirectReaderRoute]
     private let rotation: [RotationTarget]
     package let toolCallRepairRoute: CapturedRoutedToolRepairRoute?
 
@@ -17,7 +18,8 @@ package struct CapturedRoutedWriterRoutes: Sendable {
     /// - Output: frozen writer and direct backup targets only.
     /// - What: later catalogue/UI changes cannot silently substitute a writer route.
     /// - Dependencies: the existing role transport resolver and direct rotation order.
-    package init(configuration: ModelRoutingConfiguration, primary: ModelAssignment, context: RoleTransportContext) {
+    package init(configuration: ModelRoutingConfiguration, primary: ModelAssignment, context: RoleTransportContext,
+                 serveConnection: CapturedRoutedServeConnection? = nil) {
         self.configuration = configuration
         self.primary = primary
         self.requestContext = context
@@ -32,16 +34,21 @@ package struct CapturedRoutedWriterRoutes: Sendable {
         }
         self.targets = targets
         var readers: [ModelRole: RotationTarget] = [:]
+        var nonDirect: [ModelRole: CapturedRoutedNonDirectReaderRoute] = [:]
         // These are the only nonwriting graph nodes in the actual routed
-        // tool runner. Do not select a new reader provider after compilation.
+        // tool runner. Freeze the original resolved assignment, not a later picker.
         for role in [ModelRole.dispatch, .planning, .research, .review, .vision, .finalResponse] {
-            guard let assignment = resolver.assignment(for: role),
-                  let direct = RoutedToolTurnLogic.writerTarget(
-                    for: RoleTransportResolver.kind(for: assignment, context: context), providerID: assignment.providerID)
-            else { continue }
-            readers[role] = Self.target(direct)
+            guard let assignment = resolver.assignment(for: role) else { continue }
+            if let direct = RoutedToolTurnLogic.writerTarget(
+                for: RoleTransportResolver.kind(for: assignment, context: context), providerID: assignment.providerID) {
+                readers[role] = Self.target(direct)
+            } else if configuration.rolesUseTools {
+                nonDirect[role] = .init(role: role, assignment: assignment, context: context,
+                    serveConnection: serveConnection)
+            }
         }
         self.readerTargets = readers
+        self.nonDirectReaders = nonDirect
         toolCallRepairRoute = targets[.execution] == nil ? nil : .init(configuration: configuration, context: context)
         rotation = configuration.rotation.compactMap { assignment in
             guard let writer = RoutedToolTurnLogic.writerTarget(
@@ -129,6 +136,14 @@ package struct CapturedRoutedWriterRoutes: Sendable {
     /// - Dependencies: exact pre-discovery role resolver, never current selected UI.
     package func directReaderTarget(for role: ModelRole) -> RotationTarget? {
         readerTargets[role]
+    }
+
+    /// - Input: actual nonwriting role.
+    /// - Output: original non-direct registered-reader descriptor, or none.
+    /// - What: cannot create a guided route or borrow the primary after capture.
+    /// - Dependencies: frozen per-role resolution and original request domain.
+    package func nonDirectReaderTarget(for role: ModelRole) -> CapturedRoutedNonDirectReaderRoute? {
+        nonDirectReaders[role]
     }
 
     /// - Input: actual graph role, including a text-only execution/correction.

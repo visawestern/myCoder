@@ -190,8 +190,9 @@ open class MimoServeClient {
     /// - Output: созданная сессия.
     /// - What: POST `.createSession` с title.
     /// - Dependencies: `post`.
-    package func createSession(title: String) async throws -> MimoSessionCreateResponse {
-        try await post(.createSession, body: ["title": title])
+    package func createSession(title: String,
+        authorizeDispatch: DirectRequestDispatch.Authorization? = nil) async throws -> MimoSessionCreateResponse {
+        try await post(.createSession, body: ["title": title], authorizeDispatch: authorizeDispatch)
     }
     
     /// - Input: сессия, части, опции, параметры модели и приёмник диагностических метаданных.
@@ -203,10 +204,10 @@ open class MimoServeClient {
         parts: [MessageContentPart],
         options: MessageSendOptions,
         parameters: ModelCallParameters = ModelCallParameters(),
+        authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
         recordRequestTrace: @Sendable (String) -> Void = { StreamDiagnostics.log($0) }
     ) async throws -> [MimoMessageResponse] {
         let data = try options.requestBody(parts: parts, parameters: parameters).encoded()
-        recordRequestTrace("[MiMo REQ] POST bodyBytes=\(data.count)")
         let url = url(for: .sessionPrompt(sessionID))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -217,14 +218,19 @@ open class MimoServeClient {
         // waits for the server instead of the 10s fail-fast session.
         let responseData: Data
         let response: URLResponse
+        if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
+        recordRequestTrace("[MiMo REQ] POST bodyBytes=\(data.count)")
+        if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
         do {
             (responseData, response) = try await longRunningSession.data(for: request)
         } catch {
+            if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
             if ServeTransportFailureLogic.isConnectionFailure(error) {
                 throw MimoServeError.connectionFailed
             }
             throw error
         }
+        if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -449,7 +455,8 @@ open class MimoServeClient {
     /// - Output: декодированный ответ.
     /// - What: POST с JSON-телом, проверка статуса и декодирование.
     /// - Dependencies: `url`, `JSONEncoder`, `decoder`, `errorMessage`.
-    private func post<T: Decodable, B: Encodable>(_ endpoint: MimoEndpoint, body: B) async throws -> T {
+    private func post<T: Decodable, B: Encodable>(_ endpoint: MimoEndpoint, body: B,
+        authorizeDispatch: DirectRequestDispatch.Authorization? = nil) async throws -> T {
         let url = url(for: endpoint)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -457,7 +464,16 @@ open class MimoServeClient {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONEncoder().encode(body)
 
-        let (data, response) = try await session.data(for: request)
+        if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
+            throw error
+        }
+        if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1

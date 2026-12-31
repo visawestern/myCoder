@@ -46,12 +46,19 @@ package struct RoleRequestExecutor {
               images: [ClipboardImage] = [],
               capturedDirectTarget: RotationTarget? = nil,
               authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
+              capturedNonDirectTarget: CapturedRoutedNonDirectReaderRoute? = nil,
+              authorizeNonDirectDispatch: DirectRequestDispatch.Authorization? = nil,
               roleGuidance: RoutedRolePromptGuidance? = nil) async throws -> ModelRoleResult {
         try Task.checkCancellation()
+        if capturedNonDirectTarget != nil, context.requestDomain == nil { throw DirectRouteInvalidated() }
         let kind = RoleTransportResolver.kind(for: assignment, context: context)
         if roleGuidance?.plan != nil, capturedDirectTarget == nil { throw DirectRouteInvalidated() }
+        let nonDirect = try nonDirectReaderAuthorization(role: role, captured: capturedNonDirectTarget,
+            authorize: authorizeNonDirectDispatch, assignment: assignment,
+            directClaim: capturedDirectTarget != nil || authorizeDispatch != nil)
         let authorization = try directReaderAuthorization(captured: capturedDirectTarget,
             authorizeDispatch: authorizeDispatch, assignment: assignment, kind: kind)
+        if let nonDirect { try await DirectRequestDispatch.check(nonDirect) }
         let result: ModelRoleResult
         switch kind {
         case .openAICompatible(let baseURL, let apiKey, let model):
@@ -63,17 +70,19 @@ package struct RoleRequestExecutor {
             )
         case .mimoServe:
             if let mimoSendOverride {
+                guard nonDirect == nil else { throw DirectRouteInvalidated() }
                 result = try await mimoSendOverride(assignment, input, images, context.agentMode)
             } else {
-                result = try await sendMimo(assignment: assignment, input: input, images: images)
+                result = try await sendMimo(assignment: assignment, input: input, images: images, authorizeDispatch: nonDirect)
             }
         case .acp(let baseURL, let apiKey, let model):
             if let acpSendOverride {
+                guard nonDirect == nil else { throw DirectRouteInvalidated() }
                 result = try await acpSendOverride(assignment, input, images)
             } else {
                 result = try await sendACP(
                     baseURL: baseURL, apiKey: apiKey, model: model,
-                    assignment: assignment, input: input, images: images
+                    assignment: assignment, input: input, images: images, authorizeDispatch: nonDirect
                 )
             }
         case .unresolved:
@@ -83,6 +92,27 @@ package struct RoleRequestExecutor {
         // that answer reach the role tool loop or appear as a completed turn.
         try Task.checkCancellation()
         return result
+    }
+
+    /// - Input: original registered non-direct reader and its denial-only callback.
+    /// - Output: physical route-specific authorization or unchanged legacy nil.
+    /// - What: deny missing/mixed authority and changed role before any client request.
+    /// - Dependencies: original exact route, captured request domain and live owner.
+    private func nonDirectReaderAuthorization(role: ModelRole, captured: CapturedRoutedNonDirectReaderRoute?,
+        authorize: DirectRequestDispatch.Authorization?, assignment: ModelAssignment, directClaim: Bool)
+        throws -> DirectRequestDispatch.Authorization? {
+        guard let captured else {
+            guard authorize == nil else { throw DirectRouteInvalidated() }
+            return nil
+        }
+        guard !directClaim, let authorize, captured.matches(role: role, assignment: assignment, context: context)
+        else { throw DirectRouteInvalidated() }
+        let context = context
+        return {
+            try authorize()
+            guard captured.matches(role: role, assignment: assignment, context: context),
+                  captured.connectionCurrent() else { throw DirectRouteInvalidated() }
+        }
     }
 
     /// - Input: original captured direct reader target, actual selected transport and live parent authorization.
@@ -196,9 +226,10 @@ package struct RoleRequestExecutor {
     /// - Dependencies: `ModelAssignment`, `ClipboardImage`, `ModelRoleResult`, `MimoServeClient`, `MessagePartsBuilder.build`, `MessageSendOptions`
     private func sendMimo(assignment: ModelAssignment,
                           input: String,
-                          images: [ClipboardImage]) async throws -> ModelRoleResult {
+                          images: [ClipboardImage],
+                          authorizeDispatch: DirectRequestDispatch.Authorization?) async throws -> ModelRoleResult {
         let client = mimoClientFactory?() ?? MimoServeClient(host: "127.0.0.1", port: context.serverPort)
-        let session = try await client.createSession(title: String(input.prefix(60)))
+        let session = try await client.createSession(title: String(input.prefix(60)), authorizeDispatch: authorizeDispatch)
         try Task.checkCancellation()
         let parts = MessagePartsBuilder.build(text: input, files: [], images: images)
         let options = MessageSendOptions(
@@ -222,6 +253,7 @@ package struct RoleRequestExecutor {
             parts: parts,
             options: options,
             parameters: assignment.parameters,
+            authorizeDispatch: authorizeDispatch,
             recordRequestTrace: recordRequestTrace
         )
         guard let text = SessionSendLogic.assistantResponse(from: responses)?.textContent,
@@ -246,7 +278,8 @@ package struct RoleRequestExecutor {
                          model: String,
                          assignment: ModelAssignment,
                          input: String,
-                         images: [ClipboardImage]) async throws -> ModelRoleResult {
+                         images: [ClipboardImage],
+                         authorizeDispatch: DirectRequestDispatch.Authorization?) async throws -> ModelRoleResult {
         guard let client = acpClientFactory?(baseURL, apiKey)
                 ?? ACPClient(baseURLString: baseURL, apiKey: apiKey) else {
             throw ModelRoutingError.unavailableProvider(providerID: baseURL)
@@ -261,7 +294,8 @@ package struct RoleRequestExecutor {
             model: model,
             agent: SessionSendLogic.sendMode(for: context.agentMode),
             parameters: assignment.parameters,
-            stream: false
+            stream: false,
+            authorizeDispatch: authorizeDispatch
         )
         let choice = response.choices.first
         let text = choice?.message.content ?? ""

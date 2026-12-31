@@ -165,6 +165,20 @@ package protocol RoutedTurnPresenter: AnyObject, Sendable {
     /// - What: no visible-route substitution before physical POST or retained reader evidence use.
     /// - Dependencies: live provider catalog, exact captured target.
     func isCapturedReaderDirectRouteCurrent(_ target: RotationTarget) -> Bool
+
+    /// - Input: original registered non-direct reader target.
+    /// - Output: true only while that exact configured transport still belongs to the original app.
+    /// - What: denial-only; no direct fallback or new permissions.
+    /// - Dependencies: retained role source and existing connection owner.
+    func isCapturedReaderNonDirectRouteCurrent(_ target: CapturedRoutedNonDirectReaderRoute) -> Bool
+}
+
+extension RoutedTurnPresenter {
+    /// - Input: original non-direct reader target.
+    /// - Output: refusal unless a presenter explicitly proves current ownership.
+    /// - What: never grant new route authority by default.
+    /// - Dependencies: exact owner implementation.
+    package func isCapturedReaderNonDirectRouteCurrent(_ target: CapturedRoutedNonDirectReaderRoute) -> Bool { false }
 }
 
 /// Router turn WITH tools (owner 2026-12-13), вне вью (книга, п. 3.1):
@@ -301,13 +315,12 @@ package struct RoutedToolTurnRunner {
             state.failure = RoutedToolTurnInput.capturedRouteRefusal
             return false
         }
-        let capturedDirect = boundary.target
         let current = boundary.current
         let execute = RoleToolExecutorFactory.make(scope: scope, role: role, allowedTools: roleTools,
             current: current, console: console, services: toolServices)
         do {
             let actualKind = RoleTransportResolver.kind(for: assignment, context: context)
-            if scope != nil, case .openAICompatible = actualKind, capturedDirect == nil { throw DirectRouteInvalidated() }
+            if scope != nil, case .openAICompatible = actualKind, boundary.target == nil { throw DirectRouteInvalidated() }
             let authorization = boundary.authorization
             let result = try await RoleToolLoop(role: role, allowedTools: roleTools).run(
                 baseInput: prompt,
@@ -315,11 +328,14 @@ package struct RoutedToolTurnRunner {
                     if boundary.required, !current() { throw CancellationError() }
                     let reply = try await RoleRequestExecutor(context: context)
                         .send(role: role, assignment: assignment, input: text, images: images,
-                            capturedDirectTarget: capturedDirect, authorizeDispatch: authorization, roleGuidance: roleGuidance)
+                            capturedDirectTarget: boundary.target, authorizeDispatch: authorization,
+                            capturedNonDirectTarget: boundary.nonDirect,
+                            authorizeNonDirectDispatch: boundary.nonDirectAuthorization, roleGuidance: roleGuidance)
                     if boundary.required, !current() { throw CancellationError() }
                     return reply
                 },
                 execute: execute)
+            if boundary.nonDirect != nil, !current() { throw CancellationError() }
             state.artifacts[role] = result.text
             state.entries.append(RoutedToolTurnLogic.journalEntry(
                 role: role, assignment: assignment, sessionID: input.sendSessionID,
