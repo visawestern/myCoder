@@ -133,8 +133,17 @@ package enum StreamingToolCallCardLogic {
         guard let canonical = WebToolProtocolEmulator.canonicalToolName(name),
               let tool = WebEmulatedTool(rawValue: canonical) else { return nil }
         let fields = WebToolProtocolEmulator.normalizedArguments(for: tool, from: parsed)
-        let target = ["path", "command", "query", "pattern", "url", "branch", "message"]
-            .compactMap { fields[$0] }.first
+        let target: String?
+        if tool == .listDir {
+            // This is a partial display, not execution: the executor's default
+            // "." must not be presented as an observed path. A conflicting
+            // string projection cannot identify one target either.
+            let observedPath = parsed.keys.contains(where: ListDirectoryPathArguments.isPathAlias)
+            target = observedPath && ListDirectoryPathArguments.violation(parsed) == nil ? fields["path"] : nil
+        } else {
+            target = ["path", "command", "query", "pattern", "url", "branch", "message"]
+                .compactMap { fields[$0] }.first
+        }
         let payload: (bytes: Int, text: String)
         if let fileField = tool.streamingFileBodyField {
             let content = fields[fileField] ?? ""

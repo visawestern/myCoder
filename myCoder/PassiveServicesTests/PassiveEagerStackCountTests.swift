@@ -18,12 +18,15 @@ struct PassiveEagerStackCountTests {
         let rows: [Message]
         private let count: Mutex<CountState>
 
-        init(total: Int) {
-            // Finished synthetic reasoning only: no active writer, external
-            // source, user profile, Markdown prose, attachment or tool route.
+        init(total: Int, tailRequests: Int = 0) {
+            // Finished synthetic rows only: no active writer, external source,
+            // user profile, Markdown prose, attachment or tool route.
+            let tailStart = max(0, total - ChatWindowLogic.initialTail)
             rows = (0..<total).map { index in
-                Message(id: "m\(index)", role: .assistant, content: "",
-                    reasoning: "Synthetic reasoning \(index)", isFinished: true)
+                let offset = index - tailStart
+                let isUser = offset >= 0 && offset < tailRequests * 2 && offset.isMultiple(of: 2)
+                return Message(id: "m\(index)", role: isUser ? .user : .assistant, content: "",
+                    reasoning: isUser ? "" : "Synthetic reasoning \(index)", isFinished: true)
             }
             count = Mutex(.init(reported: total))
         }
@@ -100,11 +103,16 @@ struct PassiveEagerStackCountTests {
     @Test("The exact eager boundary still queries the stored count and freezes the same decision",
           arguments: [ChatScrollLogic.eagerFeedLimit, ChatScrollLogic.eagerFeedLimit + 1])
     func boundaryStillUsesPersistedCount(reported: Int) {
-        let history = CountedHistory(total: ChatScrollLogic.eagerFeedLimit)
+        // Eleven request rows prove the tail is not ambiguous for the
+        // ordinary latest-ten opening. Test the numeric bound independently
+        // of the fragmented-chain guard that otherwise overrides eager.
+        let history = CountedHistory(total: ChatScrollLogic.eagerFeedLimit, tailRequests: 11)
         let store = makeStore(history)
         defer { close(store) }
         store.loadFromDatabase(sessionId: "boundary", limit: ChatWindowLogic.initialTail)
         #expect(store.visibleTotalMessageCount == ChatScrollLogic.eagerFeedLimit)
+        #expect(store.messages.count == ChatWindowLogic.initialTail)
+        #expect(store.messages.filter { $0.role == .user }.count == 11)
         #expect(history.countSessions == ["boundary"])
         history.reportTotal(reported)
         let expected = ChatScrollLogic.usesEagerFeedStack(totalMessageCount: reported)
@@ -113,6 +121,41 @@ struct PassiveEagerStackCountTests {
         history.reportTotal(reported == ChatScrollLogic.eagerFeedLimit ? reported + 1 : reported - 1)
         #expect(store.visibleUsesEagerFeedStack == expected)
         #expect(history.countSessions == ["boundary", "boundary"])
+    }
+
+    @Test("A truncated numeric-eager history with too few request rows stays lazy for its entire visit",
+          arguments: [0, 10])
+    func fragmentedTailFreezesLazy(tailRequests: Int) {
+        let history = CountedHistory(total: ChatScrollLogic.eagerFeedLimit, tailRequests: tailRequests)
+        let store = makeStore(history)
+        defer { close(store) }
+        store.loadFromDatabase(sessionId: "fragmented", limit: ChatWindowLogic.initialTail)
+        #expect(store.visibleTotalMessageCount == ChatScrollLogic.eagerFeedLimit)
+        #expect(store.messages.count == ChatWindowLogic.initialTail)
+        #expect(store.messages.filter { $0.role == .user }.count == tailRequests)
+        #expect(history.countSessions == ["fragmented"])
+        #expect(!store.visibleUsesEagerFeedStack)
+        #expect(history.countSessions == ["fragmented", "fragmented"])
+        history.reportTotal(ChatWindowLogic.initialTail)
+        #expect(!store.visibleUsesEagerFeedStack)
+        #expect(history.countSessions == ["fragmented", "fragmented"])
+    }
+
+    @Test("A complete short history with ten request rows remains eager")
+    func completeShortHistoryRemainsEager() {
+        let history = CountedHistory(total: ChatWindowLogic.initialTail, tailRequests: 10)
+        let store = makeStore(history)
+        defer { close(store) }
+        store.loadFromDatabase(sessionId: "complete", limit: ChatWindowLogic.initialTail)
+        #expect(store.visibleTotalMessageCount == ChatWindowLogic.initialTail)
+        #expect(store.messages.count == ChatWindowLogic.initialTail)
+        #expect(store.messages.filter { $0.role == .user }.count == 10)
+        #expect(history.countSessions == ["complete"])
+        #expect(store.visibleUsesEagerFeedStack)
+        #expect(history.countSessions == ["complete", "complete"])
+        history.reportTotal(ChatScrollLogic.eagerFeedLimit + 1)
+        #expect(store.visibleUsesEagerFeedStack)
+        #expect(history.countSessions == ["complete", "complete"])
     }
 
     @Test("The real middle-window transition conservatively stays lazy without another history count")

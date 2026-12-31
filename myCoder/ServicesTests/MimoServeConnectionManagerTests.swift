@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Testing
+import MyCoderTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -20,7 +21,22 @@ struct MimoServeConnectionManagerTests {
 
     private final class FakeServe: @unchecked Sendable {
         private var listener: NWListener?
-        private let semaphore = DispatchSemaphore(value: 0)
+        // Keep NWListener callbacks off the shared saturated pool; start also
+        // suspends the caller instead of blocking the MainActor for readiness.
+        private let queue = DispatchQueue(label: "mycoder.tests.MimoServeConnectionManagerTests.serve", qos: .userInitiated)
+        private let receipts = SendableBox<[String]>([])
+        var requests: [String] { receipts.value }
+
+        private enum Startup: Sendable {
+            case ready(Int)
+            case failed(StartError)
+        }
+        private enum StartError: Error, Sendable {
+            case timedOut
+            case listenerFailed(String)
+            case missingPort
+            case listenerCancelled
+        }
         private var actualPort = 0
         var healthy = true
         var projectJSON = """
@@ -35,25 +51,53 @@ struct MimoServeConnectionManagerTests {
 
         init() {}
 
-        func start() throws {
-            let listener = try NWListener(using: .tcp)
+        func start() async throws {
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+            let listener = try NWListener(using: parameters)
+            let startup = SendableBox<Startup?>(nil)
             listener.newConnectionHandler = { [weak self] connection in self?.handle(connection) }
-            listener.stateUpdateHandler = { [weak self] state in
-                if case .ready = state, let port = listener.port {
-                    self?.actualPort = Int(port.rawValue)
-                    self?.semaphore.signal()
+            listener.stateUpdateHandler = { [weak listener] state in
+                let result: Startup
+                switch state {
+                case .ready:
+                    if let port = listener?.port, port.rawValue > 0 {
+                        result = .ready(Int(port.rawValue))
+                    } else {
+                        result = .failed(.missingPort)
+                    }
+                case .failed(let error):
+                    result = .failed(.listenerFailed(error.localizedDescription))
+                case .cancelled:
+                    result = .failed(.listenerCancelled)
+                default:
+                    return
                 }
-                if case .failed = state { self?.semaphore.signal() }
+                startup.mutate { if $0 == nil { $0 = result } }
             }
-            listener.start(queue: .global())
             self.listener = listener
-            guard semaphore.wait(timeout: .now() + 5) == .success, actualPort > 0 else {
-                throw CancellationError()
+            var started = false
+            defer {
+                if !started {
+                    listener.cancel()
+                    self.listener = nil
+                }
+            }
+            listener.start(queue: queue)
+            guard let result = try await ListenerFixtureWait.first(ContinuousClock(), timeout: .seconds(5), read: {
+                startup.value
+            }) else { throw StartError.timedOut }
+            switch result {
+            case .ready(let port):
+                actualPort = port
+                started = true
+            case .failed(let error):
+                throw error
             }
         }
 
         private func handle(_ connection: NWConnection) {
-            connection.start(queue: .global())
+            connection.start(queue: queue)
             connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, _, _ in
                 guard let self, let data, !data.isEmpty else {
                     connection.cancel(); return
@@ -62,6 +106,8 @@ struct MimoServeConnectionManagerTests {
                 let firstLine = request.components(separatedBy: "\r\n").first ?? ""
                 let path = firstLine.split(separator: " ").count > 1
                     ? String(firstLine.split(separator: " ")[1]) : "/"
+                let method = firstLine.split(separator: " ").first.map(String.init) ?? ""
+                self.receipts.mutate { $0.append(method + " " + path) }
                 let (status, body): (Int, String)
                 switch path {
                 case "/global/health":
@@ -84,7 +130,7 @@ struct MimoServeConnectionManagerTests {
                 }
                 let payload = Data(body.utf8)
                 let response = "HTTP/1.1 \(status) X\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n\r\n" + body
-                // Не блокируем global-поток семафором внутри receive-callback'а:
+                // Не блокируем callback сетевой очереди семафором:
                 // под нагрузкой полного прогона это исчерпывает пул потоков,
                 // и HTTP-ответы (в т.ч. соседних suite'ов) не приходят вовремя.
                 // Аналогичный фикс уже применён в AppStateServerTests.
@@ -95,7 +141,7 @@ struct MimoServeConnectionManagerTests {
             }
         }
 
-        func stop() { listener?.cancel() }
+        func stop() { listener?.cancel(); listener = nil }
         var client: MimoServeClient {
             MimoServeClient(host: "127.0.0.1", port: actualPort)
         }
@@ -106,7 +152,7 @@ struct MimoServeConnectionManagerTests {
     @Test("checkAvailability: healthy — connected, ошибка сброшена")
     func checkHealthy() async throws {
         let server = FakeServe()
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let manager = MimoServeConnectionManager(client: server.client)
 
@@ -114,19 +160,21 @@ struct MimoServeConnectionManagerTests {
         #expect(manager.isConnected == true)
         #expect(manager.connectionError == nil)
         #expect(manager.lastConnectionAttempt != nil)
+        #expect(server.requests == ["GET /global/health"])
     }
 
     @Test("checkAvailability: unhealthy — connected=false без ошибки")
     func checkUnhealthy() async throws {
         let server = FakeServe()
         server.healthy = false
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let manager = MimoServeConnectionManager(client: server.client)
 
         await manager.checkAvailability()
         #expect(manager.isConnected == false)
         #expect(manager.connectionError == nil, "нездоровье — не ошибка транспорта")
+        #expect(server.requests == ["GET /global/health"])
     }
 
     @Test("checkAvailability: недостижимый хост — connected=false + ошибка")
@@ -142,7 +190,7 @@ struct MimoServeConnectionManagerTests {
     @Test("attemptConnection: реальный Task доводит статус")
     func attemptConnectionSetsStatus() async throws {
         let server = FakeServe()
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let manager = MimoServeConnectionManager(client: server.client)
 
@@ -152,6 +200,7 @@ struct MimoServeConnectionManagerTests {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         #expect(manager.isConnected == true)
+        #expect(server.requests == ["GET /global/health"])
     }
 
     // MARK: - isRequiredForOperation / statusMessage
@@ -201,7 +250,7 @@ struct MimoServeConnectionManagerTests {
     @Test("adapter: loadProjects — из БД (+ upsert серверного проекта)")
     func adapterLoadProjects() async throws {
         let server = FakeServe()
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let adapter = ServerToLocalMigrationAdapter(client: server.client)
 
@@ -213,12 +262,13 @@ struct MimoServeConnectionManagerTests {
         // Серверный проект upsert'нут в ту же БД — id берётся из WORKTREE
         // (путь /tmp/proj), не из поля id (проверено 2026-11-19).
         #expect(DatabaseBridge.shared.loadProjects().contains { $0.id == "/tmp/proj" })
+        #expect(server.requests == ["GET /project/current"])
     }
 
     @Test("adapter: loadSessions — мердж серверных в БД")
     func adapterLoadSessions() async throws {
         let server = FakeServe()
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let adapter = ServerToLocalMigrationAdapter(client: server.client)
         DatabaseBridge.shared.upsertProject(id: "proj-1", name: "P", path: "/tmp/proj")
@@ -226,6 +276,7 @@ struct MimoServeConnectionManagerTests {
         let sessions = await adapter.loadSessions(projectId: "proj-1")
         #expect(sessions.contains { $0.id == "serv-s1" }, "серверная сессия влита в БД")
         #expect(sessions.contains { $0.title == "Server session" })
+        #expect(server.requests == ["GET /experimental/session"])
     }
 
     @Test("adapter: loadMessages — из БД")
@@ -242,10 +293,11 @@ struct MimoServeConnectionManagerTests {
     @Test("adapter: isToolExecutionAvailable — healthy true / недоступен false")
     func adapterToolExecution() async throws {
         let server = FakeServe()
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let good = ServerToLocalMigrationAdapter(client: server.client)
         #expect(await good.isToolExecutionAvailable())
+        #expect(server.requests == ["GET /global/health"])
 
         let dead = ServerToLocalMigrationAdapter(
             client: MimoServeClient(host: "127.0.0.1", port: 1))

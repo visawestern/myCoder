@@ -151,7 +151,22 @@ struct AppStateServerConnectionTests {
 
     private final class FakeServe: @unchecked Sendable {
         private var listener: NWListener?
-        private let semaphore = DispatchSemaphore(value: 0)
+        // Keep NWListener callbacks off the shared saturated pool; start also
+        // suspends the caller instead of blocking the MainActor for readiness.
+        private let queue = DispatchQueue(label: "mycoder.tests.AppStateServerTests.serve", qos: .userInitiated)
+        private let receipts = SendableBox<[String]>([])
+        var requests: [String] { receipts.value }
+
+        private enum Startup: Sendable {
+            case ready(Int)
+            case failed(StartError)
+        }
+        private enum StartError: Error, Sendable {
+            case timedOut
+            case listenerFailed(String)
+            case missingPort
+            case listenerCancelled
+        }
         private(set) var actualPort = 0
         var healthy = true
         var globalConfigJSON = #"{"permission":{"edit":"allow","bash":"ask","webfetch":"allow"}}"#
@@ -161,27 +176,55 @@ struct AppStateServerConnectionTests {
           "title":"Server session","version":"1","time":{"created":1,"updated":2}}]
         """
 
-        func start() throws {
-            let listener = try NWListener(using: .tcp)
+        func start() async throws {
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+            let listener = try NWListener(using: parameters)
+            let startup = SendableBox<Startup?>(nil)
             listener.newConnectionHandler = { [weak self] connection in self?.handle(connection) }
-            listener.stateUpdateHandler = { [weak self] state in
-                if case .ready = state, let port = listener.port {
-                    self?.actualPort = Int(port.rawValue)
-                    self?.semaphore.signal()
+            listener.stateUpdateHandler = { [weak listener] state in
+                let result: Startup
+                switch state {
+                case .ready:
+                    if let port = listener?.port, port.rawValue > 0 {
+                        result = .ready(Int(port.rawValue))
+                    } else {
+                        result = .failed(.missingPort)
+                    }
+                case .failed(let error):
+                    result = .failed(.listenerFailed(error.localizedDescription))
+                case .cancelled:
+                    result = .failed(.listenerCancelled)
+                default:
+                    return
                 }
-                if case .failed = state { self?.semaphore.signal() }
+                startup.mutate { if $0 == nil { $0 = result } }
             }
-            listener.start(queue: .global())
             self.listener = listener
-            guard semaphore.wait(timeout: .now() + 5) == .success, actualPort > 0 else {
-                throw CancellationError()
+            var started = false
+            defer {
+                if !started {
+                    listener.cancel()
+                    self.listener = nil
+                }
+            }
+            listener.start(queue: queue)
+            guard let result = try await ListenerFixtureWait.first(ContinuousClock(), timeout: .seconds(5), read: {
+                startup.value
+            }) else { throw StartError.timedOut }
+            switch result {
+            case .ready(let port):
+                actualPort = port
+                started = true
+            case .failed(let error):
+                throw error
             }
         }
 
         func stop() { listener?.cancel(); listener = nil }
 
         private func handle(_ connection: NWConnection) {
-            connection.start(queue: .global())
+            connection.start(queue: queue)
             connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, _, _ in
                 guard let self, let data, !data.isEmpty else {
                     connection.cancel(); return
@@ -190,6 +233,8 @@ struct AppStateServerConnectionTests {
                 let firstLine = request.components(separatedBy: "\r\n").first ?? ""
                 let parts = firstLine.split(separator: " ")
                 let path = parts.count > 1 ? String(parts[1]) : "/"
+                let method = parts.first.map(String.init) ?? ""
+                self.receipts.mutate { $0.append(method + " " + path) }
                 let (status, contentType, body): (Int, String, String)
                 switch path {
                 case "/global/health":
@@ -210,7 +255,7 @@ struct AppStateServerConnectionTests {
                 let payload = Data(body.utf8)
                 let response = "HTTP/1.1 \(status) X\r\nContent-Type: \(contentType)\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n\r\n"
                     + body
-                // Не блокируем global-поток семафором внутри receive-callback'а:
+                // Не блокируем callback сетевой очереди семафором:
                 // под нагрузкой полного прогона это исчерпывает пул потоков,
                 // и клиентский `client.sessions()` падает вместо синка.
                 connection.send(content: response.data(using: .utf8),
@@ -273,7 +318,7 @@ struct AppStateServerConnectionTests {
     @Test("connectToServer: healthy fake → connected + syncAccessLevel")
     func connectHealthy() async throws {
         let server = FakeServe()
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let state = makeState()
         try bind(state, to: server)
@@ -285,13 +330,14 @@ struct AppStateServerConnectionTests {
         // syncAccessLevelFromServer применил permission с /global/config:
         // edit=allow, bash=ask → .editAutomatically (AccessLevelPermissionLogic).
         #expect(state.accessLevel == .editAutomatically)
+        #expect(server.requests == ["GET /global/health", "GET /global/config"])
     }
 
     @Test("connectToServer: unhealthy fake → false")
     func connectUnhealthy() async throws {
         let server = FakeServe()
         server.healthy = false
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let state = makeState()
         try bind(state, to: server)
@@ -300,6 +346,7 @@ struct AppStateServerConnectionTests {
         await state.connectToServer()
 
         #expect(state.serverConnected == false)
+        #expect(server.requests == ["GET /global/health"])
     }
 
     // MARK: - loadSessionsFromServer
@@ -354,7 +401,7 @@ struct AppStateServerConnectionTests {
     @Test("loadModelsFromServer: healthy → провайдеры в память и defaults")
     func loadModelsHappy() async throws {
         let server = FakeServe()
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         let state = makeState()
         try bind(state, to: server)
@@ -364,6 +411,7 @@ struct AppStateServerConnectionTests {
         #expect(state.serverProviders.map(\.id) == ["fake-p"])
         #expect(state.defaults.data(forKey: ServerProviderCatalogStore.storageKey) != nil,
                 "каталог провайдеров сохранён в defaults")
+        #expect(server.requests == ["GET /config/providers"])
     }
 
     @Test("loadModelsFromServer: сервер лежит — catch-ветка, список цел")

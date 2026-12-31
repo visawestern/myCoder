@@ -108,21 +108,55 @@ struct APITransportContractTests {
         #expect(events.value.last == .finished(finishReason: "stop"))
     }
 
-    @Test("Обрыв сокета продолжает тот же ответ без повтора префикса", arguments: Route.allCases)
+    @Test("Обрыв сокета сохраняет видимый префикс и не повторяет агентный запрос", arguments: Route.allCases)
     func reconnect(_ route: Route) async throws {
         let host = fixture.uniqueHost()
         defer { Provider.finish(host: host) }
         let events = SendableBox<[TurnEvent]>([])
+        let writer = Writer()
         let turn = engine(route, host: host, responses: [
             [.send(fixture.chunk("prefix ")), .waitUntil { events.value.contains(.text("prefix ")) },
              .fail(.networkConnectionLost)], [.send(answer)]
-        ], writer: Writer())
-        try await turn.run(request) { event in events.mutate { $0.append(event) } }
-        #expect(events.value.contains(.text("prefix OK")))
+        ], writer: writer)
+        do {
+            try await turn.run(request) { event in events.mutate { $0.append(event) } }
+            Issue.record("Partial agent response must stop without another POST")
+        } catch is DirectStreamPartialReplyInterrupted {}
+        #expect(events.value.compactMap { event -> String? in
+            if case .text(let content) = event { return content }
+            return nil
+        }.last == "prefix ")
+        #expect(!events.value.contains(.text("prefix OK")))
+        #expect(!events.value.contains(.text("OK")))
+        #expect(events.value.filter { $0 == .requestStarted }.count == 1)
+        #expect(Provider.requestCount(host: host) == 1)
+        #expect(Provider.body(host: host, at: 1) == nil)
+        #expect(writer.files.value.isEmpty)
+        #expect(!events.value.contains { if case .finished = $0 { return true }; return false })
+    }
+
+    @Test("Пустой обрыв повторяет исходное полное тело запроса", arguments: Route.allCases)
+    func reconnectBeforeProgress(_ route: Route) async throws {
+        let host = fixture.uniqueHost()
+        defer { Provider.finish(host: host) }
+        let events = SendableBox<[TurnEvent]>([])
+        let writer = Writer()
+        let empty = #"data: {"choices":[{"delta":{"role":"assistant"}}]}"# + "\n\n"
+        let turn = engine(route, host: host, responses: [[.send(empty)], [.send(answer)]], writer: writer)
+        let completion = try await turn.run(request) { event in events.mutate { $0.append(event) } }
+        #expect(completion == .finalAnswer)
+        #expect(events.value.contains(.text("OK")))
         #expect(events.value.filter { $0 == .requestStarted }.count == 2)
+        #expect(Provider.requestCount(host: host) == 2)
+        let original = try #require(Provider.body(host: host, at: 0))
         let retry = try #require(Provider.body(host: host, at: 1))
-        #expect(retry.contains("prefix "))
-        #expect(retry.contains(StreamContinuationLogic.continuationPrompt))
+        let originalJSON = try JSONSerialization.jsonObject(with: Data(original.utf8))
+        let retryJSON = try JSONSerialization.jsonObject(with: Data(retry.utf8))
+        let originalCanonical = try JSONSerialization.data(withJSONObject: originalJSON, options: .sortedKeys)
+        let retryCanonical = try JSONSerialization.data(withJSONObject: retryJSON, options: .sortedKeys)
+        #expect(originalCanonical == retryCanonical)
+        #expect(!retry.contains(StreamContinuationLogic.continuationPrompt))
+        #expect(writer.files.value.isEmpty)
         #expect(events.value.last == .finished(finishReason: "stop"))
     }
 
@@ -167,7 +201,7 @@ struct APITransportContractTests {
         #expect(writer.files.value.isEmpty)
     }
 
-    @Test("Ошибка SSE аннулирует и пустой ответ, и уже полученный вызов",
+    @Test("Ошибка SSE разрешает ротацию только до начала ответа; незавершённый вызов не повторяется",
           arguments: Route.allCases, FailedPayload.allCases)
     func streamError(_ route: Route, _ payload: FailedPayload) async throws {
         let host = fixture.uniqueHost()
@@ -190,7 +224,9 @@ struct APITransportContractTests {
         do {
             try await turn.run(request) { event in events.mutate { $0.append(event) } }
             #expect(route == .rotating)
+            #expect(payload == .empty)
             #expect(Provider.requestCount(host: host) == 2)
+            #expect(events.value.filter { $0 == .requestStarted }.count == 2)
             let retry = try #require(Provider.body(host: host, at: 1))
             #expect(retry.contains("backup"))
             #expect(!retry.contains("forbidden.txt"))
@@ -198,9 +234,21 @@ struct APITransportContractTests {
             #expect(events.value.last == .finished(finishReason: "stop"))
         } catch let failure as DirectChatError {
             #expect(route == .direct)
+            #expect(payload == .empty)
             #expect(failure == .http(status: 503, body: "rate limit exceeded"))
+            #expect(Provider.requestCount(host: host) == 1)
+            #expect(events.value.filter { $0 == .requestStarted }.count == 1)
+            #expect(!events.value.contains { if case .finished = $0 { return true }; return false })
+        } catch is DirectStreamContinuationRefused {
+            #expect(payload != .empty)
+            #expect(Provider.requestCount(host: host) == 1)
+            #expect(Provider.body(host: host, at: 1) == nil)
+            #expect(events.value.filter { $0 == .requestStarted }.count == 1)
+            #expect(!events.value.contains(.text("OK")))
             #expect(!events.value.contains { if case .finished = $0 { return true }; return false })
         }
+        #expect(!events.value.contains { if case .toolStarted = $0 { return true }; return false })
+        #expect(!events.value.contains { if case .toolFinished = $0 { return true }; return false })
         #expect(writer.files.value.isEmpty)
     }
 

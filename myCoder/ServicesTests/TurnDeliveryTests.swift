@@ -63,30 +63,44 @@ struct TurnDeliveryTests {
         #expect(first.text.contains("Catalog revision: \(first.revision)"))
     }
 
-    @Test func systemInstructionRebuildsResourcesAndDoesNotPromiseUnavailableTools() throws {
+    @Test func systemInstructionRebuildsMCPWithoutDiscoveringUnselectedSkills() throws {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-prompt-catalog-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: home) }
-        let skillDir = MyCoderPaths.skillsDir(homeDirectory: home).appendingPathComponent("tdd-workflow")
-        try FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
-        try "# Test skill".write(
-            to: skillDir.appendingPathComponent("SKILL.md"),
-            atomically: true,
-            encoding: .utf8
-        )
         let mcpURL = MyCoderPaths.mcpConfigURL(homeDirectory: home)
         try FileManager.default.createDirectory(at: mcpURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try #"{"mcpServers":{"docs":{"command":"docs-server"}}}"#.write(
             to: mcpURL, atomically: true, encoding: .utf8
         )
         let route = SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
+        let beforeSkill = TurnDelivery.systemInstruction(
+            route: route, userRules: "", projectRoot: "/project", isProject: true,
+            agentMode: .build, profile: .minimal, homeDirectory: home
+        )
+        let revision = try #require(beforeSkill.split(separator: "\n").first { $0.hasPrefix("Catalog revision:") })
+        #expect(AgentResourcesLoader.loadSkills(homeDirectory: home).isEmpty)
+
+        // Installed filesystem guidance is not an admitted task-specific card.
+        // Its mere presence must neither inject its text nor change the active catalog.
+        let skillID = "tdd-workflow"
+        let skillBody = "UNSELECTED_TDD_FIXTURE"
+        let skillDir = MyCoderPaths.skillsDir(homeDirectory: home).appendingPathComponent(skillID)
+        try FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
+        try skillBody.write(to: skillDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        #expect(AgentResourcesLoader.loadSkills(homeDirectory: home).map(\.id) == [skillID])
         let minimal = TurnDelivery.systemInstruction(
             route: route, userRules: "", projectRoot: "/project", isProject: true,
             agentMode: .build, profile: .minimal, homeDirectory: home
         )
-        #expect(minimal.contains("Catalog revision:"))
-        #expect(minimal.contains("tdd-workflow"))
+        let afterSkill = try #require(minimal.split(separator: "\n").first { $0.hasPrefix("Catalog revision:") })
+        #expect(afterSkill == revision)
+        #expect(!minimal.contains(skillID))
+        #expect(!minimal.contains(skillBody))
+        #expect(!minimal.contains("Installed skills:"))
         #expect(minimal.contains("Installed MCP servers: docs"))
+        #expect(minimal.contains("These are configured resources, not emulated tool declarations"))
+        #expect(minimal.contains("use only schemas actually supplied by the runtime"))
+        #expect(!minimal.contains("### docs"))
         #expect(!minimal.contains("### browser_fetch"))
 
         let plan = TurnDelivery.systemInstruction(
@@ -96,6 +110,8 @@ struct TurnDeliveryTests {
         #expect(plan.contains("You are in Plan mode"))
         #expect(plan.contains("### write_file"))
         #expect(plan.contains("stored nowhere"))
+        #expect(!plan.contains(skillID))
+        #expect(!plan.contains(skillBody))
         #expect(plan != minimal)
 
         // Реальное изменение ресурсов читается заново, а не из кэша прошлого хода.
@@ -104,7 +120,10 @@ struct TurnDeliveryTests {
             route: route, userRules: "", projectRoot: "/project", isProject: true,
             agentMode: .build, profile: .minimal, homeDirectory: home
         )
+        let afterMCP = try #require(withoutMCP.split(separator: "\n").first { $0.hasPrefix("Catalog revision:") })
+        #expect(afterMCP != afterSkill)
         #expect(!withoutMCP.contains("Installed MCP servers: docs"))
+        #expect(!withoutMCP.contains(skillID))
         #expect(withoutMCP != minimal)
     }
 

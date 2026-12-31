@@ -155,6 +155,39 @@ struct StreamingToolCardArgumentScopeTests {
         #expect(card.preview.isEmpty)
     }
 
+    @Test("Live directory cards do not invent an execution default or select conflicting paths",
+          arguments: ["{}", #"{"metadata":{"path":"outer"}}"#, #"{"path":null}"#,
+                      #"{"path":""}"#, #"{"path":".","folder":"elsewhere"}"#])
+    func liveDirectoryWithoutObservedPath(arguments: String) throws {
+        let native = try #require(StreamingToolCallCardLogic.card(
+            name: "list_dir", arguments: arguments, startedAt: began, now: began, truncatedByLimit: false))
+        let text = try #require(StreamingToolCallCardLogic.card(
+            from: "```tool\n" + #"{"name":"list_dir","args":"# + arguments + "}",
+            startedAt: began, now: began))
+        #expect(native.target == nil)
+        #expect(text.target == nil)
+        #expect(native.bytes == arguments.utf8.count)
+        #expect(text.bytes == native.bytes)
+        #expect(text.preview.isEmpty)
+        #expect(ListDirectoryPathArguments.normalized([:])["path"] == ".")
+    }
+
+    @Test("An explicit directory path remains visible through canonical or alias spelling",
+          arguments: ["path", "folder", "file-path"])
+    func liveDirectoryWithExplicitPath(key: String) throws {
+        for expected in [".", "docs/пример"] {
+            let arguments = "{\"" + key + "\":\"" + expected + "\"}"
+            let native = try #require(StreamingToolCallCardLogic.card(
+                name: "list_dir", arguments: arguments, startedAt: began, now: began, truncatedByLimit: false))
+            let text = try #require(StreamingToolCallCardLogic.card(
+                from: "```tool\n" + #"{"name":"list_dir","args":"# + arguments + "}",
+                startedAt: began, now: began))
+            #expect(native.target == expected)
+            #expect(text.target == expected)
+            #expect(text.bytes == native.bytes)
+        }
+    }
+
     @Test("Типизированные аргументы не берутся из вложенных одиночных объектов")
     func noBackfillFromNestedValues() throws {
         let card = try #require(StreamingToolCallCardLogic.card(name: "write_file",

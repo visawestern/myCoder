@@ -98,7 +98,7 @@ struct RecordedLocalPreparationCaptureTests {
         #expect(saved.content == "Stored" && saved.recordedLocalPreparationAttempts == nil)
     }
 
-    @Test("Actual retry write retains existing behavior and admits metadata only on the exact post-publication feed",
+    @Test("Actual retry writes only while its exact post-publication feed is still owned",
           arguments: [false, true])
     func retryObservationAfterPublication(aliasSwap: Bool) throws {
         let session = "chat-e\u{0301}", alias = "chat-\u{00e9}"
@@ -120,7 +120,7 @@ struct RecordedLocalPreparationCaptureTests {
             sessionID: session, assistantID: "answer", messageID: "request"))
         let retry = fixture.phases.begin(sessionID: session, assistantID: "answer", continuing: first)
         let receipt = try #require(seed.observe(turn: retry, phases: fixture.phases))
-        var replaced = false, sawAlias = false
+        var replaced = false, sawAlias = false, fillCalls = 0
         let observer = fixture.store.objectWillChange.sink { _ in
             guard aliasSwap, !replaced else { return }
             replaced = true
@@ -130,16 +130,32 @@ struct RecordedLocalPreparationCaptureTests {
         }
         let applied = fixture.store.updateLiveAssistantReply(for: retry, phases: fixture.phases,
             recordingLocalPreparation: .init(receipt: receipt, phases: fixture.phases)) { row in
+                fillCalls += 1
                 row.beginRetry(isStreaming: false)
                 row.content = "Retried"
             }
         withExtendedLifetime(observer) {}
-        #expect(applied && replaced == aliasSwap && sawAlias == aliasSwap)
-        let row = try #require(fixture.store.messages(in: session).first)
+        #expect(replaced == aliasSwap)
+        #expect(sawAlias == aliasSwap)
+        #expect(fixture.store.feeds.keys.contains(where: { $0.utf8.elementsEqual(session.utf8) }) == !aliasSwap)
+        #expect(fixture.store.feeds.keys.contains(where: { $0.utf8.elementsEqual(alias.utf8) }) == aliasSwap)
+        // Canonically equal strings are distinct owners here. Losing the
+        // exact feed during publication must reject the entire live mutation,
+        // not just the passive observation; the stored row also stays intact.
+        #expect(applied == !aliasSwap)
+        #expect(fillCalls == (aliasSwap ? 0 : 1))
+        let expectedBody = aliasSwap ? "Initial" : "Retried"
         let expected = aliasSwap ? [1] : [1, 2]
-        #expect(row.content == "Retried" && row.recordedLocalPreparationAttempts?.observations.map(\.ordinal) == expected)
-        let saved = try #require(fixture.bridge.loadMessages(sessionId: session).first)
-        #expect(saved.content == "Retried" && saved.recordedLocalPreparationAttempts?.observations.map(\.ordinal) == expected)
+        let rows = fixture.store.messages(in: aliasSwap ? alias : session)
+        try #require(rows.count == 1)
+        let row = try #require(rows.first)
+        #expect(row.id == "answer" && row.content == expectedBody)
+        #expect(row.recordedLocalPreparationAttempts?.observations.map(\.ordinal) == expected)
+        let savedRows = fixture.bridge.loadMessages(sessionId: session)
+        try #require(savedRows.count == 1)
+        let saved = try #require(savedRows.first)
+        #expect(saved.id == "answer" && saved.content == expectedBody)
+        #expect(saved.recordedLocalPreparationAttempts?.observations.map(\.ordinal) == expected)
     }
 
     private func storeFixture(session: String) throws -> (store: MessageStore, bridge: DatabaseBridge, phases: TurnPhaseCenter) {

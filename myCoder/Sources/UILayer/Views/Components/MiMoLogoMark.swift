@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import MyCoderCore
 import MyCoderStorage
 
 /// The myCoder mark shown above the new task composer.
@@ -13,7 +14,7 @@ package struct MiMoLogoMark: View {
             .antialiased(true)
             .scaledToFit()
             .frame(width: size, height: size)
-            .accessibilityLabel("myCoder")
+            .accessibilityLabel(L.t(.appDisplayName))
     }
 }
 
