@@ -1,8 +1,10 @@
 import Foundation
 import Testing
+import MyCoderTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderStorageTestSupport
 
 /// Покрытие остатков `DatabaseBridge` (проекты, сессии, черновик визарда,
 /// поиск, maintenance) и производных полей `MessageStore`.
@@ -22,22 +24,29 @@ struct DatabaseBridgeStateStoreTests {
 
     // MARK: - Wizard draft
 
-    @Test("migrateProvidersToSecureStorage: ключ переносится, пустой ключ игнорируется")
+    @Test("migrateProvidersToSecureStorage: synthetic key belongs only to the supplied database")
     func migrateProvidersToSecureStorage() throws {
-        let id = "mig-\(UUID().uuidString)"
-        defer { try? ProviderAPIKeyStore().deleteAPIKey(for: id) }
+        let owner = try OwnedProviderCredentialFixture()
+        let other = try OwnedProviderCredentialFixture()
+        let id = "fixture-migration-" + UUID().uuidString
         let withKey = CustomProvider(id: id, name: "M", type: .openAI,
-                                     baseURL: "https://example.com/v1", apiKey: "secret")
-        DatabaseBridge.shared.migrateProvidersToSecureStorage(providers: [withKey])
-        #expect(ProviderAPIKeyStore().hasAPIKey(for: id))
-        #expect(try ProviderAPIKeyStore().getAPIKey(for: id) == "secret")
+                                     baseURL: "https://fixture.invalid/v1", apiKey: "synthetic-key")
+        owner.bridge.migrateProvidersToSecureStorage(providers: [withKey])
+        #expect(owner.bridge.hasProviderAPIKey(providerId: id))
+        #expect(owner.bridge.getProviderAPIKey(providerId: id) == "synthetic-key")
+        #expect(other.bridge.getProviderAPIKey(providerId: id) == nil)
+        other.bridge.saveProviderAPIKey(providerId: id, apiKey: "synthetic-other")
+        #expect(owner.bridge.getProviderAPIKey(providerId: id) == "synthetic-key")
 
-        let emptyID = "mig-empty-\(UUID().uuidString)"
-        DatabaseBridge.shared.migrateProvidersToSecureStorage(providers: [
+        let emptyID = "fixture-empty-" + UUID().uuidString
+        owner.bridge.migrateProvidersToSecureStorage(providers: [
             CustomProvider(id: emptyID, name: "E", type: .openAI,
-                           baseURL: "https://example.com/v1", apiKey: "")
+                           baseURL: "https://fixture.invalid/v1", apiKey: "")
         ])
-        #expect(!ProviderAPIKeyStore().hasAPIKey(for: emptyID))
+        #expect(!owner.bridge.hasProviderAPIKey(providerId: emptyID))
+        owner.bridge.deleteProviderAPIKey(providerId: id)
+        #expect(owner.bridge.getProviderAPIKey(providerId: id) == nil)
+        #expect(other.bridge.getProviderAPIKey(providerId: id) == "synthetic-other")
     }
 
     @Test("saveSpecWizardDraft/clearSpecWizardDraft: полный цикл")
@@ -177,10 +186,26 @@ struct DatabaseBridgeStateStoreTests {
         #expect(bySession.allSatisfy { !$0.isEmpty })
     }
 
-    @Test("performMaintenanceIfNeeded: вызов без ошибки")
-    func performMaintenance() {
-        DatabaseBridge.shared.performMaintenanceIfNeeded()
-        #expect(Bool(true))
+    @Test("performMaintenanceIfNeeded: first owned pass records its date and archives the expired session")
+    func performMaintenance() async throws {
+        let defaults = TestDefaults("bridge-maintenance")
+        defer { defaults.removeDomain() }
+        let bridge = DatabaseBridge(db: .createInMemory())
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let db = bridge.db
+        try db.insertProject(id: "maintenance", name: "Fixture", path: "/fixture")
+        try db.insertSession(id: "expired", projectId: "maintenance", title: "Expired", directory: "/fixture")
+        let oldTime = Int64(now.timeIntervalSince1970) - 8 * 86_400
+        try db.exec("UPDATE sessions SET updated_at = \(oldTime) WHERE id = 'expired'")
+        #expect(defaults.persistentDomain(forName: defaults.suiteName)?["lastDatabaseVacuum"] == nil)
+        #expect(try db.getSessionsByProject(projectId: "maintenance").count == 1)
+
+        let completed = await bridge.performMaintenanceIfNeeded(defaultsSuiteName: defaults.suiteName, now: now)
+
+        #expect(completed)
+        #expect(defaults.persistentDomain(forName: defaults.suiteName)?["lastDatabaseVacuum"] as? Date == now)
+        #expect(try db.getSessionsByProject(projectId: "maintenance").isEmpty)
+        #expect(try db.getSessionsByProject(projectId: "maintenance", includeArchived: true).map(\.id) == ["expired"])
     }
 
     // MARK: - MessageStore derived fields

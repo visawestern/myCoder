@@ -21,7 +21,7 @@ package final class DatabaseBridge: ObservableObject, Sendable {
     
     package let db: DatabaseManager
     /// Ключи провайдеров (UserDefaults); видно в модуле для `DatabaseBridge+Keys`.
-    let apiKeyStore = ProviderAPIKeyStore()
+    let apiKeyStore: ProviderAPIKeyStore
 
     /// Эффективный home per-project БД: переданный при создании моста или
     /// стандартный home менеджера (реальный в приложении, изолированный
@@ -558,8 +558,10 @@ package final class DatabaseBridge: ObservableObject, Sendable {
         }
     }
 
-    package init(db: DatabaseManager = .shared, projectHomeDirectory: URL? = nil) {
+    package init(db: DatabaseManager = .shared, projectHomeDirectory: URL? = nil,
+                 apiKeyStore: ProviderAPIKeyStore = ProviderAPIKeyStore()) {
         self.db = db
+        self.apiKeyStore = apiKeyStore
         self.projectHomeDirectory = projectHomeDirectory ?? ProjectDatabaseManager.defaultHomeDirectory
     }
 

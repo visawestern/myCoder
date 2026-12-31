@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderStorageTestSupport
 
 @MainActor
 @Suite("Send routing + direct chat client (empty-response fix)")
@@ -23,7 +24,8 @@ struct SendRoutingTests {
                 baseURL: "https://api.example.com/v1"
             )],
             localProviders: [],
-            webProviderIDs: []
+            webProviderIDs: [],
+            credentialLookup: { _ in nil }
         )
         #expect(route == .openAICompatible(baseURL: "https://api.example.com/v1", apiKey: nil, model: "gpt-4o"))
     }
@@ -61,7 +63,8 @@ struct SendRoutingTests {
         let custom = CustomProvider(id: "deliberate-api", name: "Ollama", type: .openAI,
             baseURL: "http://127.0.0.1:11434/v1", apiKey: "fixture")
         #expect(SendRouteResolver.route(selectedProviderID: custom.id, selectedModel: "opencode",
-            serverConnected: false, isACP: false, customProviders: [custom], localProviders: [])
+            serverConnected: false, isACP: false, customProviders: [custom], localProviders: [],
+            credentialLookup: { $0.apiKey })
             == .openAICompatible(baseURL: custom.baseURL, apiKey: "fixture", model: "opencode"))
     }
 
@@ -87,32 +90,44 @@ struct SendRoutingTests {
         let route = SendRouteResolver.route(
             selectedProviderID: "c1", selectedModel: "m",
             serverConnected: false, isACP: false,
-            customProviders: [custom], localProviders: [], webProviderIDs: []
+            customProviders: [custom], localProviders: [], webProviderIDs: [],
+            credentialLookup: { $0.apiKey }
         )
         #expect(route == .openAICompatible(baseURL: "https://api.x.ai/v1", apiKey: "k", model: "m"))
     }
 
-    // MARK: - Audit ARCH-04: the key must resolve even when the in-memory
-    // copy was stripped because it lives in the UserDefaults.
+    // MARK: - ARCH-04: stripped in-memory keys resolve through the explicit store.
 
-    @Test func customProviderWithUserDefaultsOnlyKeyStillRoutesWithKey() {
-        // In-memory copy has apiKey stripped (post-UserDefaults-migration state),
-        // but the UserDefaults holds the real key under the provider id.
-        DatabaseBridge.shared.saveProviderAPIKey(providerId: "kc1", apiKey: "apiKeyStore-key")
-        defer { DatabaseBridge.shared.deleteProviderAPIKey(providerId: "kc1") }
-        let stripped = CustomProvider(id: "kc1", name: "KC", type: .openAI,
-                                      baseURL: "https://api.x.ai/v1", apiKey: "", models: ["m"])
-        let route = SendRouteResolver.route(
-            selectedProviderID: "kc1", selectedModel: "m",
-            serverConnected: false, isACP: false,
-            customProviders: [stripped], localProviders: [], webProviderIDs: []
-        )
-        guard case .openAICompatible(_, let apiKey, _) = route else {
-            Issue.record("Expected openAICompatible route, got \(route)")
-            return
+    @Test func customProviderWithUserDefaultsOnlyKeyStillRoutesWithKey() throws {
+        // Preserve the original ARCH-04 behavior, but use actual separate synthetic
+        // SQL owners rather than overwriting/deleting a fixed ID in standard defaults.
+        let owner = try OwnedProviderCredentialFixture()
+        let other = try OwnedProviderCredentialFixture()
+        let id = "fixture-provider-route-" + UUID().uuidString
+        let stripped = CustomProvider(id: id, name: "KC", type: .openAI,
+                                      baseURL: "https://fixture.invalid/v1", apiKey: "", models: ["m"])
+        owner.bridge.saveProviderAPIKey(providerId: id, apiKey: "synthetic-owner-key")
+        func route(_ bridge: DatabaseBridge) -> SendRoute {
+            SendRouteResolver.route(selectedProviderID: id, selectedModel: "m",
+                serverConnected: false, isACP: false, customProviders: [stripped], localProviders: [],
+                credentialLookup: { $0.getSecureAPIKey(in: bridge) })
         }
-        #expect(apiKey == "apiKeyStore-key",
-                "A provider whose key lives only in the UserDefaults must still route with it")
+        #expect(route(owner.bridge) == .openAICompatible(baseURL: stripped.baseURL, apiKey: "synthetic-owner-key", model: "m"))
+        #expect(route(other.bridge) == .openAICompatible(baseURL: stripped.baseURL, apiKey: nil, model: "m"))
+        other.bridge.saveProviderAPIKey(providerId: id, apiKey: "synthetic-other-key")
+        #expect(route(other.bridge) == .openAICompatible(baseURL: stripped.baseURL, apiKey: "synthetic-other-key", model: "m"))
+        owner.bridge.deleteProviderAPIKey(providerId: id)
+        #expect(route(owner.bridge) == .openAICompatible(baseURL: stripped.baseURL, apiKey: nil, model: "m"))
+        #expect(route(other.bridge) == .openAICompatible(baseURL: stripped.baseURL, apiKey: "synthetic-other-key", model: "m"))
+        var inline = stripped
+        inline.apiKey = "synthetic-inline-fallback"
+        #expect(inline.getSecureAPIKey(in: owner.bridge) == "synthetic-inline-fallback")
+        owner.database.disconnectForReset()
+        #expect(inline.getSecureAPIKey(in: owner.bridge) == nil)
+        // An explicitly passed legacy-only bridge must refuse before reading the global store.
+        let unbound = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: FileManager.default.temporaryDirectory)
+        #expect(inline.getSecureAPIKey(in: unbound) == nil)
+        #expect(route(other.bridge) == .openAICompatible(baseURL: stripped.baseURL, apiKey: "synthetic-other-key", model: "m"))
     }
 
     @Test func acpTakesPriorityWhenFlagged() {
@@ -195,7 +210,8 @@ struct SendRoutingTests {
         let result = try await DirectChatClient.send(
             baseURL: "http://localhost:11434/v1", apiKey: nil, model: "m",
             messages: [DirectChatMessage(role: "user", content: "q")], transport: t,
-            quotaGate: nil
+            quotaGate: nil, quotaProviders: [],
+            diagnostics: .init(isEnabled: { false }, log: { _ in })
         )
         #expect(result.content == "answer")
         #expect(result.usage == nil)
@@ -207,7 +223,8 @@ struct SendRoutingTests {
             try await DirectChatClient.send(
                 baseURL: "http://x/v1", apiKey: nil, model: "m",
                 messages: [], transport: t,
-                quotaGate: nil
+                quotaGate: nil, quotaProviders: [],
+                diagnostics: .init(isEnabled: { false }, log: { _ in })
             )
         }
     }

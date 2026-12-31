@@ -2,6 +2,7 @@ import Testing
 import Foundation
 @testable import myCoder
 import MyCoderTestSupport
+import MyCoderStorageTestSupport
 
 @MainActor
 @Suite("Custom model list — rename survives refresh", .serialized)
@@ -12,6 +13,8 @@ struct CustomModelListTests {
             name: "Test Provider",
             type: .openAI,
             baseURL: "https://example.invalid/v1",
+            // List editing, not an external catalog request.
+            isEnabled: false,
             models: models
         )
     }
@@ -30,8 +33,11 @@ struct CustomModelListTests {
     }
 
     @Test("Rename updates the list and survives a refresh merge")
-    func renameSurvivesRefresh() {
-        let appState = AppState(host: "127.0.0.1", port: 0, defaults: TestDefaults("model-rename"))
+    func renameSurvivesRefresh() throws {
+        let credentials = try OwnedProviderCredentialFixture()
+        let defaults = TestDefaults("model-rename")
+        defer { defaults.removeDomain() }
+        let appState = AppState(host: "127.0.0.1", port: 0, defaults: defaults, databaseBridge: credentials.bridge)
         let provider = makeProvider(models: ["gpt-4", "gpt-3.5"])
         appState.addCustomProvider(provider)
 
@@ -53,8 +59,11 @@ struct CustomModelListTests {
     }
 
     @Test("Clone and custom add append manual entries")
-    func cloneAndAdd() {
-        let appState = AppState(host: "127.0.0.1", port: 0, defaults: TestDefaults("model-clone"))
+    func cloneAndAdd() throws {
+        let credentials = try OwnedProviderCredentialFixture()
+        let defaults = TestDefaults("model-clone")
+        defer { defaults.removeDomain() }
+        let appState = AppState(host: "127.0.0.1", port: 0, defaults: defaults, databaseBridge: credentials.bridge)
         let provider = makeProvider(models: ["m1"])
         appState.addCustomProvider(provider)
 

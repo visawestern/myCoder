@@ -68,7 +68,17 @@ struct DBTests {
     @Test("8. JSON decode") func t08() throws {
         _ = try JSONDecoder().decode(MimoProvidersWrapper.self, from: "{\"providers\":[]}".data(using:.utf8)!)
     }
-    @Test("9. Temp dir") func t09() { let p=NSTemporaryDirectory()+"t"; #expect(FileManager.default.createFile(atPath:p,contents:Data())); try? FileManager.default.removeItem(atPath:p) }
+    @Test("9. Temp dir owns its unique fixture") func t09() throws {
+        let root = try TestDatabaseScratch.directory("checklist-temp-file")
+        defer { TestDatabaseScratch.cleanup(root) }
+        let file = root.appendingPathComponent("fixture.txt")
+        let contents = Data("owned temporary fixture".utf8)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        try #require(FileManager.default.createFile(atPath: file.path, contents: contents))
+        #expect(try Data(contentsOf: file) == contents)
+        try FileManager.default.removeItem(at: file)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
     @Test("11. ClipboardImage") func t11() { #expect(ClipboardImage(base64:"dA==",mimeType:"img").mimeType == "img") }
     @Test("12-13. Coalescer exists") func t12() { _=GitRefreshCoalescer() }
     @Test("14. Bridge load") func t14() { #expect(DatabaseBridge.shared.loadMessages(sessionId:"x").isEmpty) }
@@ -378,5 +388,32 @@ struct SecT {
 struct PerfT {
     @Test("126. Singleton") func t126() { #expect(DatabaseManager.shared === DatabaseManager.shared) }
     @Test("127-128. Pagination") func t127() throws { _=try DatabaseManager.shared.getMessagesBySession(sessionId:"x",limit:20) }
-    @Test("129-130. Maintenance") func t129() { DatabaseManager.shared.performMaintenanceIfNeeded() }
+    @Test("129-130. Maintenance archives only expired sessions and retains the vacuum date")
+    func t129() async throws {
+        let defaults = TestDefaults("checklist-maintenance")
+        defer { defaults.removeDomain() }
+        let db = DatabaseManager(inMemory: true)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        defaults.set(now.addingTimeInterval(-8 * 86_400), forKey: "lastDatabaseVacuum")
+        try db.insertProject(id: "maintenance", name: "Fixture", path: "/fixture")
+        for id in ["expired", "recent"] {
+            try db.insertSession(id: id, projectId: "maintenance", title: id, directory: "/fixture")
+        }
+        let oldTime = Int64(now.timeIntervalSince1970) - 8 * 86_400
+        let recentTime = Int64(now.timeIntervalSince1970) - 86_400
+        try db.exec("UPDATE sessions SET updated_at = \(oldTime) WHERE id = 'expired'")
+        try db.exec("UPDATE sessions SET updated_at = \(recentTime) WHERE id = 'recent'")
+        #expect(Set(try db.getSessionsByProject(projectId: "maintenance").map(\.id)) == ["expired", "recent"])
+
+        let completed = await db.performMaintenanceIfNeeded(defaultsSuiteName: defaults.suiteName, now: now)
+        #expect(completed)
+        #expect(defaults.persistentDomain(forName: defaults.suiteName)?["lastDatabaseVacuum"] as? Date == now)
+        #expect(try db.getSessionsByProject(projectId: "maintenance").map(\.id) == ["recent"])
+        #expect(Set(try db.getSessionsByProject(projectId: "maintenance", includeArchived: true).map(\.id)) == ["expired", "recent"])
+
+        let repeated = await db.performMaintenanceIfNeeded(defaultsSuiteName: defaults.suiteName,
+                                                           now: now.addingTimeInterval(86_400))
+        #expect(repeated)
+        #expect(defaults.persistentDomain(forName: defaults.suiteName)?["lastDatabaseVacuum"] as? Date == now)
+    }
 }

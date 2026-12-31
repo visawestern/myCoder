@@ -105,4 +105,12 @@ extension DatabaseBridge {
     package func performMaintenanceIfNeeded() {
         db.performMaintenanceIfNeeded()
     }
+
+    /// - Input: caller-owned defaults suite and current time.
+    /// - Output: whether the database maintenance pass finished.
+    /// - What: forwards the explicit, awaited maintenance to this bridge's database.
+    /// - Dependencies: DatabaseManager.performMaintenanceIfNeeded.
+    package func performMaintenanceIfNeeded(defaultsSuiteName: String, now: Date) async -> Bool {
+        await db.performMaintenanceIfNeeded(defaultsSuiteName: defaultsSuiteName, now: now)
+    }
 }

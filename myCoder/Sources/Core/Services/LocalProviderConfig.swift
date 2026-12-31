@@ -145,6 +145,31 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
         return ["Authorization": header]
     }
 
+    /// Resolve the supplied owner only; callers needing the distinction between
+    /// absent credentials and a retired owner use the throwing variant.
+    /// - Input: the explicitly supplied credential store.
+    /// - Output: Basic-auth headers, or no headers when unavailable.
+    /// - What: Provides the nonthrowing inspection view of the explicit owner only.
+    /// - Dependencies: ownedAuthHeaders.
+    package func authHeaders(credentialStore: ProviderAPIKeyStore) -> [String: String] {
+        (try? ownedAuthHeaders(credentialStore: credentialStore)) ?? [:] // best-effort: nonthrowing inspection exposes no headers on refusal; physical callers use the throwing resolver.
+    }
+
+    /// Read no global preferences and do not silently treat unavailable ownership
+    /// as a valid anonymous physical route.
+    /// - Input: the explicitly supplied credential store.
+    /// - Output: exact Basic-auth headers or empty for absent credentials; throws on unavailable ownership.
+    /// - What: Rejects unbound or retired owners before physical dispatch.
+    /// - Dependencies: ProviderAPIKeyStore, basicAuthHeader.
+    package func ownedAuthHeaders(credentialStore: ProviderAPIKeyStore) throws -> [String: String] {
+        guard kind.supportsDirectAPI else { return [:] }
+        try credentialStore.requireExplicitBackend()
+        guard !username.isEmpty,
+              let password = try credentialStore.readOwnedSecret(identifier: passwordStoreIdentifier),
+              let header = Self.basicAuthHeader(username: username, password: password) else { return [:] }
+        return ["Authorization": header]
+    }
+
     /// Store the basic-auth password separately from the serialized provider row.
     /// - Input: `password` — String
     /// - Output: нет
@@ -157,6 +182,22 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
             return
         }
         try ProviderAPIKeyStore().saveSecret(password, identifier: passwordStoreIdentifier)
+    }
+
+    /// Save/delete only through the explicitly supplied credential owner.
+    /// In this overload an unavailable owner is not mistaken for a successful delete.
+    /// - Input: password and the explicitly supplied credential store.
+    /// - Output: none; throws for unavailable owner or failed mutation.
+    /// - What: Saves or removes only the exact local password in the supplied owner.
+    /// - Dependencies: ProviderAPIKeyStore.requireExplicitBackend, saveSecret, deleteSecret.
+    package func savePassword(_ password: String, credentialStore: ProviderAPIKeyStore) throws {
+        guard kind.supportsDirectAPI else { return }
+        try credentialStore.requireExplicitBackend()
+        if password.isEmpty {
+            try credentialStore.deleteSecret(identifier: passwordStoreIdentifier)
+            return
+        }
+        try credentialStore.saveSecret(password, identifier: passwordStoreIdentifier)
     }
 }
 
@@ -291,12 +332,37 @@ package enum LocalProviderLogic {
     /// - What: exits before credential/transport access for historical records.
     /// - Dependencies: URLSession, ProviderAutoDetector.parseOpenAIModels.
     package static func fetchModels(for config: LocalProviderConfig) async -> [String]? {
+        await fetchModels(for: config, credentialHeaders: { config.authHeaders() })
+    }
+
+    /// The same physical catalog request using only the supplied credential owner.
+    /// Unavailable explicit credentials stop the request before dispatch.
+    /// - Input: local provider configuration and explicit credential store.
+    /// - Output: model identifiers or nil when credentials or the request are unavailable.
+    /// - What: Uses the supplied owner before the supported local catalog request.
+    /// - Dependencies: ownedAuthHeaders, fetchModels credentialHeaders overload.
+    package static func fetchModels(for config: LocalProviderConfig,
+                                   credentialStore: ProviderAPIKeyStore) async -> [String]? {
+        await fetchModels(for: config, credentialHeaders: {
+            try config.ownedAuthHeaders(credentialStore: credentialStore)
+        })
+    }
+
+    /// One physical request implementation. Preserve supported-kind and URL
+    /// validation before invoking the supplied one-time credential lookup.
+    /// - Input: local provider configuration and the one-shot throwing header resolver.
+    /// - Output: parsed model identifiers, or nil on a refused or failed request.
+    /// - What: Validates supported kind, URL and credentials before sending the catalog request.
+    /// - Dependencies: URLSession, ProviderAutoDetector.parseOpenAIModels.
+    private static func fetchModels(for config: LocalProviderConfig,
+                                    credentialHeaders: @Sendable () throws -> [String: String]) async -> [String]? {
         guard config.kind.supportsDirectAPI else { return nil }
         let endpoint = config.serveBaseURL + "/v1/models"
         guard let url = URL(string: endpoint) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
-        for (field, value) in config.authHeaders() {
+        guard let headers = try? credentialHeaders() else { return nil } // best-effort: credential failure is a refused catalog request; no request is dispatched.
+        for (field, value) in headers {
             request.setValue(value, forHTTPHeaderField: field)
         }
         do {

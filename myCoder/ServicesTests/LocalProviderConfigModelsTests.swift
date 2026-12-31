@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderStorageTestSupport
 
 /// Покрытие `LocalProviderLogic.fetchModels` и парсеров моделей Ollama /
 /// OpenCode / STRATA через изолированный локальный сервер, а также сохранение
@@ -15,7 +16,7 @@ import Testing
 struct LocalProviderConfigModelsTests {
 
     private let serverScript = """
-    import json, sys
+    import base64, json, sys
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
     MODE = sys.argv[2] if len(sys.argv) > 2 else "ollama"
@@ -39,7 +40,8 @@ struct LocalProviderConfigModelsTests {
 
         def do_GET(self):
             auth = self.headers.get("Authorization", "")
-            if MODE == "auth-required" and not auth.startswith("Basic "):
+            expected = "Basic " + base64.b64encode(b"user:synthetic-password").decode("ascii")
+            if MODE == "auth-required" and auth != expected:
                 return self._s(401, {"error": "unauthorized"})
             if self.path.startswith("/api/tags"):
                 if MODE == "garbage":
@@ -106,7 +108,7 @@ struct LocalProviderConfigModelsTests {
 
     private func config(_ kind: LocalProviderKind, port: Int,
                         username: String = "") -> LocalProviderConfig {
-        LocalProviderConfig(id: "l1", kind: kind, host: "127.0.0.1", port: port,
+        LocalProviderConfig(id: "synthetic-local-credential", kind: kind, host: "127.0.0.1", port: port,
                             isEnabled: true, models: [], username: username)
     }
 
@@ -142,20 +144,21 @@ struct LocalProviderConfigModelsTests {
         #expect(models == nil)
     }
 
-    @Test("fetchModels: basic-auth заголовок уходит на сервер")
+    @Test("fetchModels: exact basic-auth from its synthetic DB reaches loopback")
     func fetchModelsWithAuth() async throws {
         let server = try startServer(mode: "auth-required")
-
-        // Без пароля сервер ответит 401 → nil.
-        let anonymous = config(.strata, port: server.port)
-        #expect(await LocalProviderLogic.fetchModels(for: anonymous) == nil)
-
-        // С паролем в UserDefaults — 200 и модели.
-        let withPassword = config(.strata, port: server.port, username: "user")
-        try withPassword.savePassword("secret")
-        defer { try? withPassword.savePassword("") }
-        #expect(await LocalProviderLogic.fetchModels(for: withPassword) == ["strata-a", "strata-b"])
-        stop(server)
+        defer { stop(server) }
+        let owner = try OwnedProviderCredentialFixture()
+        let other = try OwnedProviderCredentialFixture()
+        let identity = config(.strata, port: server.port, username: "user")
+        #expect(await LocalProviderLogic.fetchModels(for: identity, credentialStore: owner.store) == nil)
+        try identity.savePassword("synthetic-wrong", credentialStore: other.store)
+        #expect(await LocalProviderLogic.fetchModels(for: identity, credentialStore: other.store) == nil)
+        try identity.savePassword("synthetic-password", credentialStore: owner.store)
+        #expect(await LocalProviderLogic.fetchModels(for: identity, credentialStore: owner.store) == ["strata-a", "strata-b"])
+        try identity.savePassword("", credentialStore: owner.store)
+        #expect(await LocalProviderLogic.fetchModels(for: identity, credentialStore: owner.store) == nil)
+        #expect(try other.store.getSecret(identifier: identity.passwordStoreIdentifier) == "synthetic-wrong")
     }
 
     // MARK: - basicAuthHeader / authHeaders
@@ -170,32 +173,37 @@ struct LocalProviderConfigModelsTests {
     }
 
     @Test("authHeaders: без имени пользователя — пусто")
-    func authHeadersWithoutUsername() {
+    func authHeadersWithoutUsername() throws {
+        let owner = try OwnedProviderCredentialFixture()
         // username пустой → заголовков нет, даже если пароль сохранён.
         let config = self.config(.strata, port: 1, username: "")
-        #expect(config.authHeaders().isEmpty)
+        try owner.store.saveSecret("synthetic-unused", identifier: config.passwordStoreIdentifier)
+        #expect(config.authHeaders(credentialStore: owner.store).isEmpty)
     }
 
-    @Test("savePassword: сохранение и очистка в UserDefaults")
+    @Test("savePassword: round trip and exact owner delete")
     func savePasswordRoundTrip() throws {
+        let owner = try OwnedProviderCredentialFixture()
+        let other = try OwnedProviderCredentialFixture()
         let config = self.config(.strata, port: 1, username: "user")
-        // Очистка на всякий случай.
-        try config.savePassword("")
-
-        try config.savePassword("secret-value")
-        let stored = try? ProviderAPIKeyStore().getSecret(
-            identifier: config.passwordStoreIdentifier)
-        #expect(stored == "secret-value")
-
-        // Пустая строка удаляет секрет.
-        try config.savePassword("")
-        let cleared = try? ProviderAPIKeyStore().getSecret(
-            identifier: config.passwordStoreIdentifier)
-        #expect(cleared == nil)
-
-        // После сохранения заголовок формируется.
-        try config.savePassword("pw")
-        #expect(config.authHeaders()["Authorization"]?.hasPrefix("Basic ") == true)
-        try config.savePassword("")
+        try config.savePassword("synthetic-secret-value", credentialStore: owner.store)
+        #expect(try owner.store.getSecret(identifier: config.passwordStoreIdentifier) == "synthetic-secret-value")
+        #expect(config.authHeaders(credentialStore: owner.store)["Authorization"] ==
+                LocalProviderConfig.basicAuthHeader(username: "user", password: "synthetic-secret-value"))
+        #expect(config.authHeaders(credentialStore: other.store).isEmpty)
+        try config.savePassword("synthetic-other", credentialStore: other.store)
+        try config.savePassword("", credentialStore: owner.store)
+        #expect(config.authHeaders(credentialStore: owner.store).isEmpty)
+        #expect(try other.store.getSecret(identifier: config.passwordStoreIdentifier) == "synthetic-other")
+        let unbound = ProviderAPIKeyStore()
+        #expect(config.authHeaders(credentialStore: unbound).isEmpty)
+        #expect(throws: ProviderCredentialOwnerError.notExplicitOwner) {
+            try config.savePassword("synthetic-never-global", credentialStore: unbound)
+        }
+        owner.database.disconnectForReset()
+        #expect(throws: SQLiteOwnedProviderCredentialBackend.Failure.staleOwner) {
+            _ = try config.ownedAuthHeaders(credentialStore: owner.store)
+        }
     }
+
 }

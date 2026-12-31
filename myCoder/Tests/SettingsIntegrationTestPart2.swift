@@ -3,6 +3,7 @@ import Foundation
 import SwiftUI
 @testable import myCoder
 import MyCoderTestSupport
+import MyCoderStorageTestSupport
 
 @MainActor
 @Suite("SET-05 MCP Tab")
@@ -125,15 +126,35 @@ struct RemoteConnectionTests {
         #expect(state.serverPort == 8080)
     }
 
-    @Test("connectToServe updates host and port before attempting connection")
-    func connectToServeUpdatesHostAndPort() async {
-        let state = AppState(defaults: TestDefaults(#function))
+    private final class OwnedUnavailableServe: URLProtocol, @unchecked Sendable {
+        static let receipts = SendableBox<[String]>([])
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            Self.receipts.mutate { $0.append((request.httpMethod ?? "") + " " + (request.url?.absoluteString ?? "")) }
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+        }
+        override func stopLoading() {}
+    }
+
+    @Test("connectToServe updates host and port before an owned failed health request")
+    func connectToServeUpdatesHostAndPort() async throws {
+        let credentials = try OwnedProviderCredentialFixture()
+        let defaults = TestDefaults(#function)
+        defer { defaults.removeDomain() }
+        let state = AppState(defaults: defaults, databaseBridge: credentials.bridge)
         state.serverHost = "original"
         state.serverPort = 1234
-        // connectToServe will try to connect to "newhost:9999" but that will fail silently
-        await state.connectToServe(hostname: "newhost", port: 9999)
-        // After connection attempt, host/port are updated even if connection fails
-        #expect(state.serverHost == "newhost")
+        let host = "settings-serve-fixture.invalid"
+        OwnedUnavailableServe.receipts.set([])
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OwnedUnavailableServe.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        await state.connectToServeUsingSession(hostname: host, port: 9999, session: session)
+        #expect(OwnedUnavailableServe.receipts.value == ["GET http://settings-serve-fixture.invalid:9999/global/health"])
+        #expect(!state.serverConnected)
+        #expect(state.serverHost == host)
         #expect(state.serverPort == 9999)
     }
 }
@@ -263,22 +284,35 @@ struct AppStateSettingsIntegrationTests {
         #expect(state.settings.zoom == .smaller)
     }
 
-    @Test("AppState читает и пишет настройки в свой домен, а не в .standard (книга 6.3)")
-    func appStateSettingsUseInjectedDefaults() {
+    @Test("AppState persists its own injected settings without changing an independently owned suite")
+    func appStateSettingsUseInjectedDefaults() throws {
         let defaults = TestDefaults("settings-injected")
-        defer { defaults.removeDomain() }
+        let peer = TestDefaults("settings-injected-peer")
+        defer {
+            defaults.removeDomain()
+            peer.removeDomain()
+        }
         var stored = AppSettings()
         stored.language = "Russian"
         stored.save(to: defaults)
+        var peerSettings = AppSettings()
+        peerSettings.language = "English"
+        peerSettings.lightCodeTheme = "peer-theme-\(UUID().uuidString)"
+        peerSettings.save(to: peer)
 
-        let state = AppState(defaults: defaults)
+        let credentials = try OwnedProviderCredentialFixture()
+        let bridge = credentials.bridge
+        let state = AppState(defaults: defaults, databaseBridge: bridge)
         #expect(state.settings.language == "Russian")
 
         let marker = "theme-marker-\(UUID().uuidString)"
         state.updateSettings { $0.lightCodeTheme = marker }
         #expect(AppSettings.load(from: defaults).lightCodeTheme == marker)
         #expect(AppSettings.load(from: defaults).language == "Russian")
-        #expect(AppSettings.load(from: .standard).lightCodeTheme != marker)
+        #expect(AppSettings.load(from: peer).lightCodeTheme == peerSettings.lightCodeTheme)
+        #expect(AppSettings.load(from: peer).language == "English")
+        let reopened = AppState(defaults: defaults, databaseBridge: bridge)
+        #expect(reopened.settings.lightCodeTheme == marker)
     }
 
     @Test("AppState setLanguage updates settings language")
@@ -408,15 +442,19 @@ struct AppStateSettingsIntegrationTests {
     }
 
     @Test("AppState addCustomProvider adds to list and saves")
-    func appStateAddCustomProvider() {
-        let state = AppState(defaults: TestDefaults(#function))
+    func appStateAddCustomProvider() throws {
+        let credentials = try OwnedProviderCredentialFixture()
+        let defaults = TestDefaults(#function)
+        defer { defaults.removeDomain() }
+        let state = AppState(defaults: defaults, databaseBridge: credentials.bridge)
         let provider = CustomProvider(
             id: "new-id",
             name: "New Provider",
             type: .openAI,
             baseURL: "https://new.test",
             apiKey: "",
-            isEnabled: true
+            // The insertion test does not need real provider discovery.
+            isEnabled: false
         )
         state.addCustomProvider(provider)
         #expect(state.customProviders.count == 1)
@@ -425,22 +463,33 @@ struct AppStateSettingsIntegrationTests {
     }
 
     @Test("AppState removeCustomProvider removes from list")
-    func appStateRemoveCustomProvider() {
-        let state = AppState(defaults: TestDefaults(#function))
+    func appStateRemoveCustomProvider() throws {
+        let credentials = try OwnedProviderCredentialFixture()
+        let defaults = TestDefaults(#function)
+        defer { defaults.removeDomain() }
+        let state = AppState(defaults: defaults, databaseBridge: credentials.bridge)
+        state.saveProviderAPIKey(providerId: "a", apiKey: "fixture-first-key")
+        state.saveProviderAPIKey(providerId: "b", apiKey: "fixture-second-key")
         state.customProviders = [
-            CustomProvider(id: "a", name: "A", type: .openAI, baseURL: "https://a.test"),
-            CustomProvider(id: "b", name: "B", type: .openAI, baseURL: "https://b.test")
+            CustomProvider(id: "a", name: "A", type: .openAI, baseURL: "https://a.test", isEnabled: false),
+            CustomProvider(id: "b", name: "B", type: .openAI, baseURL: "https://b.test", isEnabled: false)
         ]
         let toRemove = state.customProviders[0]
         state.removeCustomProvider(toRemove)
         #expect(state.customProviders.count == 1)
         #expect(state.customProviders[0].id == "b")
+        #expect(state.getProviderAPIKey(providerId: "a") == nil)
+        #expect(state.getProviderAPIKey(providerId: "b") == "fixture-second-key")
     }
 
     @Test("AppState updateCustomProvider updates in place")
-    func appStateUpdateCustomProvider() {
-        let state = AppState(defaults: TestDefaults(#function))
-        let provider = CustomProvider(id: "c1", name: "Old Name", type: .openAI, baseURL: "https://old.test", isEnabled: true, models: [])
+    func appStateUpdateCustomProvider() throws {
+        let credentials = try OwnedProviderCredentialFixture()
+        let defaults = TestDefaults(#function)
+        defer { defaults.removeDomain() }
+        let state = AppState(defaults: defaults, databaseBridge: credentials.bridge)
+        state.saveProviderAPIKey(providerId: "c1", apiKey: "fixture-retained-key")
+        let provider = CustomProvider(id: "c1", name: "Old Name", type: .openAI, baseURL: "https://old.test", isEnabled: false, models: [])
         state.customProviders = [provider]
 
         var updated = provider
@@ -450,6 +499,8 @@ struct AppStateSettingsIntegrationTests {
 
         #expect(state.customProviders[0].name == "New Name")
         #expect(state.customProviders[0].baseURL == "https://new.test")
+        #expect(state.customProviders[0].apiKey == "fixture-retained-key")
+        #expect(state.getProviderAPIKey(providerId: "c1") == "fixture-retained-key")
     }
 
     @Test("availableModels merges server and custom provider models")

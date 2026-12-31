@@ -51,35 +51,64 @@ extension DatabaseManager {
     /// - Dependencies: `queue`, `getLastVacuumDate`.
     package func performMaintenanceIfNeeded() {
         queue.async {
-            // Vacuum
-            if let lastVacuum = self.getLastVacuumDate() {
-                let daysSinceVacuum = Date().timeIntervalSince(lastVacuum) / 86400
-                if daysSinceVacuum > 7 {
-                    AppLog.attempt("Weekly database vacuum") { try self.vacuum() }
-                    self.setLastVacuumDate(Date())
+            self.runMaintenance(lastVacuumDate: self.getLastVacuumDate(), now: Date()) {
+                self.setLastVacuumDate($0)
+            }
+        }
+    }
+
+    /// - Input: caller-owned defaults suite and explicit current time.
+    /// - Output: whether the suite could be opened and the scheduled pass finished.
+    /// - What: runs the same database maintenance without reading or writing standard defaults.
+    /// - Dependencies: queue, UserDefaults persistentDomain, runMaintenance.
+    package func performMaintenanceIfNeeded(defaultsSuiteName: String, now: Date) async -> Bool {
+        guard !defaultsSuiteName.isEmpty, defaultsSuiteName != UserDefaults.globalDomain else { return false }
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                guard let defaults = UserDefaults(suiteName: defaultsSuiteName) else {
+                    continuation.resume(returning: false)
+                    return
                 }
-            } else {
-                AppLog.attempt("First database vacuum") { try self.vacuum() }
-                self.setLastVacuumDate(Date())
+                let last = defaults.persistentDomain(forName: defaultsSuiteName)?["lastDatabaseVacuum"] as? Date
+                self.runMaintenance(lastVacuumDate: last, now: now) {
+                    defaults.set($0, forKey: "lastDatabaseVacuum")
+                }
+                continuation.resume(returning: true)
             }
-            
-            // Auto-archive sessions older than 7 days
-            AppLog.attempt("Auto-archive chats older than 7 days") {
-                try self.archiveSessionsOlderThan(days: 7)
+        }
+    }
+
+    /// - Input: previous maintenance date, current time, and an exact date writer.
+    /// - Output: none.
+    /// - What: performs the original vacuum cadence and archive cutoff in one owned pass.
+    /// - Dependencies: AppLog, vacuum, archiveSessionsOlderThan.
+    private func runMaintenance(lastVacuumDate: Date?, now: Date, recordVacuumDate: (Date) -> Void) {
+        if let lastVacuum = lastVacuumDate {
+            let daysSinceVacuum = now.timeIntervalSince(lastVacuum) / 86400
+            if daysSinceVacuum > 7 {
+                AppLog.attempt("Weekly database vacuum") { try self.vacuum() }
+                recordVacuumDate(now)
             }
+        } else {
+            AppLog.attempt("First database vacuum") { try self.vacuum() }
+            recordVacuumDate(now)
+        }
+
+        AppLog.attempt("Auto-archive chats older than 7 days") {
+            try self.archiveSessionsOlderThan(days: 7, now: now)
         }
     }
     
     // MARK: - Storage Management
     
     /// Archive sessions not updated in more than `days` days
-    /// - Input: `days` — Int
-    /// - Output: нет
-    /// - What: Archive sessions not updated in more than `days` days
-    /// - Dependencies: `DatabaseError.notInitialized`
-    package func archiveSessionsOlderThan(days: Int) throws {
+    /// - Input: number of days and the current time.
+    /// - Output: none.
+    /// - What: Archive sessions not updated in more than `days` days.
+    /// - Dependencies: `DatabaseError.notInitialized`.
+    package func archiveSessionsOlderThan(days: Int, now: Date = Date()) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
-        let cutoff = Int64(Date().timeIntervalSince1970) - Int64(max(0, days) * 86400)
+        let cutoff = Int64(now.timeIntervalSince1970) - Int64(max(0, days) * 86400)
         let oldSessions = sessions.filter(sessionUpdatedAt < cutoff && sessionIsArchived == false)
         try db.run(oldSessions.update(sessionIsArchived <- true))
     }

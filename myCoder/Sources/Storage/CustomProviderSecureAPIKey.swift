@@ -15,7 +15,24 @@ extension CustomProvider {
         if let apiKeyStoreKey = DatabaseBridge.shared.getProviderAPIKey(providerId: self.id) {
             return apiKeyStoreKey
         }
-        // Fallback to plain storage for backward compatibility
+        // Existing production fallback, unchanged by the opt-in fixture.
         return apiKey.isEmpty ? nil : apiKey
+    }
+
+    /// Only a verified absence from the explicit owner permits the existing
+    /// in-memory provider fallback; unbound or retired owners deny it as well.
+    /// - Input: explicit database bridge and this provider record.
+    /// - Output: stored API key, legitimate inline fallback, or nil.
+    /// - What: Permits inline fallback only after proven absence from the supplied owner; refuses unavailable ownership.
+    /// - Dependencies: ProviderAPIKeyStore.readOwnedAPIKey.
+    package func getSecureAPIKey(in bridge: DatabaseBridge) -> String? {
+        do {
+            if let stored = try bridge.apiKeyStore.readOwnedAPIKey(for: id) {
+                return stored
+            }
+            return apiKey.isEmpty ? nil : apiKey
+        } catch {
+            return nil
+        }
     }
 }

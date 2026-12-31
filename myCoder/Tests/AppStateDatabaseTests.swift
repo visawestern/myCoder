@@ -6,6 +6,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 import MyCoderTestSupport
+import MyCoderStorageTestSupport
 
 /// Покрытие `AppState+Database` (DatabaseManager-интеграция AppState):
 /// createOrUpdateProject + loadProjectsFromDatabase (маппинг в workspaces),
@@ -271,13 +272,18 @@ struct AppStateDatabaseTests {
 
     // MARK: - provider keys
 
-    @Test("ключи провайдера: save → get → delete (UserDefaults, с cleanup)")
-    func providerKeys() {
-        let state = makeState()
+    @Test("ключи провайдера: save → get → delete (isolated supplied SQLite credential owner)")
+    func providerKeys() throws {
+        let credentials = try OwnedProviderCredentialFixture()
+        let other = try OwnedProviderCredentialFixture()
+        // Remaining AppState prefs still use the genuine TestDefaults fixture.
+        // This atom removes global credential reads/writes, not that separate CF preflight.
+        let state = AppState(defaults: TestDefaults("db-credential-owner"), databaseBridge: credentials.bridge)
         let providerID = "db-keys-\(UUID().uuidString.prefix(8))"
 
         state.saveProviderAPIKey(providerId: providerID, apiKey: "secret-123")
         #expect(state.getProviderAPIKey(providerId: providerID) == "secret-123")
+        #expect(other.bridge.getProviderAPIKey(providerId: providerID) == nil)
 
         state.deleteProviderAPIKey(providerId: providerID)
         #expect(state.getProviderAPIKey(providerId: providerID) == nil)
@@ -285,20 +291,21 @@ struct AppStateDatabaseTests {
         // CustomProvider.getSecureAPIKey: apiKeyStore-ветка и plain-фолбэк.
         state.saveProviderAPIKey(providerId: providerID, apiKey: "apiKeyStore-one")
         defer { state.deleteProviderAPIKey(providerId: providerID) }
-        let withUserDefaults = CustomProvider(id: providerID, name: "K", type: .openAI,
+        let storedOnly = CustomProvider(id: providerID, name: "K", type: .openAI,
                                           baseURL: "https://x/v1", apiKey: "", models: [])
-        #expect(withUserDefaults.getSecureAPIKey() == "apiKeyStore-one")
+        #expect(storedOnly.getSecureAPIKey(in: credentials.bridge) == "apiKeyStore-one")
+        #expect(storedOnly.getSecureAPIKey(in: other.bridge) == nil)
 
         let plainOnly = CustomProvider(id: "plain-\(UUID().uuidString.prefix(8))",
                                        name: "P", type: .openAI,
                                        baseURL: "https://x/v1", apiKey: "plain-key",
                                        models: [])
-        #expect(plainOnly.getSecureAPIKey() == "plain-key", "фолбэк на plain")
+        #expect(plainOnly.getSecureAPIKey(in: credentials.bridge) == "plain-key", "фолбэк на plain")
 
         let empty = CustomProvider(id: "empty-\(UUID().uuidString.prefix(8))",
                                    name: "E", type: .openAI,
                                    baseURL: "https://x/v1", apiKey: "", models: [])
-        #expect(empty.getSecureAPIKey() == nil)
+        #expect(empty.getSecureAPIKey(in: credentials.bridge) == nil)
     }
 
     // MARK: - search
