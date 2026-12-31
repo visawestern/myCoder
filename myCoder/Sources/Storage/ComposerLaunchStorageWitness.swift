@@ -3,7 +3,7 @@ import SQLite
 import MyCoderCore
 
 /// Before a composer handoff, attest one exact prepared DB and registered root.
-/// Saved chat row/creation identity is retained; an unsaved owner has no session.
+/// Saved chat row/creation and permanent session identity are retained; an unsaved owner has no session.
 package struct ComposerLaunchStorageWitness: Equatable, Sendable {
     fileprivate let manager: ObjectIdentifier
     fileprivate let generation: DatabaseStartupReadReceipt
@@ -14,6 +14,7 @@ package struct ComposerLaunchStorageWitness: Equatable, Sendable {
     fileprivate let savedOwner: OrdinaryStoredHistoryOwner?
     fileprivate let savedRowID: Int64?
     fileprivate let savedCreation: Int64?
+    fileprivate let sessionIncarnation: Int64?
 
     /// - Input: exact saved history owner from actual preparation.
     /// - Output: equality to the session bound in this physical witness.
@@ -213,20 +214,25 @@ extension DatabaseManager {
             projectStable = Data(stable.bytes)
             projectCreation = created
         }
-        var savedRow: Int64?, savedCreation: Int64?
+        var savedRow: Int64?, savedCreation: Int64?, incarnation: Int64?
         if let savedOwner {
+            try RoutedSessionIncarnationSchema.verifyMetadata(on: connection)
             let stmt = try connection.prepare("""
-                SELECT rowid,created_at FROM main.sessions WHERE id=? COLLATE BINARY
-                AND project_id=? COLLATE BINARY AND directory=? COLLATE BINARY AND is_archived=0
+                SELECT s.rowid,s.created_at,i.incarnation FROM main.sessions s
+                JOIN main.routed_session_incarnation i ON i.session_id=CAST(s.id AS BLOB)
+                WHERE s.id=? COLLATE BINARY AND s.project_id=? COLLATE BINARY
+                AND s.directory=? COLLATE BINARY AND s.is_archived=0 AND typeof(s.id)='text'
                 """, savedOwner.sessionID, savedOwner.storedProjectID, savedOwner.storedDirectory)
-            guard let row = try stmt.failableNext(), row.count == 2,
+            guard let row = try stmt.failableNext(), row.count == 3,
                   let rowID = row[0] as? Int64, let created = row[1] as? Int64,
+                  let token = row[2] as? Int64, token > 0,
                   try stmt.failableNext() == nil else { return nil }
             savedRow = rowID
             savedCreation = created
+            incarnation = token
         }
         return .init(manager: ObjectIdentifier(self), generation: generation, root: Data(root.utf8),
             projectRowID: projectRow, projectStableID: projectStable, projectCreation: projectCreation,
-            savedOwner: savedOwner, savedRowID: savedRow, savedCreation: savedCreation)
+            savedOwner: savedOwner, savedRowID: savedRow, savedCreation: savedCreation, sessionIncarnation: incarnation)
     }
 }

@@ -8,6 +8,7 @@ package struct HeadlessTaskGuidanceStoredSession: Equatable, Sendable {
     package let storage: LocalCommandStorageStamp
     package let rowID: Int64
     package let createdAtSeconds: Int64
+    fileprivate let sessionIncarnation: Int64
     fileprivate let initialWriteStamp: PassiveVisualHistoryReadStamp
 
     /// - Input: freshly observed session before or after this attempt's legitimate own writes.
@@ -17,6 +18,7 @@ package struct HeadlessTaskGuidanceStoredSession: Equatable, Sendable {
     fileprivate func sameIncarnation(_ other: Self) -> Bool {
         owner == other.owner && storage == other.storage
             && rowID == other.rowID && createdAtSeconds == other.createdAtSeconds
+            && sessionIncarnation == other.sessionIncarnation
     }
 }
 
@@ -172,24 +174,29 @@ private enum HeadlessGuidanceSQL {
         throws -> HeadlessTaskGuidanceStoredSession {
         guard !sessionID.isEmpty, !sessionID.utf8.contains(0), sessionID.utf8.count <= 4096
         else { throw OrdinaryStoredHistoryReadError.invalidOwner }
+        try RoutedSessionIncarnationSchema.verifyMetadata(on: connection)
         let query = try connection.prepare("""
-            SELECT rowid,created_at,CAST(id AS BLOB),
-              CASE WHEN length(CAST(project_id AS BLOB))<=4096 THEN CAST(project_id AS BLOB) END,
-              CASE WHEN length(CAST(directory AS BLOB))<=4096 THEN CAST(directory AS BLOB) END
-            FROM main.sessions WHERE id=? COLLATE BINARY AND typeof(id)='text'
-              AND typeof(project_id)='text' AND typeof(directory)='text'
-              AND typeof(is_archived)='integer' AND is_archived=0
-              AND parent_session_id IS NULL AND subagent_status IS NULL LIMIT 2
+            SELECT s.rowid,s.created_at,CAST(s.id AS BLOB),
+              CASE WHEN length(CAST(s.project_id AS BLOB))<=4096 THEN CAST(s.project_id AS BLOB) END,
+              CASE WHEN length(CAST(s.directory AS BLOB))<=4096 THEN CAST(s.directory AS BLOB) END,
+              i.incarnation
+            FROM main.sessions s JOIN main.routed_session_incarnation i ON i.session_id=CAST(s.id AS BLOB)
+            WHERE s.id=? COLLATE BINARY AND typeof(s.id)='text'
+              AND typeof(s.project_id)='text' AND typeof(s.directory)='text'
+              AND typeof(s.is_archived)='integer' AND s.is_archived=0
+              AND s.parent_session_id IS NULL AND s.subagent_status IS NULL LIMIT 2
             """, sessionID)
-        guard let row = try query.failableNext(), row.count == 5,
+        guard let row = try query.failableNext(), row.count == 6,
               let rowID = row[0] as? Int64, rowID > 0, let created = row[1] as? Int64,
+              let incarnation = row[5] as? Int64, incarnation > 0,
               try identity(row[2]).utf8.elementsEqual(sessionID.utf8),
               try query.failableNext() == nil else { throw OrdinaryStoredHistoryReadError.ownerNotFound }
         let project = try identity(row[3]), directory = try value(row[4])
         guard !directory.utf8.contains(0), let writeStamp = try PassiveVisualHistorySQL.readStamp(connection)
         else { throw OrdinaryStoredHistoryReadError.invalidOwner }
         return .init(owner: .init(sessionID: sessionID, storedProjectID: project, storedDirectory: directory),
-            storage: stamp, rowID: rowID, createdAtSeconds: created, initialWriteStamp: writeStamp)
+            storage: stamp, rowID: rowID, createdAtSeconds: created,
+            sessionIncarnation: incarnation, initialWriteStamp: writeStamp)
     }
 
     /// - Input: bounded SQL UTF-8 identity BLOB.

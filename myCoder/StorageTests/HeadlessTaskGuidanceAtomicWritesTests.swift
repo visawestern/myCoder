@@ -85,6 +85,33 @@ struct HeadlessTaskGuidanceAtomicWritesTests {
         #expect(try connection.scalar("SELECT count(*) FROM message_parts WHERE message_id='answer'") as? Int64 == 0)
     }
 
+    @Test("An unchanged human cannot revive a headless terminal after the physical session owner round trip")
+    func exactSessionOwnerABARefusesReply() throws {
+        let (bridge, session) = try fixture()
+        let authored = try bridge.saveHeadlessTaskGuidanceUser(session: session, userID: "human", text: "Brainstorm")
+        let sql = try #require(bridge.db.db)
+        try sql.transaction(.immediate) {
+            try sql.run("UPDATE sessions SET directory='/synthetic/other-owner' WHERE id='A'")
+            try sql.run("UPDATE sessions SET directory='' WHERE id='A'")
+        }
+        let generation = try #require(bridge.db.startupReadReceipt)
+        let replacement = try bridge.db.readHeadlessTaskGuidanceSession(sessionID: "A", expectedGeneration: generation)
+        #expect(replacement.owner == session.owner && replacement.storage == session.storage)
+        #expect(replacement.rowID == session.rowID && replacement.createdAtSeconds == session.createdAtSeconds)
+        #expect(try sql.scalar("SELECT rowid FROM messages WHERE id='human'") as? Int64 == authored.rowID)
+        #expect(try sql.scalar("SELECT count(*) FROM message_parts WHERE message_id='human'") as? Int64 == 1)
+        #expect(throws: OrdinaryStoredHistoryReadError.self) {
+            _ = try bridge.db.readHeadlessTaskGuidanceHuman(session: session,
+                userID: authored.record.id, originalText: authored.record.content)
+        }
+        #expect(throws: OrdinaryStoredHistoryReadError.self) {
+            try bridge.saveHeadlessTaskGuidanceReply(session: session, authored: authored, assistantID: "answer",
+                text: "Stale answer", usage: nil)
+        }
+        #expect(try bridge.db.getMessagesBySession(sessionId: "A").map(\.id) == ["human"])
+        #expect(try sql.scalar("SELECT count(*) FROM messages WHERE id='answer'") as? Int64 == 0)
+    }
+
     @Test("Existing foreign assistant identifier is not upserted by the guided terminal writer")
     func existingForeignRowUnaffected() throws {
         let (bridge, session) = try fixture()
