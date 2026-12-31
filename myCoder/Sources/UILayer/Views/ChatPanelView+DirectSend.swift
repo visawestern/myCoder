@@ -48,7 +48,6 @@ extension ChatPanelView {
         let messageID = prepared.messageID
         let agentMode = prepared.agentMode
         let sendOptions = prepared.sendOptions
-        let localProviders = prepared.localProviders
         let route = prepared.capturedRoute.route
         let turnSessionID = prepared.turnSessionID
         let capturedProjectRoot = prepared.capturedProjectRoot
@@ -422,16 +421,8 @@ extension ChatPanelView {
                 return
             }
             if try await runACPDirectTurn(
-                route: route,
-                localProviders: localProviders,
-                assistantID: assistantID,
-                turn: turn,
-                modelText: modelText,
-                files: files,
-                images: images,
-                agentModeOverride: agentModeOverride,
-                text: text,
-                userTimeline: directTimeline
+                prepared: prepared, turn: turn, modelText: modelText,
+                files: files, images: images, text: text, userTimeline: directTimeline
             ) {
                 return
             }

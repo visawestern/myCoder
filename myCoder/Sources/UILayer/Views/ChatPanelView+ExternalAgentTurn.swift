@@ -40,8 +40,9 @@ extension ChatPanelView {
     ///   `reduceEngineEvent`, `TurnPhaseCenter`.
     package func runExternalAgentTurn(assistantID: String,
                                       sessionID: String?,
-                                      turn: TurnPhaseCenter.Turn,
+                                      turn: TurnPhaseCenter.Turn, model: String,
                                       userTimeline: TurnTimeline,
+                                      authorizeDispatch: @escaping DirectRequestDispatch.Authorization,
                                       fetch: @escaping () async throws -> ExternalAgentReply)
         async throws -> (reply: ExternalAgentReply, state: DirectTurnEngineState) {
         let state = DirectTurnEngineState()
@@ -56,16 +57,28 @@ extension ChatPanelView {
         // Корень проекта нужен редьюсеру только для синхронизации плана
         // после локального инструмента, а их в этом ходе нет.
         try await engine.run(
-            TurnRequest(messages: [], model: appState.effectiveSelectedModel(), toolMessageStyle: .text),
+            TurnRequest(messages: [], model: model, toolMessageStyle: .text),
             maxIterations: ExternalAgentTransport.maxIterations,
             userTimeline: userTimeline
         ) { event in
-            await self.reduceEngineEvent(
-                event, assistantID: assistantID, sessionID: sessionID,
-                projectRoot: "", isProjectless: true, state: state, turn: turn)
+            await self.reduceExternalAgentEvent(event, assistantID: assistantID, sessionID: sessionID,
+                state: state, turn: turn, authorizeDispatch: authorizeDispatch)
         }
+        try authorizeDispatch()
         guard let reply = received.reply else { throw CancellationError() }
         return (reply, state)
+    }
+
+    /// - Input: event and the exact still-active external request owner.
+    /// - Output: existing reducer updates only while that owner remains authorized.
+    /// - What: a late stale response may not become chat text or tool activity.
+    /// - Dependencies: shared reducer and physical request authorization.
+    @MainActor private func reduceExternalAgentEvent(_ event: TurnEvent, assistantID: String,
+        sessionID: String?, state: DirectTurnEngineState, turn: TurnPhaseCenter.Turn,
+        authorizeDispatch: DirectRequestDispatch.Authorization) async {
+        do { try authorizeDispatch() } catch { return }
+        await reduceEngineEvent(event, assistantID: assistantID, sessionID: sessionID,
+            projectRoot: "", isProjectless: true, state: state, turn: turn)
     }
 }
 

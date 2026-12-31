@@ -297,11 +297,14 @@ open class MimoServeClient {
     /// - Output: нет.
     /// - What: POST `.sessionAbort`.
     /// - Dependencies: `url`, `URLSession`.
-    package func abortSession(id: String) async throws {
+    package func abortSession(id: String, authorizeDispatch: DirectRequestDispatch.Authorization? = nil) async throws {
         let url = url(for: .sessionAbort(id))
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // The optional host receipt is checked at the physical boundary. Existing
+        // owner-validated busy recovery keeps its original default behavior.
+        try await DirectRequestDispatch.check(authorizeDispatch)
         let (_, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {

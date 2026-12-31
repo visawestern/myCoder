@@ -4,108 +4,110 @@ import AppKit
 import MyCoderServices
 
 extension ChatPanelView {
-    /// One non-streaming ACP turn. Returns `true` when an ACP client handled
-    /// the request, `false` when the turn must continue down the serve path.
-    /// - Input: маршрут, провайдеры, id сообщения, текст, вложения, режим и таймлайн композитора.
-    /// - Output: Bool
-    /// - What: One non-streaming ACP turn. Returns `true` when an ACP client handled the request, `false` when the turn must continue down the serve path.
-    /// - Dependencies: `SendRoute`, `LocalProviderConfig`, `FileInfo`, `ClipboardImage`, `AgentMode`, `ExternalAgentReply.acp`, `runExternalAgentTurn`
-    package func runACPDirectTurn(
-        route: SendRoute,
-        localProviders: [LocalProviderConfig],
-        assistantID: String,
-        turn: TurnPhaseCenter.Turn,
-        modelText: String,
-        files: [FileInfo],
-        images: [ClipboardImage],
-        agentModeOverride: AgentMode?,
-        text: String,
-        userTimeline: TurnTimeline
-    ) async throws -> Bool {
-        // ── ACP provider branch ──────────────────────────────
-        // Custom ACP providers (custom.type == .acp) and auto-detected
-        // local ACP providers both land here via the resolver's `.acp`
-        // route. The old code only handled the custom case, so a detected
-        // ACP provider fell through into the serve branch and never sent.
-        let acpClient: ACPClient?
-        if case .acp = route,
-           let local = localProviders.first(where: { $0.id == appState.selectedProviderID && $0.isEnabled }) {
-            acpClient = ACPClient(baseURLString: local.apiBaseURL)
-        } else {
-            acpClient = appState.isSelectedACPProvider ? appState.acpClient : nil
+    /// - Input: prepared immutable route, captured turn, exact content and presentation timing.
+    /// - Output: true for the original ACP route, false only for another original transport.
+    /// - What: never retarget an admitted external request from the current provider picker.
+    /// - Dependencies: CapturedACPSource, runExternalAgentTurn, DirectRequestDispatch.
+    package func runACPDirectTurn(prepared: DirectSendPreparationResult,
+        turn: TurnPhaseCenter.Turn, modelText: String, files: [FileInfo], images: [ClipboardImage],
+        text: String, userTimeline: TurnTimeline, session: URLSession? = nil) async throws -> Bool {
+        guard prepared.capturedRoute.route == .acp else { return false }
+        guard let source = prepared.capturedACPSource, let bridgeID = prepared.capturedACPBridgeID,
+              source.providerID.utf8.elementsEqual(prepared.capturedRoute.providerID.utf8),
+              source.model.utf8.elementsEqual(prepared.capturedModelID.utf8),
+              turn.assistantID?.utf8.elementsEqual(prepared.assistantID.utf8) == true,
+              turn.sessionID.map({ Data($0.utf8) }) == prepared.sendSessionID.map({ Data($0.utf8) })
+        else { throw DirectRouteInvalidated() }
+        let assistantID = prepared.assistantID
+        let retrySessionID = turn.sessionID
+        let predecessor = prepared.ordinaryPredecessorScope
+        let phases = appState.environment.turnPhases
+        let retrySignal = phases.retrySignal(for: turn)
+        let authorize: DirectRequestDispatch.Authorization = {
+            try Task.checkCancellation()
+            guard phases.isActive(turn), self.appState.environment.turnPhases === phases else {
+                throw CancellationError()
+            }
+            guard ObjectIdentifier(self.appState.databaseBridge) == bridgeID,
+                  self.isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: retrySessionID) else {
+                throw DirectRouteInvalidated()
+            }
+            try source.validate(custom: self.appState.customProviders,
+                local: LocalProviderLogic.load(defaults: self.appState.defaults))
         }
-        if let acpClient = acpClient {
-            // Build ACP request messages from user text + files
-            let acpMessages = buildACPMessages(text: modelText, files: files, images: images)
-            let acpAgent = SessionSendLogic.sendMode(for: agentModeOverride ?? appState.agentMode)
-            let acpVariant = appState.selectedVariant.isEmpty ? nil : appState.selectedVariant
-
-            // Non-streaming send via ACP client (E06: parameters must
-            // actually reach the ACP model, they used to be dropped).
-            // Empty responses are transient: retry before surfacing.
-            // Ход идёт через общий движок (книга, п. 2.2): здесь только
-            // протокол ACP — запрос и перевод ответа в `ExternalAgentReply`.
-            let retrySessionID = turn.sessionID
-            let retrySignal = appState.environment.turnPhases.retrySignal(for: turn)
-            let providerID = appState.selectedProviderID.isEmpty ? "acp" : appState.selectedProviderID
-            let result: (reply: ExternalAgentReply, state: DirectTurnEngineState)
-            do {
-                result = try await runExternalAgentTurn(
-                    assistantID: assistantID, sessionID: retrySessionID, turn: turn, userTimeline: userTimeline
-                ) { [self] in
-                    try await ExternalAgentReply.acp(
-                        client: acpClient, messages: acpMessages, model: appState.selectedModel,
-                        agent: acpAgent, variant: acpVariant,
-                        parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
-                        providerID: providerID, retryNow: retrySignal,
-                        onRetry: { notice in self.publishProviderRetry(notice, sessionID: retrySessionID) })
+        try authorize()
+        let acpMessages = buildACPMessages(text: modelText, files: files, images: images)
+        let result: (reply: ExternalAgentReply, state: DirectTurnEngineState)
+        do {
+            result = try await runExternalAgentTurn(assistantID: assistantID, sessionID: retrySessionID,
+                turn: turn, model: source.model, userTimeline: userTimeline, authorizeDispatch: authorize) {
+                    try await source.reply(messages: acpMessages, retryNow: retrySignal,
+                        authorizeDispatch: authorize, session: session,
+                        onRetry: { notice in
+                            await MainActor.run {
+                                self.publishCapturedACPRetry(notice, sessionID: retrySessionID, authorize: authorize)
+                            }
+                        })
                 }
-            } catch {
-                // The engine recorded the interrupted stage. The existing caller
-                // still handles the error UI, with the same scoped turn identity.
-                await recordDirectTiming(userTimeline, sessionID: retrySessionID, completed: false)
-                throw error
-            }
-            let (reply, engineState) = result
-
             userTimeline.beginDelivery()
-            let committed = await MainActor.run { () -> Bool in
-                let phases = self.appState.environment.turnPhases
-                let appliedReply = self.messageStore.deliverTerminalAssistantReply(
-                    for: turn, phases: phases, finish: { self.appState.endGeneration($0) }
-                ) { msg in
-                    msg.content = reply.text
-                    // Итоговые части без reasoning: он хранится отдельным полем.
-                    msg.parts = self.mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
-                        timeline: engineState.timelineParts, answer: reply.text))
-                    msg.reasoning = reply.reasoning ?? ""
-                    msg.usage = reply.usage
-                }
-                // A terminal observer can synchronously start another attempt.
-                // Cleanup for the old one must not clear the successor's presentation.
-                guard phases.turn(for: turn.sessionID, assistantID: turn.assistantID) == turn,
-                      !phases.isActive(turn) else { return appliedReply }
-                if self.currentAssistantTurn == turn {
-                    self.streamingText = ""
-                    self.currentAssistantMessageID = nil
-                    self.currentAssistantTurn = nil
-                    self.appState.isLoading = false
-                }
-                // Preserve the partial answer without announcing a completed task.
-                guard appliedReply, !reply.wasCutByOutputLimit else { return appliedReply }
-                // No session for ACP — task complete is still useful
-                self.appState.notificationService.taskCompleted(
-                    sessionTitle: String(text.prefix(50)),
-                    sessionID: assistantID
-                )
-                // Успешный ответ ACP — звук завершения, если нет работающей
-                // цели (запрос 2026-11-13).
-                self.recordCompletion(turn)
-                return appliedReply
-            }
+            try authorize()
+            let committed = finishCapturedACPReply(result.reply, engineState: result.state,
+                turn: turn, assistantID: assistantID, text: text)
             await recordDirectTiming(userTimeline, sessionID: retrySessionID, completed: committed)
             return true
+        } catch {
+            await recordDirectTiming(userTimeline, sessionID: retrySessionID, completed: false)
+            throw error
         }
-        return false
+    }
+
+    /// - Input: retry notice, original chat and its live authorization.
+    /// - Output: retry status only for this still-current attempt.
+    /// - What: no stale countdown or console line may overwrite a successor after Stop.
+    /// - Dependencies: publishProviderRetry and the same physical route/owner guard.
+    @MainActor private func publishCapturedACPRetry(_ notice: RetryNotice, sessionID: String?,
+        authorize: DirectRequestDispatch.Authorization) {
+        do { try authorize() } catch { return }
+        publishProviderRetry(notice, sessionID: sessionID)
+    }
+
+    /// - Input: authorized external response, exact attempt and original request text.
+    /// - Output: whether the existing terminal owner accepted its reply.
+    /// - What: preserve the terminal write, notification and successor-safe presentation cleanup.
+    /// - Dependencies: MessageStore.deliverTerminalAssistantReply and existing completion behavior.
+    @MainActor private func finishCapturedACPReply(_ reply: ExternalAgentReply,
+        engineState: DirectTurnEngineState, turn: TurnPhaseCenter.Turn, assistantID: String, text: String) -> Bool {
+        let phases = self.appState.environment.turnPhases
+        let appliedReply = self.messageStore.deliverTerminalAssistantReply(
+            for: turn, phases: phases, finish: { self.appState.endGeneration($0) }
+        ) { msg in
+            msg.content = reply.text
+            // Итоговые части без reasoning: он хранится отдельным полем.
+            msg.parts = self.mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
+                timeline: engineState.timelineParts, answer: reply.text))
+            msg.reasoning = reply.reasoning ?? ""
+            msg.usage = reply.usage
+        }
+        // A terminal observer can synchronously start another attempt.
+        // Cleanup for the old one must not clear the successor's presentation.
+        guard phases.turn(for: turn.sessionID, assistantID: turn.assistantID) == turn,
+              !phases.isActive(turn) else { return appliedReply }
+        if self.currentAssistantTurn == turn {
+            self.streamingText = ""
+            self.currentAssistantMessageID = nil
+            self.currentAssistantTurn = nil
+            self.appState.isLoading = false
+        }
+        // Preserve the partial answer without announcing a completed task.
+        guard appliedReply, !reply.wasCutByOutputLimit else { return appliedReply }
+        // No session for ACP — task complete is still useful
+        self.appState.notificationService.taskCompleted(
+            sessionTitle: String(text.prefix(50)),
+            sessionID: assistantID
+        )
+        // Успешный ответ ACP — звук завершения, если нет работающей
+        // цели (запрос 2026-11-13).
+        self.recordCompletion(turn)
+        return appliedReply
     }
 }

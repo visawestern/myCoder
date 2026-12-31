@@ -21,12 +21,14 @@ extension ExternalAgentReply {
                             parameters: ModelCallParameters,
                             providerID: String,
                             retryNow: RetryNowSignal?,
+                            authorizeDispatch: DirectRequestDispatch.Authorization? = nil,
                             onRetry: @escaping (RetryNotice) async -> Void) async throws -> ExternalAgentReply {
         let response = try await ACPClient.retryingCompletion(
             retryNow: retryNow, onStatus: onRetry, onCountdown: onRetry
         ) {
             try await client.sendChatCompletion(messages: messages, model: model, agent: agent,
-                                                variant: variant, parameters: parameters, stream: false)
+                                                variant: variant, parameters: parameters, stream: false,
+                                                authorizeDispatch: authorizeDispatch)
         }
         let choice = response.choices.first
         return ExternalAgentReply(

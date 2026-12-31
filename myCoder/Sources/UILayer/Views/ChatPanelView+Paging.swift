@@ -37,6 +37,7 @@ extension ChatPanelView {
         }
         if currentAssistantMessageID != nil && turn == nil { return }
         let turnSessionID = turn == nil ? (messageStore.currentSessionID ?? appState.selectedSession?.id) : turn?.sessionID
+        let serveStop = turn.flatMap { phases.takeLegacyServeStop(for: $0) }
         appState.environment.goalDispatcher.cancel()
         currentTask?.cancel()
         currentTask = nil
@@ -66,12 +67,10 @@ extension ChatPanelView {
                 finish: { appState.endGeneration($0, phase: .cancelled) })
             guard phases.turn(for: turnSessionID) == turn, currentAssistantTurn == turn else { return }
         }
-        if let sessionID = turnSessionID {
-            let client = appState.mimoClient
-            Task {
-                guard phases.turn(for: sessionID) == turn else { return }
-                try? await client.abortSession(id: sessionID)
-            }
+        if let serveStop {
+            // Best effort on the admitted original Serve client; local Stop has
+            // already committed. Direct, ACP, unadmitted and stale routes never abort MiMo.
+            Task { _ = try? await phases.dispatchLegacyServeStop(serveStop) }
         }
         appState.isLoading = false
         clearProviderRetry(sessionID: turnSessionID)

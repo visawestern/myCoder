@@ -54,7 +54,8 @@ package final class ACPClient {
         variant: String? = nil,
         tools: [ACPRequestTool]? = nil,
         parameters: ModelCallParameters = ModelCallParameters(),
-        stream: Bool = false
+        stream: Bool = false,
+        authorizeDispatch: DirectRequestDispatch.Authorization? = nil
     ) async throws -> ACPChatResponse {
         let body = ACPRequestBodyBuilder.body(
             model: model, messages: messages, agent: agent, variant: variant,
@@ -71,7 +72,16 @@ package final class ACPClient {
         }
         request.httpBody = try body.encoded()
         
-        let (data, response) = try await session.data(for: request)
+        if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
+        let responsePair: (Data, URLResponse)
+        do {
+            responsePair = try await session.data(for: request)
+        } catch {
+            if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
+            throw error
+        }
+        if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
+        let (data, response) = responsePair
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1

@@ -27,6 +27,8 @@ package struct DirectSendPreparationResult {
     package var collectionMode: ContextMode = .normal
     package var projectContinuationHandoff: ProjectContinuationHandoff? = nil
     package var capturedRoutingMode: ModelRoutingMode = .single
+    package var capturedACPSource: CapturedACPSource?
+    package var capturedACPBridgeID: ObjectIdentifier?
     var legacyServeSource: LegacyServeRetrySource?
     var serveOrchestratorIntake: LegacyServeOrchestratorIntake?
     package var capturedRoutedWriterAuthorization: CapturedRoutedWriterAuthorization?

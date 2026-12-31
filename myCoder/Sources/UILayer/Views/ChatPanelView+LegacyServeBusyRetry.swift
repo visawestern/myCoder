@@ -111,6 +111,9 @@ extension ChatPanelView {
                 self.handleSSEEvent(type: type, payload: payload, turn: turn, userTimeline: timeline)
             }
         }
-        return phases.isActive(turn) && !Task.isCancelled
+        guard phases.isActive(turn), !Task.isCancelled else { return false }
+        // The physical Serve caller retains this exact client until completion.
+        // Explicit Stop may use it once, never the current UI-selected server.
+        return phases.bindLegacyServeStopClient(source.client, for: turn)
     }
 }

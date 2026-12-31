@@ -54,6 +54,22 @@ package final class TurnPhaseCenter {
         let observation: PhaseObservation
         let retrySignal: RetryNowSignal
         var onTerminal: (@MainActor (TurnPhase) -> Void)?
+        var legacyServeStopClient: MimoServeClient? = nil
+    }
+
+    /// An explicit Stop may abort only the retained transport of its exact
+    /// previously admitted Serve attempt. No direct/ACP/unknown route can mint it.
+    @MainActor package final class LegacyServeStopReceipt {
+        fileprivate let center: ObjectIdentifier
+        fileprivate let turn: Turn
+        fileprivate let client: MimoServeClient
+        fileprivate var started = false
+
+        fileprivate init(center: ObjectIdentifier, turn: Turn, client: MimoServeClient) {
+            self.center = center
+            self.turn = turn
+            self.client = client
+        }
     }
 
     private struct PhaseInvalidation {
@@ -122,6 +138,54 @@ package final class TurnPhaseCenter {
     package func isActive(_ turn: Turn) -> Bool {
         guard let entry = entries[turn.sessionID ?? ""], entry.turn == turn else { return false }
         return entry.machine.phase.isActive
+    }
+
+    /// - Input: exact active legacy Serve attempt and retained physical client.
+    /// - Output: true if this exact attempt owns that same transport.
+    /// - What: only the host's admitted Serve path binds an abort target; no live selection or rebind.
+    /// - Dependencies: current attempt nonce and MimoServeClient identity.
+    @discardableResult package func bindLegacyServeStopClient(_ client: MimoServeClient, for turn: Turn) -> Bool {
+        guard let id = turn.sessionID, !id.isEmpty, isActive(turn),
+              let entry = entries[id], entry.turn.sessionID?.utf8.elementsEqual(id.utf8) == true else { return false }
+        if let existing = entry.legacyServeStopClient { return existing === client }
+        entries[id]?.legacyServeStopClient = client
+        return true
+    }
+
+    /// - Input: the actual explicit Stop's active turn before local cancellation.
+    /// - Output: at most one original Serve-only receipt; other routes need just local cancellation.
+    /// - What: detach the client from the phase before notifying terminal observers.
+    /// - Dependencies: exact active attempt and ordinary terminal reservation.
+    package func takeLegacyServeStop(for turn: Turn) -> LegacyServeStopReceipt? {
+        guard let id = turn.sessionID, isActive(turn), !isOrdinaryTerminalReserved(turn),
+              let entry = entries[id], entry.turn.sessionID?.utf8.elementsEqual(id.utf8) == true,
+              let client = entry.legacyServeStopClient else { return nil }
+        entries[id]?.legacyServeStopClient = nil
+        return .init(center: ObjectIdentifier(self), turn: turn, client: client)
+    }
+
+    /// - Input: one claimed original Serve Stop after the local cancellation committed.
+    /// - Output: whether its one physical abort completed; false for stale/wrong receipts.
+    /// - What: a successor may invalidate the scheduled abort, never redirect it to a new client.
+    /// - Dependencies: exact cancelled phase, immutable client, physical dispatch authorization.
+    package func dispatchLegacyServeStop(_ receipt: LegacyServeStopReceipt) async throws -> Bool {
+        guard !receipt.started, ownsCancelledServeStop(receipt), let id = receipt.turn.sessionID else { return false }
+        receipt.started = true
+        try await receipt.client.abortSession(id: id, authorizeDispatch: {
+            guard self.ownsCancelledServeStop(receipt) else { throw CancellationError() }
+        })
+        return true
+    }
+
+    /// - Input: exact claimed original Serve Stop receipt.
+    /// - Output: true only while this same attempt owns its cancelled phase.
+    /// - What: prevent a retired or foreign receipt from aborting a successor.
+    /// - Dependencies: TurnPhaseCenter identity and exact stored turn ownership.
+    private func ownsCancelledServeStop(_ receipt: LegacyServeStopReceipt) -> Bool {
+        guard receipt.center == ObjectIdentifier(self), let id = receipt.turn.sessionID,
+              let entry = entries[id], entry.turn == receipt.turn,
+              entry.turn.sessionID?.utf8.elementsEqual(id.utf8) == true else { return false }
+        return entry.machine.phase == .cancelled
     }
 
     /// - Input: actual terminal wire outcome of the exact currently active attempt.
@@ -361,6 +425,7 @@ package final class TurnPhaseCenter {
         var entry = value
         let terminal = value.machine.phase.isActive ? nil : value.onTerminal
         if terminal != nil { entry.onTerminal = nil }
+        if !entry.machine.phase.isActive { entry.legacyServeStopClient = nil }
         store(entry, for: scope)
         terminal?(entry.machine.phase)
     }

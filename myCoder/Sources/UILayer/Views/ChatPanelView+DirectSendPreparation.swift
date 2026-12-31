@@ -114,6 +114,10 @@ extension ChatPanelView {
         )
         let capturedRoute = CapturedDirectRoute(providerID: capturedProviderID, route: route)
         let capturedParameters = ModelParameterResolver.parameters(for: capturedModelID, defaults: appState.defaults)
+        let capturedACPSource = CapturedACPSource.capture(route: route, providerID: capturedProviderID,
+            model: capturedModelID, mode: agentMode, variant: appState.selectedVariant.isEmpty ? nil : appState.selectedVariant,
+            parameters: capturedParameters, custom: appState.customProviders, local: localProviders)
+        let capturedACPBridgeID = capturedACPSource == nil ? nil : ObjectIdentifier(appState.databaseBridge)
         let legacyServeSource: LegacyServeRetrySource? = route == .mimoServe
             ? .init(client: appState.mimoClient, bridge: ObjectIdentifier(appState.databaseBridge),
                 provider: capturedProviderID, model: capturedModelID, contextMode: collectionMode,
@@ -388,6 +392,8 @@ extension ChatPanelView {
                 (projectID: $0, contextRoot: capturedProjectRoot, toolRoot: capturedToolRoot)
             })
         result.capturedRoutingMode = capturedRoutingMode
+        result.capturedACPSource = capturedACPSource
+        result.capturedACPBridgeID = capturedACPBridgeID
         result.legacyServeSource = legacyServeSource
         result.serveOrchestratorIntake = retryPlan == nil ? serveOrchestrator : LegacyServeRetryOwner.current?.serveOrchestrator
         result.capturedRoutedReaderRegistry = routedRegistry
