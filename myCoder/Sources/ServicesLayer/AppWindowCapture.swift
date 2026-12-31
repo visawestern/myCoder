@@ -68,9 +68,21 @@ package enum AppWindowCapture {
     package static func capture(window: NSWindow? = nil, includeFrame: Bool = false) -> Shot? {
         guard AppWindowEffectScope.allowsLiveWindows else { return nil }
         if let captureProvider { return captureProvider() }
+        return captureResolvedWindow(window ?? frontWindow(), includeFrame: includeFrame)
+    }
+
+    /// Renders only the supplied window. A nil target cannot fall back to a
+    /// sibling window and no synthetic capture provider can substitute its pixels.
+    ///
+    /// - Input: explicitly resolved window and optional native frame inclusion.
+    /// - Output: a real PNG shot, or nil when the target is absent or blank.
+    /// - What: runs the same native render pipeline as the default capture entry.
+    /// - Dependencies: AppKit view tree and the scoped live-window policy.
+    package static func captureResolvedWindow(_ window: NSWindow?, includeFrame: Bool = false) -> Shot? {
+        guard AppWindowEffectScope.allowsLiveWindows else { return nil }
         // `includeFrame`: рамка окна (superview контента) — со строкой
         // заголовка, toolbar и вкладками; по умолчанию только контент.
-        guard let window = window ?? frontWindow(),
+        guard let window,
               let content = window.contentView,
               case let view = includeFrame ? (content.superview ?? content) : content,
               view.bounds.width > 1,

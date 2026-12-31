@@ -14,16 +14,6 @@ import Testing
 @Suite("ScreenshotsStore — скриншоты окна в папку")
 struct ScreenshotsStoreTests {
 
-    private final class PaintedView: NSView {
-        override func draw(_ dirtyRect: NSRect) {
-            NSColor.systemGreen.setFill()
-            bounds.fill()
-            NSColor.systemOrange.setFill()
-            NSRect(x: 0, y: 0, width: bounds.width / 2, height: bounds.height / 2).fill()
-        }
-        override var isFlipped: Bool { false }
-    }
-
     private func tempHome() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-shots-home-\(UUID().uuidString)", isDirectory: true)
@@ -31,15 +21,20 @@ struct ScreenshotsStoreTests {
         return url
     }
 
+    /// Only the explicitly opted-in physical-window check may show this fixture.
     private func makeFrontWindow() throws -> NSWindow {
+        try #require(ProcessInfo.processInfo.environment["MYCODER_QA_VISIBLE_CAPTURE_WINDOW"] == "1")
         _ = NSApplication.shared // иначе NSApp == nil и frontWindow молчит
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 260),
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.isExcludedFromWindowsMenu = true
         window.animationBehavior = .none
         window.title = "Shots fixture"
-        window.contentView = PaintedView(frame: NSRect(x: 0, y: 0, width: 360, height: 260))
+        window.contentView = WindowCaptureTestFixture.PaintedView(
+            frame: NSRect(x: 0, y: 0, width: 360, height: 260))
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.displayIfNeeded()
@@ -73,48 +68,69 @@ struct ScreenshotsStoreTests {
 
     // MARK: - captureAndSave
 
-    @Test("captureAndSave: headless без окна — честный captureFailed")
+    @Test("captureAndSave: explicitly absent target fails without writing")
     func captureFailsHeadless() throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        // В SwiftPM-процессе окон приложения нет — capture() отдаёт nil. Если
-        // параллельная suite'а оставила живое окно — контракт тоже честный
-        // (capture succeeded), поэтому принимаем оба исхода без Issue.record.
         do {
-            let info = try ScreenshotsStore.captureAndSave(homeDirectory: home)
-            #expect(info.bytes > 0)
-            #expect(FileManager.default.fileExists(atPath: info.path))
+            _ = try ScreenshotsStore.captureAndSave(homeDirectory: home, capture: {
+                AppWindowCapture.captureResolvedWindow(nil)
+            })
+            Issue.record("A nil resolved target must never capture another window")
         } catch let error as ScreenshotsStore.Error {
             #expect(error == .captureFailed)
-            // Каталог скриншотов не создан при отказе.
-            #expect(FileManager.default.fileExists(
-                atPath: ScreenshotsStore.directory(homeDirectory: home).path) == false)
         }
+        #expect(!FileManager.default.fileExists(atPath: ScreenshotsStore.directory(homeDirectory: home).path))
     }
 
-    @Test("captureAndSave: настоящее окно — PNG в папке + метаданные")
+    @Test("captureAndSave: real unordered window renders and persists exact PNG")
     func captureSavesRealWindow() throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let window = try makeFrontWindow()
-        defer {
-            window.orderOut(nil)
-            window.contentView = nil
-            window.close()
-        }
+        let window = try WindowCaptureTestFixture.make(width: 360, height: 260, title: "Shots fixture")
+        defer { WindowCaptureTestFixture.close(window) }
+        var captured: AppWindowCapture.Shot?
+        let info = try ScreenshotsStore.captureAndSave(homeDirectory: home, capture: {
+            let shot = AppWindowCapture.captureResolvedWindow(window)
+            captured = shot
+            return shot
+        })
+        let shot = try #require(captured)
+        try WindowCaptureTestFixture.requireUnordered(window)
+        try requireSavedShot(info, home: home, expectedPNG: shot.pngData)
+    }
 
+    /// Foreground selection and the default capture entry are a separate,
+    /// opt-in native check; this must not run during an autonomous full suite.
+    @Test("Opt-in visible focused window is captured through the default entry",
+          .enabled(if: ProcessInfo.processInfo.environment["MYCODER_QA_VISIBLE_CAPTURE_WINDOW"] == "1"))
+    func captureSavesFocusedVisibleWindow() throws {
+        try #require(TestRunDetector.isRunningTests)
+        let home = try tempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let window = try makeFrontWindow()
+        defer { WindowCaptureTestFixture.close(window) }
+        try #require(window.isVisible && window.isKeyWindow && AppWindowCapture.frontWindow() === window,
+                     "The actual fixture must be front/key; do not infer focus")
+        try #require(AppWindowCapture.captureProvider == nil)
         let info = try ScreenshotsStore.captureAndSave(homeDirectory: home)
-        #expect(info.method == "cacheDisplay" || info.method == "layerRender" || info.method == "pdf")
+        try requireSavedShot(info, home: home, expectedPNG: nil)
+    }
+
+    private func requireSavedShot(_ info: ScreenshotsStore.ShotInfo, home: URL, expectedPNG: Data?) throws {
+        #expect(["cacheDisplay", "layerRender", "pdf"].contains(info.method))
         #expect(info.width >= 360)
         #expect(info.height >= 260)
         #expect(info.windowTitle == "Shots fixture")
         #expect(info.bytes > 0)
         #expect(info.path.hasSuffix(".png"))
-        #expect(info.path.contains("myCoderScreenshots"))
-        // Файл реально на диске.
-        #expect(FileManager.default.fileExists(atPath: info.path))
-        #expect(try Data(contentsOf: URL(fileURLWithPath: info.path)).count == info.bytes)
-        // И он виден в list.
+        let file = URL(fileURLWithPath: info.path).resolvingSymlinksInPath()
+        let folder = ScreenshotsStore.directory(homeDirectory: home).resolvingSymlinksInPath()
+        #expect(file.deletingLastPathComponent().path == folder.path)
+        let onDisk = try Data(contentsOf: file)
+        #expect(onDisk.count == info.bytes)
+        if let expectedPNG { #expect(onDisk == expectedPNG) }
+        try WindowCaptureTestFixture.requireTwoColorPNG(onDisk, atLeast: 360, height: 260)
         #expect(ScreenshotsStore.list(homeDirectory: home).contains { $0.path == info.path })
     }
 

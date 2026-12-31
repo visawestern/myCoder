@@ -12,16 +12,11 @@ extension ChatScrollBridge {
     /// - Dependencies: `NSApp`, `NSEvent.mouseLocation`.
     package func hitChain(atScreenPoint screenPoint: NSPoint? = nil) -> [String: Any] {
         guard passiveSceneID == nil else { return ["error": "passive presentation"] }
-        let point = screenPoint ?? NSEvent.mouseLocation
-        // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
-        // к IUO роняло бы процесс фатально — API отвечает ошибкой вместо краша.
-        guard let app = NSApp,
-              let window = app.keyWindow
-                ?? app.mainWindow
-                ?? app.windows.first(where: { $0.isVisible }),
+        guard let window = ChatScrollWindowEffectScope.resolveWindow(),
               let content = window.contentView else {
             return ["error": "no window"]
         }
+        let point = screenPoint ?? NSEvent.mouseLocation
         let windowPoint = window.convertPoint(fromScreen: point)
         let local = content.convert(windowPoint, from: nil)
         let hit = content.hitTest(local)
@@ -58,12 +53,7 @@ extension ChatScrollBridge {
     /// - Dependencies: `NSApp`, `walk`.
     package func windowScrollViews() -> [(view: NSScrollView, area: CGFloat, documentHeight: CGFloat, frame: CGRect)] {
         guard self === Self.shared else { return [] }
-        // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
-        // к IUO роняло бы процесс фатально — API отвечает ошибкой вместо краша.
-        guard let app = NSApp,
-              let window = app.keyWindow
-                ?? app.mainWindow
-                ?? app.windows.first(where: { $0.isVisible }) else {
+        guard let window = ChatScrollWindowEffectScope.resolveWindow() else {
             return []
         }
         var found: [NSScrollView] = []

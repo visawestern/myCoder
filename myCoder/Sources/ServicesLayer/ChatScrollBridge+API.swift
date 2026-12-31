@@ -179,11 +179,15 @@ extension ChatScrollBridge {
         intervalMilliseconds: Int = 16,
         direction: String = "down"
     ) -> [String: Any] {
-        guard let scrollView = resolvedScrollView(), let window = scrollView.window else {
+        guard AppWindowEffectScope.allowsLiveWindows,
+              let scrollView = resolvedScrollView(), let window = scrollView.window else {
             return ["ok": false, "error": "no chat scroll view found (is a chat visible with messages?)"]
         }
         guard times > 0, times <= 500 else {
             return ["ok": false, "error": "times must be 1…500"]
+        }
+        guard let dispatch = ChatScrollWindowEffectScope.input(for: window) else {
+            return ["ok": false, "error": "physical input unavailable"]
         }
         let rectInWindow = scrollView.convert(scrollView.bounds, to: nil)
         let screenRect = window.convertToScreen(rectInWindow)
@@ -203,27 +207,16 @@ extension ChatScrollBridge {
         // at the wheel point so the events hit-test against the chat scroll
         // view. A short settle after the warp is required: events posted
         // immediately can still be routed to the previous cursor region.
-        activateApplication()
-        CGWarpMouseCursorPosition(point)
+        dispatch.activate()
+        dispatch.warp(point)
 
+        // Capture the selected dispatch before the asynchronous hop. A scope
+        // ending cannot switch a queued fixture wheel to live desktop input.
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            await dispatch.pause(250)
             for _ in 0..<count {
-                if let event = CGEvent(
-                    scrollWheelEvent2Source: nil,
-                    units: .pixel,
-                    wheelCount: 1,
-                    wheel1: signed,
-                    wheel2: 0,
-                    wheel3: 0
-                ) {
-                    event.location = point
-                    // Post through the HID tap: this follows the same path as
-                    // a real mouse wheel, so the app's wheel handling sees the
-                    // exact same events as the user's trackpad/wheel.
-                    event.post(tap: .cghidEventTap)
-                }
-                try? await Task.sleep(nanoseconds: UInt64(step) * 1_000_000)
+                dispatch.postWheel(point, signed)
+                await dispatch.pause(step)
             }
         }
 
@@ -268,18 +261,6 @@ extension ChatScrollBridge {
         CGPoint(x: axX, y: axY)
     }
 
-    /// Вывести приложение вперёд — иначе события уходят чужому процессу.
-    ///
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: активирует процесс по bundle id (как `postWheel`).
-    /// - Dependencies: `NSRunningApplication`.
-    private func activateApplication() {
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mycoder.app").first {
-            app.activate(options: [.activateAllWindows])
-        }
-    }
-
     /// Есть ли пригодное окно приложения (та же логика, что у `hitChain`).
     ///
     /// - Input: нет.
@@ -287,8 +268,7 @@ extension ChatScrollBridge {
     /// - What: key → main → первое видимое.
     /// - Dependencies: `NSApp`.
     private func mouseWindow() -> NSWindow? {
-        guard AppWindowEffectScope.allowsLiveWindows, let app = NSApp else { return nil }
-        return app.keyWindow ?? app.mainWindow ?? app.windows.first(where: { $0.isVisible })
+        ChatScrollWindowEffectScope.resolveWindow()
     }
 
     /// Поставить курсор в экранную точку (AX-координаты) и послать
@@ -301,20 +281,18 @@ extension ChatScrollBridge {
     ///   прикладывает `hitChain` результата.
     /// - Dependencies: `CGWarpMouseCursorPosition`, `CGEvent`, `hitChain`.
     package func moveMouse(axX: Double, axY: Double) -> [String: Any] {
-        guard mouseWindow() != nil else {
+        guard let window = mouseWindow() else {
             return ["ok": false, "error": "no window"]
+        }
+        guard let dispatch = ChatScrollWindowEffectScope.input(for: window) else {
+            return ["ok": false, "error": "physical input unavailable"]
         }
         let mainHeight = NSScreen.main?.frame.height ?? 0
         let cocoa = Self.cocoaPoint(axX: axX, axY: axY, screenHeight: Double(mainHeight))
         let cg = Self.eventPoint(axX: axX, axY: axY)
-        activateApplication()
-        CGWarpMouseCursorPosition(cg)
-        if let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-                               mouseCursorPosition: cg, mouseButton: .left) {
-            // Прямая доставка своему процессу: HID-tap от себя же окно
-            // может не принять (фокус/блокировка), postToPid — надёжно.
-            event.postToPid(getpid())
-        }
+        dispatch.activate()
+        dispatch.warp(cg)
+        dispatch.postMouse(cg, .mouseMoved, .left)
         var report: [String: Any] = [
             "ok": true,
             "source": "mouseMove",
@@ -370,19 +348,19 @@ extension ChatScrollBridge {
     /// - What: `moveMouse`, затем через 250 мс down+up выбранной кнопки.
     /// - Dependencies: `moveMouse`, `clickEventTypes`, `CGEvent`.
     private func postMouseClick(axX: Double, axY: Double, right: Bool) -> [String: Any] {
-        guard mouseWindow() != nil else {
+        guard let window = mouseWindow() else {
             return ["ok": false, "error": "no window"]
+        }
+        guard let dispatch = ChatScrollWindowEffectScope.input(for: window) else {
+            return ["ok": false, "error": "physical input unavailable"]
         }
         let cg = Self.eventPoint(axX: axX, axY: axY)
         _ = moveMouse(axX: axX, axY: axY)
         let types = Self.clickEventTypes(right: right)
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            await dispatch.pause(250)
             for type in [types.down, types.up] {
-                if let event = CGEvent(mouseEventSource: nil, mouseType: type,
-                                       mouseCursorPosition: cg, mouseButton: types.button) {
-                    event.postToPid(getpid())
-                }
+                dispatch.postMouse(cg, type, types.button)
             }
         }
         let report: [String: Any] = [
@@ -406,6 +384,13 @@ extension ChatScrollBridge {
               let json = String(data: data, encoding: .utf8) else { return }
         let stamp = ISO8601DateFormatter().string(from: Date())
         let line = "[\(stamp)] \(json)\n"
+        if TestRunDetector.isRunningTests || ChatScrollWindowEffectScope.hasFixture {
+            // The app's test-log scope has validated scratch ownership. A
+            // fixture with a missing test marker must remain silent instead
+            // of writing or rotating the user's scroll log.
+            if TestRunDetector.isRunningTests { AppLog.append("scroll: \(json)") }
+            return
+        }
         let url = MyCoderPaths.logFile(
             name: "scroll.log",
             homeDirectory: FileManager.default.homeDirectoryForCurrentUser

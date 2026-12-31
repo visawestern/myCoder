@@ -57,7 +57,17 @@ package struct ScreenshotsStore {
     /// - What: Capture the front app window and save it into the screenshots folder. Returns the saved shot's metadata.
     /// - Dependencies: `FileManager.default`, `ShotInfo`, `AppWindowCapture.capture`, `AppWindowCapture.write`
     package static func captureAndSave(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> ShotInfo {
-        guard let shot = AppWindowCapture.capture() else {
+        try captureAndSave(homeDirectory: homeDirectory, capture: { AppWindowCapture.capture() })
+    }
+
+    /// Saves a shot from an explicitly scoped capture operation.
+    ///
+    /// - Input: destination home and a synchronous capture operation.
+    /// - Output: persisted PNG metadata, or captureFailed without creating a folder.
+    /// - What: shares the production write/list contract without selecting a different window.
+    /// - Dependencies: AppWindowCapture.Shot, FileManager, AppWindowCapture.write.
+    package static func captureAndSave(homeDirectory: URL, capture: () -> AppWindowCapture.Shot?) throws -> ShotInfo {
+        guard let shot = capture() else {
             throw Error.captureFailed
         }
         let dir = directory(homeDirectory: homeDirectory)

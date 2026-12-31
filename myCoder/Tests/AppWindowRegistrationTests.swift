@@ -9,23 +9,23 @@ import MyCoderUI
 @MainActor
 @Suite(.serialized)
 struct AppWindowRegistrationTests {
+    private final class OffscreenWindow: NSWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
     @Test func mountedScenesResolveOnlyTheirOwnWindowsAcrossCloseAndReopen() async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         let registry = AppWindowRegistry()
         let a = AppState(defaults: TestDefaults("command-a"), databaseBridge: DatabaseBridge(db: .createInMemory()))
         let b = AppState(defaults: TestDefaults("command-b"), databaseBridge: DatabaseBridge(db: .createInMemory()))
-        let first = mount(registry: registry, state: a, x: -18000)
-        let second = mount(registry: registry, state: b, x: -19000)
-        let foreign = NSWindow(
-            contentRect: NSRect(x: -20000, y: -19000, width: 100, height: 100),
-            styleMask: [.borderless], backing: .buffered, defer: false)
-        foreign.isReleasedWhenClosed = false
-        defer {
-            if first.isVisible { first.close() }
-            second.close()
-            foreign.close()
-        }
+        let first = try mount(registry: registry, state: a, x: -18000)
+        defer { close(first) }
+        let second = try mount(registry: registry, state: b, x: -19000)
+        defer { close(second) }
+        let foreign = makeWindow(frame: NSRect(x: -20000, y: -19000, width: 100, height: 100))
+        defer { close(foreign) }
 
         try await waitForOwner(a, in: first, registry: registry, stage: "first mount")
         try await waitForOwner(b, in: second, registry: registry, stage: "second mount")
@@ -57,15 +57,25 @@ struct AppWindowRegistrationTests {
 
         // Reopen the same NSWindow with the same host, not a fresh registration.
         if first.contentView !== retainedHost { first.contentView = retainedHost }
-        first.orderBack(nil)
-        try await waitForOwner(a, in: first, registry: registry, stage: "reopened without key focus")
+        try orderBackOffscreen(first)
+        try await waitForOwner(a, in: first, registry: registry, stage: "reopened through native visibility without key focus")
         #expect(registry.state(for: second) === b)
         first.close()
         #expect(registry.state(for: first) == nil)
         if first.contentView !== retainedHost { first.contentView = retainedHost }
-        first.makeKeyAndOrderFront(nil)
-        try await waitForOwner(a, in: first, registry: registry, stage: "same window reopened")
+        retainedHost.layoutSubtreeIfNeeded()
+        try #require(retainedHost.window === first)
+        try requireOffscreen(first)
+        #expect(!first.isVisible)
+        // Deliver the real observer's notification with an explicit synthetic
+        // event source. The wrong native window cannot recover this close lease.
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: foreign)
+        #expect(registry.state(for: first) == nil)
+        #expect(registry.state(for: second) === b)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: first)
+        try await waitForOwner(a, in: first, registry: registry, stage: "exact retained-window key notification")
         #expect(first.contentView === retainedHost)
+        #expect(!first.isKeyWindow && !first.isVisible, "Notification coverage is not a claim of physical focus")
         #expect(registry.state(for: second) === b)
         #expect(menu.perform(.showSearch, forKeyWindow: first))
         #expect(a.showSearch)
@@ -79,11 +89,10 @@ struct AppWindowRegistrationTests {
         let b = AppState(defaults: TestDefaults("undo-menu-b"), databaseBridge: DatabaseBridge(db: .createInMemory()))
         let windows = (0..<3).map { offset in
             let frame = NSRect(x: -18000 - CGFloat(offset) * 100, y: -19000, width: 100, height: 100)
-            let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            return window
+            return makeWindow(frame: frame)
         }
-        defer { windows.forEach { $0.close() } }
+        defer { windows.forEach { close($0) } }
+        for window in windows { try requireOffscreen(window) }
         let (first, second, foreign) = (windows[0], windows[1], windows[2])
         let old = registry.register(window: first, state: a)
         _ = registry.register(window: second, state: b)
@@ -115,12 +124,14 @@ struct AppWindowRegistrationTests {
     /// - Dependencies: ContinuousClock, Task.sleep, AppWindowRegistry.state.
     private func waitForOwner(_ state: AppState, in window: NSWindow,
                               registry: AppWindowRegistry, stage: String) async throws {
+        try requireOffscreen(window)
         let deadline = ContinuousClock.now + .seconds(4)
         while registry.state(for: window) !== state && ContinuousClock.now < deadline {
             window.contentView?.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
             try await Task.sleep(for: .milliseconds(15))
         }
+        try requireOffscreen(window)
         try #require(registry.state(for: window) === state,
                      """
                      Stage: \(stage); active=\(NSApp.isActive); keyWindowMatches=\(NSApp.keyWindow === window); \
@@ -132,19 +143,53 @@ struct AppWindowRegistrationTests {
     /// - Output: a window hosting exactly one SwiftUI registration view.
     /// - What: exercises the same hidden background view as the real scene mounting.
     /// - Dependencies: NSWindow, NSHostingView, AppWindowRegistration.
-    private func mount(registry: AppWindowRegistry, state: AppState, x: CGFloat) -> NSWindow {
+    private func mount(registry: AppWindowRegistry, state: AppState, x: CGFloat) throws -> NSWindow {
         let bounds = NSRect(x: x, y: -19000, width: 100, height: 100)
         let host = NSHostingView(rootView: Color.clear.background {
             AppWindowRegistration(registry: registry, state: state)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         })
-        let window = NSWindow(contentRect: bounds, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = makeWindow(frame: bounds)
         window.contentView = host
-        window.setFrameOrigin(bounds.origin)
-        window.orderBack(nil)
-        host.layoutSubtreeIfNeeded()
+        do {
+            try orderBackOffscreen(window)
+            host.layoutSubtreeIfNeeded()
+            return window
+        } catch {
+            close(window)
+            throw error
+        }
+    }
+
+    private func makeWindow(frame: NSRect) -> NSWindow {
+        let window = OffscreenWindow(contentRect: frame, styleMask: [.borderless],
+                                     backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.isExcludedFromWindowsMenu = true
+        window.ignoresMouseEvents = true
+        window.animationBehavior = .none
+        window.alphaValue = 0
+        window.setFrameOrigin(frame.origin)
         return window
+    }
+
+    private func requireOffscreen(_ window: NSWindow) throws {
+        try #require(!window.canBecomeKey && !window.canBecomeMain)
+        try #require(!window.isKeyWindow && !window.isMainWindow && window.alphaValue == 0)
+        try #require(!NSScreen.screens.contains { $0.frame.intersects(window.frame) })
+    }
+
+    private func orderBackOffscreen(_ window: NSWindow) throws {
+        try requireOffscreen(window)
+        window.orderBack(nil)
+        try requireOffscreen(window)
+    }
+
+    private func close(_ window: NSWindow) {
+        window.orderOut(nil)
+        window.close()
+        window.contentView = nil
     }
 }

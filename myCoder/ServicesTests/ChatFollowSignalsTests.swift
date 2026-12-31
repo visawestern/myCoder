@@ -185,13 +185,13 @@ extension ChatScrollBridgeInstanceTests {
         let chat = addScrollView(to: container,
                                  frame: NSRect(x: 0, y: 0, width: 400, height: 600),
                                  documentHeight: 3000)
-        activate(window)
         defer { closeWindow(window) }
-
-        ChatScrollBridge.shared.attach(from: chat.documentView!)
-        ChatScrollBridge.shared.lastUserScrollAt = nil
-        _ = ChatScrollBridge.shared.scrollBy(pixels: 100)
-        #expect(ChatScrollBridge.shared.lastUserScrollAt != nil)
-        resetBridge()
+        withFixtureWindow(window) {
+            ChatScrollBridge.shared.attach(from: chat.documentView!)
+            ChatScrollBridge.shared.lastUserScrollAt = nil
+            _ = ChatScrollBridge.shared.scrollBy(pixels: 100)
+            #expect(ChatScrollBridge.shared.lastUserScrollAt != nil)
+            resetBridge()
+        }
     }
 }

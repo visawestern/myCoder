@@ -12,23 +12,22 @@ import Testing
 struct LogBudgetCoverageTests {
 
     @Test("файлы всех писателей лежат под бюджетом папки логов приложения")
-    func everyWriterIsInsideAppBudget() {
+    func everyWriterIsInsideAppBudget() throws {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("log-budget-cover-\(UUID().uuidString)", isDirectory: true)
         let expected = LogBudget.appLogs(homeDirectory: home).key
+        let chatSink = ChatConsoleFileSink.appLogs(homeDirectory: home)
+        let chatFile = try #require(chatSink.logURL(sessionID: "chat-1"))
         let files = [
             StreamDiagnostics.diagnosticURL(channel: .sse, homeDirectory: home),
             StreamDiagnostics.diagnosticURL(channel: .agent, homeDirectory: home),
-            StorageAuditLog.logURL(homeDirectory: home)
+            StorageAuditLog.logURL(homeDirectory: home),
+            chatFile
         ]
+        #expect(Set(files.map(\.path)).count == files.count)
         for url in files {
             #expect(LogBudget.enclosing(url)?.key == expected, "\(url.lastPathComponent)")
         }
-        // Общий приёмник консоли чатов пишет в настоящую папку логов приложения.
-        let realHome = FileManager.default.homeDirectoryForCurrentUser
-        let chatFile = ChatConsoleFileSink.appLogs(homeDirectory: realHome).directory
-            .appendingPathComponent("chat-1.log")
-        #expect(LogBudget.enclosing(chatFile)?.key == LogBudget.appLogs(homeDirectory: realHome).key)
     }
 
     @Test("диагностика стрима без настройки бюджета: старый архив больше 50 МБ уходит при первой строке")

@@ -6,6 +6,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 import MyCoderTestSupport
+import MyCoderStorageTestSupport
 
 // ═══════════════════════════════════════════════════════════
 // FULL 135-POINT CHECKLIST — VERIFICATION TESTS
@@ -18,7 +19,7 @@ private func uid() -> String { UUID().uuidString }
 @MainActor
 @Suite("Part 1: DB (1-20)")
 struct DBTests {
-    let db = DatabaseManager.shared
+    let db = DatabaseManager(inMemory: true)
 
     @Test("1. SQLite 8+ tables") func t01() throws {
         let tables = try db.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").compactMap { $0.first as? String }
@@ -32,12 +33,24 @@ struct DBTests {
             #expect(defaults.string(forKey: "t2") == "x")
         }
     }
-    @Test("4. Cache dirs") func t04() {
-        let h = FileManager.default.homeDirectoryForCurrentUser
-        for d in [".mycoder/snapshots",".mycoder/apiKeyStore_fallback"] {
-            let p = h.appendingPathComponent(d); var isDir: ObjCBool = false
-            _ = FileManager.default.fileExists(atPath: p.path, isDirectory: &isDir)
-        }
+    @Test("4. Snapshot cache directory is created under the owned home") func t04() throws {
+        let home = try TestDatabaseScratch.directory("checklist-cache")
+        defer { TestDatabaseScratch.cleanup(home) }
+        let files = FileManager.default
+        let snapshots = MyCoderPaths.appDir(homeDirectory: home)
+            .appendingPathComponent("snapshots", isDirectory: true)
+        #expect(snapshots.path == home.appendingPathComponent(".mycoder/snapshots").path)
+        #expect(!files.fileExists(atPath: snapshots.path))
+        let manager = FileSnapshotManager(snapshotsBasePath: snapshots.path)
+        var isDirectory: ObjCBool = false
+        try #require(files.fileExists(atPath: snapshots.path, isDirectory: &isDirectory))
+        #expect(isDirectory.boolValue)
+
+        let original = home.appendingPathComponent("cache-fixture.txt")
+        let contents = Data("synthetic snapshot".utf8)
+        try contents.write(to: original)
+        let id = try manager.snapshotFile(at: original.path, operation: "edit", sessionId: "cache")
+        #expect(try Data(contentsOf: snapshots.appendingPathComponent(id).appendingPathComponent("original")) == contents)
     }
     @Test("5. MessageStore") func t05() { let s=MessageStore(); s.append(Message(id:"m5",role:.user,content:"H")); #expect(s.messages.count==1) }
     @Test("6. UserDefaults") func t06() throws {
@@ -189,10 +202,78 @@ struct TCTests {
         #expect(ToolCallPresentationLogic.argumentSections(from:"{\"a\":\"1\"}").count==1)
         #expect(ToolCallPresentationLogic.argumentSections(from:"plain").count==1)
     }
-    @Test("78-79. Snapshots") func t78() { _=FileSnapshotManager().listSnapshots() }
+    @Test("78-79. Snapshots list only the requested session") func t78() throws {
+        let home = try TestDatabaseScratch.directory("checklist-snapshot-list")
+        defer { TestDatabaseScratch.cleanup(home) }
+        let snapshots = MyCoderPaths.appDir(homeDirectory: home)
+            .appendingPathComponent("snapshots", isDirectory: true)
+        let manager = FileSnapshotManager(snapshotsBasePath: snapshots.path)
+        let file = home.appendingPathComponent("source.txt")
+        try Data("source".utf8).write(to: file)
+        #expect(manager.listSnapshots().isEmpty)
+
+        let first = try manager.snapshotFile(at: file.path, operation: "edit", sessionId: "first")
+        let second = try manager.snapshotFile(at: file.path, operation: "write", sessionId: "second")
+        #expect(Set(manager.listSnapshots().compactMap { $0["snapshotId"] as? String }) == [first, second])
+        let owned = try #require(manager.listSnapshots(sessionId: "first").first)
+        #expect(manager.listSnapshots(sessionId: "first").count == 1)
+        #expect(owned["snapshotId"] as? String == first)
+        #expect(owned["filePath"] as? String == file.path)
+        #expect(owned["operation"] as? String == "edit")
+        #expect(manager.listSnapshots(sessionId: "missing").isEmpty)
+    }
     @Test("80-82. Git") func t80() throws { #expect(try GitRepository.run(["version"],in:"/tmp").contains("git version")) }
     @Test("83-87. TerminalLine") func t83() { _=TerminalLine(text:"t",type:.command) }
-    @Test("88-92. Undo cleanup") func t88() { UndoRedoManager().cleanUp() }
+    @Test("88-92. Undo cleanup removes only expired synthetic snapshots") func t88() throws {
+        let home = try TestDatabaseScratch.directory("checklist-undo-cleanup")
+        defer { TestDatabaseScratch.cleanup(home) }
+        let files = FileManager.default
+        let snapshots = MyCoderPaths.appDir(homeDirectory: home)
+            .appendingPathComponent("snapshots", isDirectory: true)
+        let snapshotManager = FileSnapshotManager(snapshotsBasePath: snapshots.path)
+        let manager = UndoRedoManager(db: DatabaseManager(inMemory: true), snapshotManager: snapshotManager)
+        let file = home.appendingPathComponent("source.txt")
+        let contents = Data("keep the recent snapshot".utf8)
+        try contents.write(to: file)
+        let expired = try snapshotManager.snapshotFile(at: file.path, operation: "edit", sessionId: "s")
+        let recent = try snapshotManager.snapshotFile(at: file.path, operation: "edit", sessionId: "s")
+        let expiredFolder = snapshots.appendingPathComponent(expired, isDirectory: true)
+        let recentFolder = snapshots.appendingPathComponent(recent, isDirectory: true)
+        try files.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -8 * 86_400)],
+                                ofItemAtPath: expiredFolder.path)
+        #expect(manager.history(sessionId: "s").count == 2)
+
+        manager.cleanUp()
+
+        #expect(!files.fileExists(atPath: expiredFolder.path))
+        #expect(try Data(contentsOf: recentFolder.appendingPathComponent("original")) == contents)
+        #expect(manager.history(sessionId: "s").compactMap { $0["snapshotId"] as? String } == [recent])
+    }
+}
+
+/// All requests in the dedicated ephemeral session terminate in this fixture.
+private final class ChecklistHealthProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, url.scheme == "http", url.port == 8123,
+              url.path == "/global/health", url.query == nil,
+              request.httpMethod == "GET", request.value(forHTTPHeaderField: "Accept") == "application/json",
+              let host = url.host, ["checklist-healthy.invalid", "checklist-unhealthy.invalid"].contains(host),
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                             headerFields: ["Content-Type": "application/json"]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        let healthy = host == "checklist-healthy.invalid"
+        let body = "{\"healthy\":\(healthy),\"version\":\"fixture\"}"
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 // MARK: - PART 5 (Items 93-107): Провайдеры
@@ -209,7 +290,26 @@ struct ProvTests {
         #expect(m.isRequiredForOperation(.toolExecution))
         m.mode = .offline; #expect(!m.isRequiredForOperation(.toolExecution))
     }
-    @Test("96. Health") func t96() async { await MimoServeConnectionManager(client:MimoServeClient(host:"0",port:0)).checkAvailability() }
+    @Test("96. Health maps healthy and unhealthy HTTP responses without network access")
+    func t96() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ChecklistHealthProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        for healthy in [true, false] {
+            let host = healthy ? "checklist-healthy.invalid" : "checklist-unhealthy.invalid"
+            let client = MimoServeClient(host: host, port: 8123, session: session)
+            let manager = MimoServeConnectionManager(client: client)
+            manager.isConnected = !healthy
+            manager.connectionError = "old error"
+
+            await manager.checkAvailability()
+
+            #expect(manager.isConnected == healthy)
+            #expect(manager.connectionError == nil)
+            #expect(manager.lastConnectionAttempt != nil)
+        }
+    }
     @Test("97. UserDefaults") func t97() throws {
         try withTestDefaults("checklist-t97-api-key") { defaults in
             let keys = ProviderAPIKeyStore(defaultsSuiteName: defaults.suiteName)

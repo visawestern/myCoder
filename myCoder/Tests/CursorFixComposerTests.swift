@@ -11,22 +11,35 @@ import SwiftUI
 @MainActor
 final class CursorFixComposerTests: XCTestCase {
 
+    private final class UnorderedWindow: NSWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
     private func makeWindow() -> NSWindow {
         _ = NSApplication.shared
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 100),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
+        let frame = NSRect(x: -20_000, y: -20_000, width: 400, height: 100)
+        let window = UnorderedWindow(contentRect: frame, styleMask: [.borderless],
+                                     backing: .buffered, defer: false)
         // Swift owns these fixtures. AppKit's legacy close-time release would
         // race ARC and leave a transform animation retaining a closed window.
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.isExcludedFromWindowsMenu = true
+        window.ignoresMouseEvents = true
         window.animationBehavior = .none
+        window.setFrameOrigin(frame.origin)
+        assertUnordered(window)
         return window
     }
 
+    private func assertUnordered(_ window: NSWindow) {
+        XCTAssertFalse(window.isVisible || window.isKeyWindow || window.isMainWindow)
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) })
+    }
+
     private func closeWindow(_ window: NSWindow) {
+        assertUnordered(window)
         window.orderOut(nil)
         window.contentView = nil
         window.close()
@@ -45,92 +58,98 @@ final class CursorFixComposerTests: XCTestCase {
         }
         XCTAssertFalse(window.isReleasedWhenClosed, "ARC owns the fixture; close must not release it a second time")
         XCTAssertEqual(window.animationBehavior, .none, "Fixture windows must not leave transform animations on the next test's run loop")
+        assertUnordered(window)
     }
 
-    private func makeComposerTextView(in window: NSWindow) -> (ZeroInsetTextView, NSPoint) {
+    private func makeComposerTextView(in window: NSWindow) -> ZeroInsetTextView {
         let textView = ZeroInsetTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
         textView.isEditable = true
         textView.isSelectable = true
         window.contentView = textView
-        window.orderFront(nil)
-        window.displayIfNeeded()
-        // Точка в окне — по центру текстовой поверхности.
-        let point = NSPoint(x: 200, y: 50)
-        return (textView, point)
+        textView.layoutSubtreeIfNeeded()
+        assertUnordered(window)
+        return textView
     }
 
     func testComposerIsTextEditingAndPlainBackgroundIsNot() {
         let window = makeWindow()
         defer { closeWindow(window) }
 
-        // 1) Поле ввода: hitTest даёт text view → текстовая поверхность.
-        let textView = ZeroInsetTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
-        textView.isEditable = true
-        textView.isSelectable = true
-        window.contentView = textView
-        window.orderFront(nil)
-        window.displayIfNeeded()
-
+        // A genuine mounted NSTextView, not a synthetic role or cursor state.
+        let textView = makeComposerTextView(in: window)
         let center = NSPoint(x: 200, y: 50)
         XCTAssertNotNil(window.contentView?.hitTest(center))
-        XCTAssertTrue(
-            StuckCursorFix.isOverTextEditingView(at: center),
-            "поле ввода сообщения должно распознаваться как текстовая поверхность"
-        )
+        XCTAssertTrue(StuckCursorFix.textEditingViewUnderPointer(in: window, at: center) === textView)
         XCTAssertTrue(textView.isEditable)
         XCTAssertTrue(textView.isSelectable)
+        // Explicit nil never resolves the real mounted composer by ambient focus.
+        XCTAssertNil(StuckCursorFix.textEditingViewUnderPointer(in: nil, at: center))
 
-        // 2) Пустой фон: не текстовая поверхность.
+        // The same point in the same window, with a real non-text view.
         let background = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
         window.contentView = background
-        window.displayIfNeeded()
-        XCTAssertFalse(
-            StuckCursorFix.isOverTextEditingView(at: center),
-            "пустой фон не должен считаться текстовой поверхностью"
-        )
+        XCTAssertNil(StuckCursorFix.textEditingViewUnderPointer(in: window, at: center))
     }
 
     func testMonitorEnsuresIBeamOverTextSurface() {
         let window = makeWindow()
         defer { closeWindow(window) }
-
-        let textView = ZeroInsetTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
-        textView.isEditable = true
-        textView.isSelectable = true
-        window.contentView = textView
-        window.orderFront(nil)
-        window.displayIfNeeded()
-
+        _ = makeComposerTextView(in: window)
         let center = NSPoint(x: 200, y: 50)
-        // Принудительно ставим стрелку (имитация застрявшего состояния) — и
-        // монитор должен ВЕРНУТЬ I-beam над текстовой поверхностью, даже если
-        // курсор-ректы по какой-то причине не применились (центральная
-        // карточка пустого состояния).
-        NSCursor.arrow.set()
-        StuckCursorFix.restoreArrowIfStuck(at: center)
-        XCTAssertEqual(
-            NSCursor.current,
-            NSCursor.iBeam,
-            "над текстовой поверхностью должен гарантироваться I-beam"
-        )
+        // Exercise the actual monitor's decision with an explicit cursor value.
+        // Neither NSCursor.current nor .set() is used by this fixture.
+        XCTAssertEqual(StuckCursorFix.replacementCursor(in: window, at: center, current: .arrow), NSCursor.iBeam)
+        XCTAssertNil(StuckCursorFix.replacementCursor(in: window, at: center, current: .iBeam))
     }
 
     func testMonitorLeavesArrowOverPlainBackground() {
         let window = makeWindow()
         defer { closeWindow(window) }
+        window.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        let center = NSPoint(x: 200, y: 50)
+        XCTAssertNil(StuckCursorFix.replacementCursor(in: window, at: center, current: .arrow))
+        // Regression: the previously stuck I-beam must actually be restored.
+        XCTAssertEqual(StuckCursorFix.replacementCursor(in: window, at: center, current: .iBeam), NSCursor.arrow)
+        XCTAssertNil(StuckCursorFix.replacementCursor(in: window, at: center, current: .pointingHand))
+    }
 
+    @objc private func fixtureAction(_ sender: NSButton) {
+        XCTFail("A cursor decision must not invoke the mounted button's action")
+    }
+
+    private func hitBelongsToButton(_ background: NSView, point: NSPoint, button: NSButton) -> Bool {
+        var hit = background.hitTest(point)
+        while let view = hit {
+            if view === button { return true }
+            hit = view.superview
+        }
+        return false
+    }
+
+    func testMonitorRestoresPointingHandOverNativeAction() {
+        let window = makeWindow()
+        defer { closeWindow(window) }
         let background = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
         window.contentView = background
-        window.orderFront(nil)
-        window.displayIfNeeded()
+        let button = NSButton(title: "Fixture action", target: self, action: #selector(fixtureAction(_:)))
+        button.frame = NSRect(x: 130, y: 25, width: 140, height: 50)
+        button.isEnabled = true
+        background.addSubview(button)
+        background.layoutSubtreeIfNeeded()
+        let center = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        XCTAssertTrue(button.window === window)
+        XCTAssertTrue(hitBelongsToButton(background, point: center, button: button),
+                      "Native hit must be the actual button or its descendant")
+        XCTAssertEqual(StuckCursorFix.replacementCursor(in: window, at: center, current: .iBeam), NSCursor.pointingHand)
+        XCTAssertNil(StuckCursorFix.replacementCursor(in: window, at: center, current: .pointingHand))
 
-        let center = NSPoint(x: 200, y: 50)
-        NSCursor.arrow.set()
-        StuckCursorFix.restoreArrowIfStuck(at: center)
-        XCTAssertEqual(
-            NSCursor.current,
-            NSCursor.arrow,
-            "над пустым фоном стрелка не должна меняться"
-        )
+        button.isEnabled = false
+        XCTAssertTrue(hitBelongsToButton(background, point: center, button: button),
+                      "Disabled control must still exercise its native cursor policy")
+        XCTAssertEqual(StuckCursorFix.replacementCursor(in: window, at: center, current: .iBeam), NSCursor.arrow)
+        let blank = NSPoint(x: 30, y: 50)
+        XCTAssertTrue(background.hitTest(blank) === background)
+        XCTAssertEqual(StuckCursorFix.replacementCursor(in: window, at: blank, current: .iBeam), NSCursor.arrow)
+        assertUnordered(window)
     }
 }

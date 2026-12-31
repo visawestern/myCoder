@@ -1,7 +1,10 @@
 import Foundation
 import AppKit
 import Testing
+import MyCoderServices
+import MyCoderTestSupport
 @testable import myCoder
+@testable import MyCoderUI
 
 /// Покрытие `MyCoderAPIServer+Scroll`: чтение состояния скролла
 /// (`?samples=` — отсутствие, валидное, переполнение и мусор) и POST-действия
@@ -132,38 +135,66 @@ extension MyCoderAPIServerBrowserAPITests {
 
     // MARK: - прикреплённый настоящий scroll view
 
-    private func makeScrollFixture() throws -> (window: NSWindow, scrollView: NSScrollView) {
-        _ = NSApplication.shared // иначе NSApp == nil и window-scan молчит
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 700),
-            styleMask: [.titled], backing: .buffered, defer: false)
+    private final class UnorderedScrollWindow: NSWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
+    private func makeScrollFixture() throws -> (window: NSWindow, scrollView: NSScrollView,
+                                                  server: MyCoderAPIServer, bridge: ChatScrollBridge,
+                                                  defaults: TestDefaults) {
+        _ = NSApplication.shared
+        let frame = NSRect(x: -20_000, y: -20_000, width: 500, height: 700)
+        let window = UnorderedScrollWindow(contentRect: frame,
+                                            styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.isExcludedFromWindowsMenu = true
+        window.ignoresMouseEvents = true
         window.animationBehavior = .none
         let document = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 3000))
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 700))
         scrollView.documentView = document
         window.contentView = scrollView
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        window.displayIfNeeded()
-        return (window, scrollView)
+        window.setFrameOrigin(frame.origin)
+        // Use the real workspace composition so this native owner has its own
+        // bridge, not the old process-global diagnostic fallback.
+        let defaults = TestDefaults("api-scroll-window")
+        let process = MyCoderAppProcess(defaults: defaults, databaseBridge: DatabaseBridge(db: .createInMemory()))
+        let state = process.makeWorkspaceState()
+        let server = MyCoderAPIServer()
+        server.appStateProvider = { state }
+        let bridge = state.environment.chatScrollBridge
+        bridge.attach(from: document)
+        do {
+            try #require(bridge !== ChatScrollBridge.shared && bridge.resolvedScrollView() === scrollView)
+            try #require(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+            try #require(!NSScreen.screens.contains { $0.frame.intersects(window.frame) })
+            return (window, scrollView, server, bridge, defaults)
+        } catch {
+            closeFixture(window, server: server, bridge: bridge, defaults: defaults)
+            throw error
+        }
     }
 
-    private func closeFixture(_ window: NSWindow) {
+    private func closeFixture(_ window: NSWindow, server: MyCoderAPIServer, bridge: ChatScrollBridge,
+                              defaults: TestDefaults) {
+        #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+        bridge.detach()
+        bridge.anchorJumper = nil
+        server.appStateProvider = nil
         window.orderOut(nil)
         window.contentView = nil
         window.close()
-        ChatScrollBridge.shared.detach()
-        ChatScrollBridge.shared.anchorJumper = nil
+        defaults.removeDomain()
     }
 
     @Test("scroll GET: прикреплённое окно — ok=true и живая геометрия")
     func scrollStateAttached() async throws {
         let fixture = try makeScrollFixture()
-        defer { closeFixture(fixture.window) }
-        ChatScrollBridge.shared.attach(from: fixture.scrollView)
+        defer { closeFixture(fixture.window, server: fixture.server, bridge: fixture.bridge, defaults: fixture.defaults) }
 
-        let payload = BrowserAPIHarness.json(await scrollAPIServer.handleScroll())
+        let payload = BrowserAPIHarness.json(await fixture.server.handleScroll())
         #expect(payload["ok"] as? Bool == true)
         #expect(payload["attached"] as? Bool == true)
         #expect(payload["error"] == nil)
@@ -176,16 +207,15 @@ extension MyCoderAPIServerBrowserAPITests {
     @Test("scroll POST: прикреплённое окно — scrollBy/toTop/toBottom реально едут")
     func scrollPostAttachedActions() async throws {
         let fixture = try makeScrollFixture()
-        defer { closeFixture(fixture.window) }
-        ChatScrollBridge.shared.attach(from: fixture.scrollView)
+        defer { closeFixture(fixture.window, server: fixture.server, bridge: fixture.bridge, defaults: fixture.defaults) }
 
-        var payload = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+        var payload = BrowserAPIHarness.json(await fixture.server.handleScroll(
             body: #"{"action":"scrollBy","pixels":120}"#))
         #expect(payload["ok"] as? Bool == true)
         #expect(payload["moved"] is Bool)
         #expect(payload["appliedDelta"] is Double)
 
-        payload = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+        payload = BrowserAPIHarness.json(await fixture.server.handleScroll(
             body: #"{"action":"toBottom"}"#))
         #expect(payload["ok"] as? Bool == true)
         // После toBottom смещение ушло в максимально нижнюю точку.
@@ -193,7 +223,7 @@ extension MyCoderAPIServerBrowserAPITests {
         #expect(after?["offsetY"] is Double)
         #expect((after?["offsetY"] as? Double ?? 0) > 0)
 
-        payload = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+        payload = BrowserAPIHarness.json(await fixture.server.handleScroll(
             body: #"{"action":"toTop"}"#))
         #expect(payload["ok"] as? Bool == true)
         let top = (payload["after"] as? [String: Any])
@@ -203,17 +233,66 @@ extension MyCoderAPIServerBrowserAPITests {
     @Test("scroll POST: прикреплённое окно + jumper — toAnchor real ok")
     func scrollPostToAnchorAttached() async throws {
         let fixture = try makeScrollFixture()
-        defer { closeFixture(fixture.window) }
-        ChatScrollBridge.shared.attach(from: fixture.scrollView)
+        defer { closeFixture(fixture.window, server: fixture.server, bridge: fixture.bridge, defaults: fixture.defaults) }
         // Прыжок якоря — из SwiftUI-слоя; в тесте достаточно записи вызова.
         var jumped: [String] = []
-        ChatScrollBridge.shared.registerAnchorJumper { id, _ in jumped.append(id) }
+        fixture.bridge.registerAnchorJumper { id, _ in jumped.append(id) }
 
-        let payload = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+        let payload = BrowserAPIHarness.json(await fixture.server.handleScroll(
             body: #"{"action":"toAnchor","anchor":"m-7"}"#))
         #expect(payload["ok"] as? Bool == true)
         #expect(payload["anchor"] as? String == "m-7")
         #expect(jumped == ["m-7"])
+    }
+
+    @MainActor
+    private final class WheelRecorder {
+        var activations = 0
+        var warps: [CGPoint] = []
+        var deltas: [Int32] = []
+        var points: [CGPoint] = []
+        var pauses: [Int] = []
+        var mouseCalls = 0
+
+        var dispatch: ChatScrollPhysicalInputDispatch {
+            ChatScrollPhysicalInputDispatch(
+                activate: { self.activations += 1 },
+                warp: { self.warps.append($0) },
+                postWheel: { self.points.append($0); self.deltas.append($1) },
+                postMouse: { _, _, _ in self.mouseCalls += 1 },
+                pause: { self.pauses.append($0) }
+            )
+        }
+    }
+
+    @Test("scroll POST: real owned mounted scroll forwards wheel parameters to the scoped recorder")
+    func scrollPostWheelAttachedRecording() async throws {
+        let fixture = try makeScrollFixture()
+        defer { closeFixture(fixture.window, server: fixture.server, bridge: fixture.bridge, defaults: fixture.defaults) }
+        let recorder = WheelRecorder()
+        let rect = fixture.window.convertToScreen(fixture.scrollView.convert(fixture.scrollView.bounds, to: nil))
+        let point = CGPoint(x: rect.midX, y: (NSScreen.main?.frame.height ?? 0) - rect.midY)
+        let response = await ChatScrollWindowEffectScope.withFixtureAsync(window: fixture.window, input: recorder.dispatch) {
+            await fixture.server.handleScroll(body: #"{"action":"wheel","pixels":120,"direction":"up","times":3,"intervalMs":33}"#)
+        }
+        let payload = BrowserAPIHarness.json(response)
+        #expect(payload["ok"] as? Bool == true)
+        #expect(payload["queued"] as? Int == 3)
+        #expect(payload["pixelsPerEvent"] as? Int == 120)
+        #expect(payload["direction"] as? String == "up")
+        #expect(payload["intervalMs"] as? Int == 33)
+        #expect(payload["point"] as? [String: Double] == ["x": Double(point.x), "y": Double(point.y)])
+        let deadline = ContinuousClock.now + .seconds(1)
+        while recorder.pauses.count < 4 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(recorder.activations == 1)
+        #expect(recorder.warps == [point])
+        #expect(recorder.deltas == [-120, -120, -120])
+        #expect(recorder.points == [point, point, point])
+        #expect(recorder.pauses == [250, 33, 33, 33])
+        #expect(recorder.mouseCalls == 0)
+        #expect(fixture.scrollView.contentView.bounds.origin.y == 0)
     }
 
     @Test("scroll POST: неизвестное действие — unknown action")

@@ -37,33 +37,21 @@ struct ChatScrollBridgeInstanceTests {
         ChatScrollBridge.shared.lastCommand = nil
     }
 
-    /// Настоящее окно с контентом. Нужно веткам, которые ищут scroll view
-    /// через `NSApp.keyWindow` (bridge без probe).
+    /// Real mounted geometry, but no ordering or activation. The diagnostic
+    /// bridge receives only this window from the task-local fixture scope.
     func makeWindow(width: CGFloat = 500, height: CGFloat = 700) -> NSWindow {
-        _ = NSApplication.shared
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        return window
+        ChatScrollWindowTestFixture.make(width: width, height: height)
     }
 
-    /// Показать окно и сделать его ключевым, чтобы `NSApp.keyWindow`
-    /// указывал именно на фикстуру, а не на окно другого теста.
-    func activate(_ window: NSWindow) {
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        window.displayIfNeeded()
+    func withFixtureWindow(_ window: NSWindow, _ body: @MainActor () -> Void) {
+        window.contentView?.layoutSubtreeIfNeeded()
+        ChatScrollWindowTestFixture.expectUnordered(window)
+        ChatScrollWindowEffectScope.withFixture(window: window, body)
+        ChatScrollWindowTestFixture.expectUnordered(window)
     }
 
     func closeWindow(_ window: NSWindow) {
-        window.orderOut(nil)
-        window.contentView = nil
-        window.close()
+        ChatScrollWindowTestFixture.close(window)
     }
 
     /// Контейнер окна с вертикальными scroll view-кандидатами.
@@ -320,15 +308,15 @@ struct ChatScrollBridgeInstanceTests {
         // Без documentView — compactMap отбрасывает.
         let empty = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 300))
         container.addSubview(empty)
-        activate(window)
         defer { closeWindow(window) }
-
-        let candidates = ChatScrollBridge.shared.windowScrollViews()
-        #expect(candidates.count == 2)
-        #expect(candidates.first?.view === wide)
-        #expect(candidates.last?.view === narrow)
-        #expect(candidates.first?.documentHeight == 3000)
-        #expect((candidates.first?.area ?? 0) > (candidates.last?.area ?? 0))
+        withFixtureWindow(window) {
+            let candidates = ChatScrollBridge.shared.windowScrollViews()
+            #expect(candidates.count == 2)
+            #expect(candidates.first?.view === wide)
+            #expect(candidates.last?.view === narrow)
+            #expect(candidates.first?.documentHeight == 3000)
+            #expect((candidates.first?.area ?? 0) > (candidates.last?.area ?? 0))
+        }
     }
 
     @Test("resolvedScrollView: перепривязка с узкой панели на широкий чат")
@@ -342,16 +330,16 @@ struct ChatScrollBridgeInstanceTests {
         let wide = addScrollView(to: container,
                                  frame: NSRect(x: 220, y: 0, width: 400, height: 600),
                                  documentHeight: 3000)
-        activate(window)
         defer { closeWindow(window) }
+        withFixtureWindow(window) {
+            ChatScrollBridge.shared.attach(from: narrow.documentView!)
+            #expect(ChatScrollBridge.shared.scrollView === narrow)
 
-        ChatScrollBridge.shared.attach(from: narrow.documentView!)
-        #expect(ChatScrollBridge.shared.scrollView === narrow)
-
-        let resolved = ChatScrollBridge.shared.resolvedScrollView()
-        #expect(resolved === wide)
-        #expect(ChatScrollBridge.shared.scrollView === wide)
-        #expect(ChatScrollBridge.shared.monitoringSource == "window-scan")
-        resetBridge()
+            let resolved = ChatScrollBridge.shared.resolvedScrollView()
+            #expect(resolved === wide)
+            #expect(ChatScrollBridge.shared.scrollView === wide)
+            #expect(ChatScrollBridge.shared.monitoringSource == "window-scan")
+            resetBridge()
+        }
     }
 }

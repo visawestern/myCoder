@@ -10,41 +10,19 @@ import Testing
 /// «пустоту» (`isBlank` — однотонный/прозрачный кадр не считается успехом),
 /// запись PNG, `defaultURL`, guard'ы (нет окна/маленький размер).
 ///
-/// Фикстуры — НАСТОЯЩИЕ NSWindow/NSScrollView-паттерн (как в
-/// ChatScrollBridgeInstanceTests): cacheDisplay/layerRender/dataWithPDF
-/// исполняются по-настоящему, без стабов.
+/// Фикстуры — настоящие NSWindow/NSView без показа, фокуса или активации:
+/// cacheDisplay/layerRender/dataWithPDF рендерят реальные пиксели.
+/// Положительная проверка выбора окна в фокусе остаётся отдельно, по opt-in.
 @MainActor
 @Suite("AppWindowCapture — скриншот своего окна")
 struct AppWindowCaptureTests {
-
-    /// Вид, который рисует два цвета — не «blank».
-    private final class PaintedView: NSView {
-        override func draw(_ dirtyRect: NSRect) {
-            NSColor.systemBlue.setFill()
-            bounds.fill()
-            NSColor.systemYellow.setFill()
-            NSRect(x: 0, y: 0, width: bounds.width / 2, height: bounds.height / 2).fill()
-        }
-        override var isFlipped: Bool { false }
-    }
 
     private func makeWindow(
         width: CGFloat = 400, height: CGFloat = 300,
         content: NSView? = nil
     ) throws -> NSWindow {
-        _ = NSApplication.shared // иначе NSApp == nil и window-scan молчит
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.title = "Capture fixture"
-        let view = content ?? PaintedView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        view.autoresizingMask = [.width, .height]
-        window.contentView = view
-        window.makeKeyAndOrderFront(nil)
-        window.displayIfNeeded()
-        return window
+        try WindowCaptureTestFixture.make(width: width, height: height,
+                                         title: "Capture fixture", content: content)
     }
 
     // MARK: - guards
@@ -59,14 +37,14 @@ struct AppWindowCaptureTests {
     }
 
     @Test("capture: без окна и с крошечным видом — nil")
-    func captureGuards() {
-        #expect(AppWindowCapture.capture(window: nil) == nil)
-        let tiny = try? makeWindow(width: 1, height: 1)
-        if let tiny {
-            #expect(AppWindowCapture.capture(window: tiny) == nil)
-            tiny.orderOut(nil)
-            tiny.close()
-        }
+    func captureGuards() throws {
+        #expect(AppWindowCapture.captureResolvedWindow(nil) == nil)
+        let tiny = try makeWindow(width: 1, height: 1)
+        defer { WindowCaptureTestFixture.close(tiny) }
+        let content = try #require(tiny.contentView)
+        try #require(content.bounds.width <= 1 && content.bounds.height <= 1)
+        #expect(AppWindowCapture.captureResolvedWindow(tiny) == nil)
+        try WindowCaptureTestFixture.requireUnordered(tiny)
     }
 
     // MARK: - happy path
@@ -74,12 +52,12 @@ struct AppWindowCaptureTests {
     @Test("capture: окно с содержимым — Shot с методом и размерами")
     func capturePainted() throws {
         let window = try makeWindow()
-        defer {
-            window.orderOut(nil)
-            window.contentView = nil
-            window.close()
-        }
+        defer { WindowCaptureTestFixture.close(window) }
+        // Exercise the normal explicit-window entry, not a substitute capture provider.
+        try #require(AppWindowCapture.captureProvider == nil)
         let shot = try #require(AppWindowCapture.capture(window: window))
+        try WindowCaptureTestFixture.requireUnordered(window)
+        try WindowCaptureTestFixture.requireTwoColorPNG(shot.pngData, atLeast: 400, height: 300)
         #expect(shot.pngData.isEmpty == false)
         #expect(shot.width >= 400, "пиксели из rep: \(shot.width)")
         #expect(shot.height >= 300)
@@ -93,13 +71,10 @@ struct AppWindowCaptureTests {
     @Test("capture: пустой вид (без рисования) — isBlank рубит все стратегии → nil")
     func captureBlankView() throws {
         let window = try makeWindow(content: NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300)))
-        defer {
-            window.orderOut(nil)
-            window.contentView = nil
-            window.close()
-        }
+        defer { WindowCaptureTestFixture.close(window) }
         // Прозрачный/однотонный кадр: cacheDisplay→blank, pdf→blank.
-        #expect(AppWindowCapture.capture(window: window) == nil)
+        #expect(AppWindowCapture.captureResolvedWindow(window) == nil)
+        try WindowCaptureTestFixture.requireUnordered(window)
     }
 
     // MARK: - write / defaultURL
@@ -107,12 +82,10 @@ struct AppWindowCaptureTests {
     @Test("write: PNG на диск + atomic; невалитный путь — бросок")
     func writeShot() throws {
         let window = try makeWindow()
-        defer {
-            window.orderOut(nil)
-            window.contentView = nil
-            window.close()
-        }
-        let shot = try #require(AppWindowCapture.capture(window: window))
+        defer { WindowCaptureTestFixture.close(window) }
+        let shot = try #require(AppWindowCapture.captureResolvedWindow(window))
+        try WindowCaptureTestFixture.requireTwoColorPNG(shot.pngData, atLeast: 400, height: 300)
+        try WindowCaptureTestFixture.requireUnordered(window)
 
         let destination = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-shot-\(UUID().uuidString).png")

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import MyCoderCore
 
 /// Kills the stuck text-insertion cursor. On macOS a visited NSTextView (chat
 /// bubble, editable field) leaves the I-beam cursor active far beyond its own
@@ -41,6 +42,21 @@ package enum StuckCursorFix {
     /// - What: не вмешивается в текстовые вью, иначе возвращает стрелку, если застрял I-beam.
     /// - Dependencies: `textEditingView`, `hitViewUnderPointer`, `NSCursor`.
     package static func restoreArrowIfStuck(at location: NSPoint? = nil) {
+        // The default entry is the only OS cursor side effect. Autonomous
+        // tests exercise the same policy through an explicitly mounted view.
+        guard !TestRunDetector.isRunningTests else { return }
+        replacementCursor(in: topWindowUnderPointer(), at: location, current: NSCursor.current)?.set()
+    }
+
+    /// Determines the cursor transition for the exact native window and point.
+    ///
+    /// - Input: explicit window, window-local point (or nil), current cursor.
+    /// - Output: replacement cursor, or nil to leave it unchanged.
+    /// - What: hit-tests actual AppKit views; never reads or changes the system cursor.
+    /// - Dependencies: NSTextView, NSTextField, PathClickTextView, CursorHitLogic.
+    package static func replacementCursor(in window: NSWindow?, at location: NSPoint?,
+                                          current: NSCursor) -> NSCursor? {
+        let hit = hitViewUnderPointer(in: window, at: location)
         // Text-editing surfaces (an editable/selectable NSTextView or an
         // enabled NSTextField) own the I-beam natively (zeroInsetTextView
         // cursor rects + cursorUpdate). Never fight them: just make sure the
@@ -48,22 +64,15 @@ package enum StuckCursorFix {
         // Exception: a PathClickTextView with a clickable path/link under the
         // pointer must keep its pointing-hand cursor rect — forcing the I-beam
         // here would flicker between hand and text cursor on every mouse move.
-        if let editingView = textEditingViewUnderPointer(at: location) {
+        if let editingView = textEditingView(hit: hit) {
             if let pathView = editingView as? PathClickTextView,
                let location, pathView.canShowPointingHand(at: location) {
-                return
+                return nil
             }
-            if NSCursor.current != NSCursor.iBeam {
-                NSCursor.iBeam.set()
-            }
-            return
+            return current == NSCursor.iBeam ? nil : NSCursor.iBeam
         }
-        guard NSCursor.current == NSCursor.iBeam else { return }
-        if isOverActionView(at: location) {
-            NSCursor.pointingHand.set()
-        } else {
-            NSCursor.arrow.set()
-        }
+        guard current == NSCursor.iBeam else { return nil }
+        return isActionView(hit: hit) ? NSCursor.pointingHand : NSCursor.arrow
     }
 
     /// True when the deepest view under the pointer is a text surface that
@@ -84,8 +93,15 @@ package enum StuckCursorFix {
     /// - What: The deepest text-editing surface under the pointer (window-local coordinates, e.g. `event.locationInWindow`).
     /// - Dependencies: `NSPoint`, `NSView`
     package static func textEditingViewUnderPointer(at location: NSPoint?) -> NSView? {
-        guard let hit = hitViewUnderPointer(at: location) else { return nil }
-        return textEditingView(hit: hit)
+        textEditingViewUnderPointer(in: topWindowUnderPointer(), at: location)
+    }
+
+    /// - Input: explicitly selected native window and its local pointer position.
+    /// - Output: the text-editing view or nil.
+    /// - What: performs the same native hit test without selecting another window.
+    /// - Dependencies: hitViewUnderPointer, textEditingView.
+    package static func textEditingViewUnderPointer(in window: NSWindow?, at location: NSPoint?) -> NSView? {
+        textEditingView(hit: hitViewUnderPointer(in: window, at: location))
     }
 
     /// - Input: вью под курсором.
@@ -115,9 +131,19 @@ package enum StuckCursorFix {
     /// - What: True when the pointer sits on an accessible button. SwiftUI renders plain buttons without an NSButton, but it does publish the button accessibility role — use that to show the pointing hand instead of the arrow after a text view leaves its I-beam behind.
     /// - Dependencies: `NSPoint`, `NSView`, `CursorHitLogic.isAction`
     package static func isOverActionView(at location: NSPoint? = nil) -> Bool {
-        guard let hit = hitViewUnderPointer(at: location) else { return false }
-        var current: NSView? = hit
+        isActionView(hit: hitViewUnderPointer(in: topWindowUnderPointer(), at: location))
+    }
+
+    /// - Input: the native hit view, or nil.
+    /// - Output: whether the hit view or an ancestor is an enabled native button or has an actionable role.
+    /// - What: traverses only the hit view's ancestor chain; a disabled native button is not actionable.
+    /// - Dependencies: NSButton, NSView accessibilityRole and CursorHitLogic.
+    private static func isActionView(hit: NSView?) -> Bool {
+        var current = hit
         while let view = current {
+            // Native controls already expose their action state. Their AX role
+            // can be unavailable or delayed; it must not determine their cursor.
+            if let button = view as? NSButton { return button.isEnabled }
             let role = view.accessibilityRole()?.rawValue
             if CursorHitLogic.isAction(role: role, actionNames: []) { return true }
             current = view.superview
@@ -125,13 +151,12 @@ package enum StuckCursorFix {
         return false
     }
 
-    /// - Input: точка или nil.
-    /// - Output: вью под курсором или nil.
-    /// - What: находит окно под курсором и hit-test-ит contentView.
-    /// - Dependencies: `topWindowUnderPointer`.
-    private static func hitViewUnderPointer(at location: NSPoint?) -> NSView? {
-        guard let window = topWindowUnderPointer(),
-              let content = window.contentView else {
+    /// - Input: exact native window and local point, or nil for the live pointer.
+    /// - Output: deepest native view or nil.
+    /// - What: hit-tests only that window's content rather than choosing a sibling.
+    /// - Dependencies: NSView.hitTest.
+    private static func hitViewUnderPointer(in window: NSWindow?, at location: NSPoint?) -> NSView? {
+        guard let window, let content = window.contentView else {
             return nil
         }
         let local: NSPoint

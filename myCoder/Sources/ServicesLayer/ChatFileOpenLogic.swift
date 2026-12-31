@@ -45,6 +45,15 @@ package enum ChatFileOpenLogic {
     ///   пути разрешает от `projectRoot` (fallback — рабочая папка процесса).
     /// - Dependencies: `FileManager` (проверка существования).
     package static func resolveFilePath(_ token: String, projectRoot: String?) -> String? {
+        resolveFilePath(token, projectRoot: projectRoot, homeDirectory: nil)
+    }
+
+    /// - Input: file token, optional project root and optional explicit home directory.
+    /// - Output: standardized existing absolute path, or nil.
+    /// - What: resolves current-user tilde against the explicit home when provided.
+    ///   Named-user expansion remains available only in the ordinary system resolver.
+    /// - Dependencies: Foundation path resolution and FileManager.
+    package static func resolveFilePath(_ token: String, projectRoot: String?, homeDirectory: URL?) -> String? {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         // Хвостовая пунктуация (точка/запятая/скобка/кавычка) не является
         // частью имени файла — «App.swift.» → «App.swift».
@@ -60,7 +69,11 @@ package enum ChatFileOpenLogic {
             guard isBareName else { return nil }
         }
         var candidate = candidateRaw
-        if candidate.hasPrefix("~") {
+        if candidate == "~" || candidate.hasPrefix("~/") {
+            let home = homeDirectory?.path ?? ("~" as NSString).expandingTildeInPath
+            candidate = home + String(candidate.dropFirst())
+        } else if candidate.hasPrefix("~") {
+            guard homeDirectory == nil else { return nil }
             candidate = (candidate as NSString).expandingTildeInPath
         }
         if !candidate.hasPrefix("/") {

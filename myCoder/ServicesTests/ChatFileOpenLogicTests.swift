@@ -74,10 +74,28 @@ struct ChatFileOpenLogicTests {
         #expect(ChatFileOpenLogic.resolveFilePath("missing.md", projectRoot: root.path) == nil)
     }
 
-    @Test("Tilde paths expand to the home directory")
-    func tildeResolution() {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        #expect(ChatFileOpenLogic.resolveFilePath("~", projectRoot: nil) == home.path)
+    @Test("Tilde paths expand to the explicit fixture home before the project root")
+    func tildeResolution() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chat-open-home-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            do { try FileManager.default.removeItem(at: root) }
+            catch { Issue.record("Could not remove the isolated tilde fixture") }
+        }
+        let home = root.appendingPathComponent("home", isDirectory: true)
+        let project = root.appendingPathComponent("project", isDirectory: true)
+        let file = home.appendingPathComponent("docs/report.txt")
+        let decoy = project.appendingPathComponent("docs/report.txt")
+        for url in [file, decoy] {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("fixture".utf8).write(to: url)
+        }
+
+        #expect(ChatFileOpenLogic.resolveFilePath("~", projectRoot: project.path, homeDirectory: home) == home.path)
+        #expect(ChatFileOpenLogic.resolveFilePath("~/docs/report.txt.", projectRoot: project.path, homeDirectory: home) == file.path)
+        #expect(ChatFileOpenLogic.resolveFilePath("docs/report.txt", projectRoot: project.path, homeDirectory: home) == decoy.path)
+        #expect(ChatFileOpenLogic.resolveFilePath("~/docs/missing.txt", projectRoot: project.path, homeDirectory: home) == nil)
+        #expect(ChatFileOpenLogic.resolveFilePath("~another-account/docs/report.txt", projectRoot: project.path, homeDirectory: home) == nil)
     }
 
     @Test("Default application is ordered first without duplicates")
