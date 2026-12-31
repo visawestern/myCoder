@@ -91,21 +91,22 @@ extension StorageSettingsView {
                 .padding(10)
                 .background(Color.mimo.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
-            let active = ProjectRegistryLogic.active(projectEntries)
-            let archived = ProjectRegistryLogic.archived(projectEntries)
-            let orphans = ProjectRegistryLogic.orphaned(projectEntries)
+            let active = projectAdminRows.filter { !$0.entry.isArchived }
+                .sorted { $0.entry.lastOpenedAt > $1.entry.lastOpenedAt }
+            let archived = projectAdminRows.filter { $0.entry.isArchived }
+            let orphans = projectAdminRows.filter { !FileManager.default.fileExists(atPath: $0.entry.path) }
             if active.isEmpty && archived.isEmpty && orphans.isEmpty {
                 Text(L.t(AppLocalizationKey.locProjectsRegisteredYet))
                     .interfaceFont(size: 12).foregroundColor(Color.mimo.textMuted)
             }
-            ForEach(active) { entry in
-                projectRow(entry, archived: false)
+            ForEach(active) { row in
+                projectRow(row, archived: false)
             }
             if !archived.isEmpty {
                 Text(L.t(AppLocalizationKey.locArchived))
                     .interfaceFont(size: 11, weight: .semibold).foregroundColor(Color.mimo.textMuted)
-                ForEach(archived) { entry in
-                    projectRow(entry, archived: true)
+                ForEach(archived) { row in
+                    projectRow(row, archived: true)
                 }
             }
             if !orphans.isEmpty {
@@ -113,8 +114,8 @@ extension StorageSettingsView {
                 // are shown explicitly, with "Find new path" (relink) or "Delete record".
                 Text(L.t(AppLocalizationKey.locOrphanedPathMissing))
                     .interfaceFont(size: 11, weight: .semibold).foregroundColor(Color.mimo.warning)
-                ForEach(orphans) { entry in
-                    orphanRow(entry)
+                ForEach(orphans) { row in
+                    orphanRow(row.entry)
                 }
             }
         }
@@ -182,8 +183,9 @@ extension StorageSettingsView {
     /// - Output: строка проекта с иконкой и меню действий.
     /// - What: показывает имя/путь и кнопки экспорта, архивации и удаления.
     /// - Dependencies: `ProjectRegistryEntry`.
-    package func projectRow(_ entry: ProjectRegistryEntry, archived: Bool) -> some View {
-        HStack(spacing: 8) {
+    package func projectRow(_ row: WindowProjectRemoteTargetSettingsRow, archived: Bool) -> some View {
+        let entry = row.entry
+        return HStack(spacing: 8) {
             Image(systemName: archived ? "archivebox" : "folder")
                 .interfaceFont(size: 11).foregroundColor(Color.mimo.textMuted)
             VStack(alignment: .leading, spacing: 1) {
@@ -199,6 +201,9 @@ extension StorageSettingsView {
                 Button(L.t(AppLocalizationKey.locArchive)) { mutateProjects { ProjectRegistryLogic.archive(id: entry.id, at: Date(), in: $0) } }
                     .interfaceFont(size: 11).buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.textSecondary)
                     .help(L.t(AppLocalizationKey.locArchive))
+                ProjectRemoteTargetAdminLauncher(row: row,
+                    database: { appState.databaseBridge }, language: { appState.appLanguage },
+                    deletionInProgress: $deletionInProgress, editor: $remoteTargetEditor)
             }
             Button(action: {
                 requestProjectDeletion(entry)
@@ -338,7 +343,7 @@ extension StorageSettingsView {
     /// - What: перечитывает реестр проектов.
     /// - Dependencies: `WindowProjectRegistry`.
     package func loadProjectEntries() {
-        projectEntries = projectRegistry.entries()
+        projectAdminRows = WindowProjectRemoteTargetSettingsRow.load(database: appState.databaseBridge)
     }
 
     /// - Input: преобразователь списка записей.

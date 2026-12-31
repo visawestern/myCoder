@@ -6,11 +6,11 @@ import MyCoderStorageTestSupport
 
 @Suite("Ordinary compaction v16 migration and backup boundary", .serialized)
 struct OrdinaryCompactionMigrationTests {
-    @Test("Fresh v16 has exact archive namespace and no inferred history")
+    @Test("Fresh current schema has exact v16 archive namespace and no inferred history")
     func fresh() throws {
         let db = DatabaseManager.createInMemory()
         let sql = try #require(db.db)
-        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 16)
+        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == Int64(DatabaseManager.schemaVersion))
         try OrdinaryWireLedgerSchema.verify(on: sql)
         try OrdinaryCompactionArchiveSchema.verify(on: sql)
         #expect(try sql.scalar("SELECT COUNT(*) FROM ordinary_compaction_archive") as? Int64 == 0)
@@ -115,6 +115,9 @@ struct OrdinaryCompactionMigrationTests {
         do {
             let sql = try #require(db.db)
             before = try raw(sql)
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
+            try sql.run("DELETE FROM schema_version WHERE version>16")
+            try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(16,1704067200)")
             try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
         }
         db.disconnectForReset()
@@ -153,6 +156,7 @@ struct OrdinaryCompactionMigrationTests {
 
     private func downgradeFixtureToV15(_ sql: Connection) throws {
         try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
+        try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
         try sql.run("DELETE FROM schema_version WHERE version>15")
         try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(15,1704067200)")
         try OrdinaryWireLedgerSchema.verify(on: sql)
@@ -168,7 +172,7 @@ struct OrdinaryCompactionMigrationTests {
     private func assertV16(_ db: DatabaseManager, before: [String], backup: URL) throws {
         #expect(db.startupReadReceipt != nil)
         let sql = try #require(db.db)
-        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 16)
+        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == Int64(DatabaseManager.schemaVersion))
         try OrdinaryWireLedgerSchema.verify(on: sql)
         try OrdinaryCompactionArchiveSchema.verify(on: sql)
         #expect(try sql.scalar("SELECT COUNT(*) FROM ordinary_compaction_archive") as? Int64 == 0)

@@ -87,18 +87,28 @@ package enum MigrationBackupValidation {
         verifyStandalone(url, deadline: deadline, maximumBytes: nil, requireOrdinaryV15: true)
     }
 
+    /// - Input: Canonical pre-v17 backup and cooperative monotonic deadline.
+    /// - Output: True for a verified standalone stamped v16 predecessor, without target registry.
+    /// - What: verify exact wire and compaction namespaces plus original backup safeguards.
+    /// - Dependencies: verifyStandalone and both authoritative ordinary schema definitions.
+    static func canReuseOrdinaryV16Predecessor(_ url: URL, deadline: UInt64) -> Bool {
+        verifyStandalone(url, deadline: deadline, maximumBytes: nil, requireOrdinaryV16: true)
+    }
+
     /// - Input: candidate URL, monotonic deadline, optional size limit and numbered predecessor requirement.
     /// - Output: true if a complete structural check succeeds on the original file.
     /// - What: checks rollback mode, absence of sidecars and a read-only SQLite connection.
     /// - Dependencies: regularStamp, hasNoSidecars, verifySQLite.
     private static func verifyStandalone(_ url: URL, deadline: UInt64, maximumBytes: UInt64?,
-                                         requireOrdinaryV14: Bool = false, requireOrdinaryV15: Bool = false) -> Bool {
+                                         requireOrdinaryV14: Bool = false, requireOrdinaryV15: Bool = false,
+                                         requireOrdinaryV16: Bool = false) -> Bool {
         guard DispatchTime.now().uptimeNanoseconds < deadline,
               isCanonicalFilePath(url), let before = regularStamp(url),
               before.bytes >= 100, maximumBytes.map({ before.bytes <= $0 }) ?? true,
               hasNoSidecars(url), readJournalHeader(url, expecting: before),
               verifySQLite(url, deadline: deadline, requireOrdinaryV14: requireOrdinaryV14,
-                           requireOrdinaryV15: requireOrdinaryV15) else { return false }
+                           requireOrdinaryV15: requireOrdinaryV15,
+                           requireOrdinaryV16: requireOrdinaryV16) else { return false }
         return isCanonicalFilePath(url) && regularStamp(url) == before && hasNoSidecars(url)
             && DispatchTime.now().uptimeNanoseconds < deadline
     }
@@ -189,7 +199,7 @@ package enum MigrationBackupValidation {
     /// - What: uses a no-follow read-only connection; never checkpoints, repairs or migrates.
     /// - Dependencies: SQLite C API, DispatchTime, readScalar.
     private static func verifySQLite(_ url: URL, deadline: UInt64, requireOrdinaryV14: Bool,
-                                     requireOrdinaryV15: Bool) -> Bool {
+                                     requireOrdinaryV15: Bool, requireOrdinaryV16: Bool) -> Bool {
         #if canImport(SQLite3) || canImport(SQLiteSwiftCSQLite)
         guard DispatchTime.now().uptimeNanoseconds < deadline else { return false }
         var db: OpaquePointer?
@@ -222,6 +232,7 @@ package enum MigrationBackupValidation {
                     else { return false }
                 } catch { return false }
             }
+            if requireOrdinaryV16, !matchesOrdinaryV16Predecessor(db) { return false }
             return readScalar(db, "PRAGMA quick_check(1)") == "ok"
         }
         #else
@@ -230,6 +241,21 @@ package enum MigrationBackupValidation {
     }
 
     #if canImport(SQLite3) || canImport(SQLiteSwiftCSQLite)
+    /// - Input: existing no-follow read-only SQLite backup connection.
+    /// - Output: true only for the exact v16 remote-registry predecessor.
+    /// - What: reject wrong stamps, altered ordinary objects, or any preinstalled remote registry.
+    /// - Dependencies: readScalar and authoritative wire/archive definitions.
+    private static func matchesOrdinaryV16Predecessor(_ db: OpaquePointer) -> Bool {
+        guard readScalar(db, "SELECT COALESCE(MAX(version),0) FROM schema_version") == "16",
+              readScalar(db, "SELECT COUNT(*) FROM main.sqlite_schema WHERE name='project_remote_target' OR name GLOB 'project_remote_target_*'") == "0"
+        else { return false }
+        do {
+            let wireSQL = try OrdinaryWireLedgerSchema.verifiedBackupSchemaSQL()
+            let archiveSQL = try OrdinaryCompactionArchiveSchema.verifiedBackupSchemaSQL()
+            return readScalar(db, wireSQL) == "1" && readScalar(db, archiveSQL) == "1"
+        } catch { return false }
+    }
+
     /// - Input: read-only candidate connection.
     /// - Output: whether the initial chat tables and their stable columns exist.
     /// - What: checks original names, declared types and primary keys without reading rows;

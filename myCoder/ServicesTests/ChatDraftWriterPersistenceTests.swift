@@ -177,6 +177,115 @@ struct ChatDraftWriterPersistenceTests {
         #expect(logs.withLock { $0.count == 1 && !$0[0].contains("sensitive") })
     }
 
+    private enum ComposerResetRace: CaseIterable, Sendable {
+        case sameHandleABA, failedResetReenabled
+    }
+
+    @Test("Paused committed composer clear cannot cross a reset even when the same handle and all physical owner bytes recur",
+          arguments: ComposerResetRace.allCases)
+    private func committedComposerResetGeneration(scenario: ComposerResetRace) throws {
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
+        let connection = try #require(db.db)
+        let root = "/synthetic/composer-reset"
+        let sessionID = "synthetic-reset-composer-session"
+        let stableID = "0D7614DC-4539-431F-97A4-306B4E859A5E"
+        let snapshot = ChatDraftWriter.Snapshot(text: "Exact repeated authored draft",
+            attachmentsJSON: "Exact repeated attachment bytes")
+        try seedComposerResetOwner(db: db, connection: connection, root: root, sessionID: sessionID,
+            stableID: stableID, snapshot: snapshot)
+        let generation = try #require(db.startupReadReceipt)
+        let scope = try db.readOrdinaryHistoryScope(sessionID: sessionID, expectedDirectory: root,
+            expectedGeneration: generation)
+        let owner = try db.captureComposerLaunchStorage(scope: scope, workspaceRoot: root,
+            expectedGeneration: generation)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: root))
+        _ = try bridge.commitNewQueuedHuman(Message(role: .user, content: "Original committed human"),
+            scope: scope, composerOwner: owner)
+        let queue = DispatchQueue(label: "synthetic.composer.reset-generation")
+        let writer = ChatDraftWriter(database: db, queue: queue)
+        #expect(writer.load(sessionID: sessionID) == snapshot)
+        queue.suspend()
+        var resumed = false
+        defer { if !resumed { queue.resume() } }
+        writer.replaceCommittedComposerDraft(sessionID: sessionID, owner: owner,
+            expected: [snapshot], replacement: .init())
+        switch scenario {
+        case .sameHandleABA:
+            try db.reset()
+            try seedComposerResetOwner(db: db, connection: connection, root: root, sessionID: sessionID,
+                stableID: stableID, snapshot: snapshot)
+            let replacementGeneration = try #require(db.startupReadReceipt)
+            #expect(replacementGeneration != generation)
+            let replacementScope = try db.readOrdinaryHistoryScope(sessionID: sessionID, expectedDirectory: root,
+                expectedGeneration: replacementGeneration)
+            #expect(replacementScope.owner == scope.owner)
+            #expect(try db.getMessagesBySession(sessionId: sessionID).isEmpty)
+        case .failedResetReenabled:
+            // Failure before the first DROP must still retire the old generation.
+            // Re-enable SQL writes before draining so query_only cannot mask a bug.
+            try connection.execute("PRAGMA query_only=ON")
+            #expect(throws: (any Error).self) { try db.reset() }
+            try connection.execute("PRAGMA query_only=OFF")
+            #expect(db.startupReadReceipt == nil)
+            #expect(try db.getMessagesBySession(sessionId: sessionID).count == 1)
+        }
+        #expect(db.db === connection)
+        #expect(throws: (any Error).self) { try db.isComposerLaunchStorageCurrent(owner) }
+        queue.resume()
+        resumed = true
+        queue.sync {}
+        let retained = try db.getSessionDraft(sessionId: sessionID)
+        #expect(retained.text == snapshot.text && retained.attachmentsJSON == snapshot.attachmentsJSON)
+        #expect(writer.load(sessionID: sessionID) == snapshot)
+        #expect(!writer.hasFailedWrite(sessionID: sessionID), "No ownerless retry is installed for a denied cleanup")
+
+        // A verified fresh reset/owner must clear successfully; this is not a
+        // blanket prohibition or a permanently broken writer after reset.
+        if scenario == .failedResetReenabled {
+            try db.reset()
+            try seedComposerResetOwner(db: db, connection: connection, root: root, sessionID: sessionID,
+                stableID: stableID, snapshot: snapshot)
+        }
+        let freshGeneration = try #require(db.startupReadReceipt)
+        let freshScope = try db.readOrdinaryHistoryScope(sessionID: sessionID, expectedDirectory: root,
+            expectedGeneration: freshGeneration)
+        let fresh = try db.captureComposerLaunchStorage(scope: freshScope, workspaceRoot: root,
+            expectedGeneration: freshGeneration)
+        try #require(try db.isComposerLaunchStorageCurrent(fresh))
+        #expect(freshGeneration != generation && fresh != owner)
+        _ = try bridge.commitNewQueuedHuman(Message(role: .user, content: "Fresh committed human"),
+            scope: freshScope, composerOwner: fresh)
+        writer.replaceCommittedComposerDraft(sessionID: sessionID, owner: fresh,
+            expected: [snapshot], replacement: .init())
+        queue.sync {}
+        let cleared = try db.getSessionDraft(sessionId: sessionID)
+        #expect(cleared.text == nil && cleared.attachmentsJSON == nil)
+        #expect(try db.getMessagesBySession(sessionId: sessionID).map(\.content) == ["Fresh committed human"])
+    }
+
+    /// - Input: exact isolated in-memory manager, same physical fixture IDs and saved draft.
+    /// - Output: recreated owner with deterministic rowids, creation stamps and byte-identical stored identity.
+    /// - What: isolate generation as the single differing Composer witness value after reset.
+    /// - Dependencies: actual registered project/session inserts and the caller's synthetic connection.
+    private func seedComposerResetOwner(db: DatabaseManager, connection: Connection, root: String,
+        sessionID: String, stableID: String, snapshot: ChatDraftWriter.Snapshot) throws {
+        try db.insertProject(id: root, name: "Synthetic reset project", path: root, stableId: stableID)
+        try db.insertSession(id: sessionID, projectId: root, title: "Synthetic reset chat", directory: root)
+        try connection.run("UPDATE main.projects SET rowid=41,created_at=101 WHERE id=? COLLATE BINARY", root)
+        try connection.run("UPDATE main.sessions SET rowid=42,created_at=102 WHERE id=? COLLATE BINARY", sessionID)
+        try #require(try connection.scalar("""
+            SELECT COUNT(*) FROM main.projects WHERE rowid=41 AND created_at=101 AND id=? COLLATE BINARY
+            AND path=? COLLATE BINARY AND stable_id=? COLLATE BINARY AND archived_at IS NULL
+            """, root, root, stableID) as? Int64 == 1)
+        try #require(try connection.scalar("""
+            SELECT COUNT(*) FROM main.sessions WHERE rowid=42 AND created_at=102 AND id=? COLLATE BINARY
+            AND project_id=? COLLATE BINARY AND directory=? COLLATE BINARY AND is_archived=0
+            """, sessionID, root, root) as? Int64 == 1)
+        try #require(try db.setSessionDraft(sessionId: sessionID, text: snapshot.text,
+            attachmentsJSON: snapshot.attachmentsJSON))
+    }
+
     private final class Fixture {
         let directory: URL
         let database: DatabaseManager

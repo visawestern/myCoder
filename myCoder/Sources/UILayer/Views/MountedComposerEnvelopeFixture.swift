@@ -229,7 +229,9 @@ package enum MountedComposerEnvelopeFixture {
         let preResetBinding = panel.draftTextEditingBinding
         let before = MountedLocalComposerFixture.Draft(panel: panel)
         do { try bridge.db.reset() } catch { return nil }
-        guard let afterStorage = bridge.db.localCommandStorageStamp(expectedGeneration: beforeStorage.generation),
+        guard bridge.db.localCommandStorageStamp(expectedGeneration: beforeStorage.generation) == nil,
+              let generation = bridge.db.startupReadReceipt, generation != beforeStorage.generation,
+              let afterStorage = bridge.db.localCommandStorageStamp(expectedGeneration: generation),
               afterStorage != beforeStorage else { return nil }
         preResetBinding.wrappedValue = "Retired storage editor cannot replace the synthetic draft"
         let denied = panel.pendingDraftHydration == read && panel.unresolvedDraftHydration == read

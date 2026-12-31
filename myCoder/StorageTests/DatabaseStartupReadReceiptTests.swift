@@ -57,6 +57,26 @@ struct DatabaseStartupReadReceiptTests {
         manager.disconnectForReset()
     }
 
+    @Test("Same-handle reset revokes generation before a failing teardown; only verified retry remints it")
+    func failedResetRetiresPreparedReceipt() throws {
+        let manager = DatabaseManager.createInMemory()
+        let connection = try #require(manager.db)
+        let original = try #require(manager.startupReadReceipt)
+        try connection.execute("PRAGMA query_only=ON")
+        #expect(throws: (any Error).self) { try manager.reset() }
+        #expect(manager.db === connection)
+        #expect(manager.startupReadReceipt == nil)
+        #expect(manager.localCommandStorageStamp(expectedGeneration: original) == nil)
+        try connection.execute("PRAGMA query_only=OFF")
+        try manager.reset()
+        let renewed = try #require(manager.startupReadReceipt)
+        #expect(manager.db === connection)
+        #expect(renewed != original)
+        #expect(manager.localCommandStorageStamp(expectedGeneration: original) == nil)
+        #expect(manager.localCommandStorageStamp(expectedGeneration: renewed) != nil)
+        try DatabaseStartupReadVerification.verify(connection, schemaVersion: DatabaseManager.schemaVersion)
+    }
+
     @Test("Matching schema version and named search table do not conceal an invalid search index")
     func ordinaryTableCannotPassForSearchIndex() throws {
         let scratch = try TestDatabaseScratch.directory("bad-search-startup")

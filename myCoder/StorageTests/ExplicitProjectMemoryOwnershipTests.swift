@@ -48,8 +48,10 @@ struct ExplicitProjectMemoryOwnershipTests {
         try db.reset() // This database exists only in memory.
         try seed()
         #expect(db.db === connection)
-        #expect(db.startupReadReceipt == generation)
-        #expect(db.localCommandStorageStamp(expectedGeneration: generation) != written)
+        let current = try #require(db.startupReadReceipt)
+        #expect(current != generation)
+        #expect(db.localCommandStorageStamp(expectedGeneration: generation) == nil)
+        #expect(db.localCommandStorageStamp(expectedGeneration: current) != written)
         #expect(try db.saveExplicitProjectMemory(changed, scope: own, expectedStorage: written) == nil)
         #expect(try store.all() == [note])
     }

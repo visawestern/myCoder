@@ -38,7 +38,7 @@ package final class DatabaseManager: @unchecked Sendable {
     package static let shared = DatabaseManager()
     
     /// Current schema version — increment when tables change
-    package static let schemaVersion: Int = 16
+    package static let schemaVersion: Int = 17
 
     /// Охраняет `connectionStorage` и подтверждение именно этой связи.
     /// Без замка чтение `db` в одном потоке и
@@ -80,6 +80,31 @@ package final class DatabaseManager: @unchecked Sendable {
             return startupReadReceiptStorage
         }
     }
+    /// - Input: exact connection retained under the lifecycle lock before full reset.
+    /// - Output: no prepared generation remains for that connection, or throws on substitution.
+    /// - What: prevent old reads/admission receipts from crossing schema teardown.
+    /// - Dependencies: connectionLock and exact connection identity.
+    func invalidatePreparedReceiptForReset(on connection: Connection) throws {
+        try connectionLock.withLock {
+            guard connectionStorage === connection else { throw DatabaseError.notInitialized }
+            startupReadReceiptStorage = nil
+        }
+    }
+
+    /// - Input: exact same connection after successful full schema recreation.
+    /// - Output: a fresh verified prepared generation, or throws without publishing authority.
+    /// - What: never reissue the old generation; verify schema and reads before publication.
+    /// - Dependencies: DatabaseStartupReadVerification and connectionLock.
+    func publishPreparedReceiptAfterReset(on connection: Connection) throws {
+        try DatabaseStartupReadVerification.verify(connection, schemaVersion: Self.schemaVersion)
+        let receipt = DatabaseStartupReadReceipt()
+        try connectionLock.withLock {
+            guard connectionStorage === connection, startupReadReceiptStorage == nil
+            else { throw DatabaseError.notInitialized }
+            startupReadReceiptStorage = receipt
+        }
+    }
+
     package let dbPath: String
     package let isInMemory: Bool
     package let queue = DispatchQueue(label: "com.mimo.database", qos: .userInitiated)

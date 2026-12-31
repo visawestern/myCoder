@@ -14,7 +14,9 @@ package struct StorageSettingsView: View {
     @State package var pendingResetScope: StorageResetScope = .appCacheOnly
     @State package var archiveDays: Double = 7
     @State package var deleteDays: Double = 30
-    @State package var projectEntries: [ProjectRegistryEntry] = []
+    @State var projectAdminRows: [WindowProjectRemoteTargetSettingsRow] = []
+    package var projectEntries: [ProjectRegistryEntry] { projectAdminRows.map(\.entry) }
+    @State var remoteTargetEditor: ProjectRemoteTargetEditorSession?
     @State package var projectDeletionAdmission = ProjectDeletionAdmission()
     // Quota status (plan Раздел 8 п.50): informative warning when the sum of all
     // per-project DBs crosses the threshold — never blocks, always suggests.
@@ -221,6 +223,9 @@ package struct StorageSettingsView: View {
             } message: {
                 Text(deletionNotice?.message ?? "")
             }
+        }
+        .sheet(item: $remoteTargetEditor, onDismiss: loadProjectEntries) { editor in
+            ProjectRemoteTargetEditorSheet(session: editor)
         }
         .onAppear(perform: refreshStats)
         .onDisappear {

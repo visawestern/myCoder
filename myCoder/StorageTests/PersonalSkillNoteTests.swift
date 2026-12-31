@@ -98,6 +98,7 @@ struct PersonalSkillNoteTests {
             try sql.execute("DROP TABLE main.versioned_skill_shelf_hidden")
             try sql.execute("DROP TABLE main.versioned_skill_shelf_state")
             try sql.execute("DROP TABLE main.personal_skill_note")
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>12")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(12,1704067200)")
         }
@@ -165,7 +166,10 @@ struct PersonalSkillNoteTests {
                                                              expectedGeneration: generation).summaries.first)
         try db.reset()
         let current = try #require(db.startupReadReceipt)
-        #expect(current == generation) // same-connection reset does not rotate startup receipt
+        #expect(current != generation)
+        #expect(throws: PersonalSkillNoteError.unavailable) {
+            _ = try db.readPersonalSkillNote(old, expectedGeneration: generation)
+        }
         let next = try #require(PersonalSkillNoteInput(title: old.title, text: "Second personal text"))
         try db.savePersonalSkillNote(next, replacing: nil, expectedGeneration: current)
         let fresh = try #require(try db.listPersonalSkillNotes(query: "", beforeID: nil,

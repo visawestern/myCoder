@@ -86,6 +86,17 @@ final class StorageResetCrashTests: XCTestCase {
         try db.insertSession(id: "fixture-chat", projectId: workspace.id, title: "Keep", directory: sandbox.path)
         _ = try db.loadOrInitializeInterfaceLayout()
         let layout = try db.updateInterfaceLayout(.sidebar, width: 315)
+        // Passive metadata is part of the shared application database, not a cache.
+        let remoteProjectPath = sandbox.appendingPathComponent("remote-project").path
+        try db.insertProject(id: remoteProjectPath, name: "Remote fixture", path: remoteProjectPath,
+                             stableId: "remote-cache-fixture")
+        let project = try XCTUnwrap(ProjectRemoteTarget.Project(stableID: "remote-cache-fixture",
+                                                               registeredRoot: remoteProjectPath))
+        let generation = try XCTUnwrap(db.startupReadReceipt)
+        let visit = try XCTUnwrap(db.captureProjectRemoteTargetRegistry(project: project, expectedGeneration: generation))
+        let endpoint = try XCTUnwrap(ProjectRemoteTarget.Endpoint(host: "synthetic.example", login: "fixture", port: 22))
+        let record = try db.createProjectRemoteTarget(visit: visit, endpoint: endpoint, remoteRoot: "/fixture",
+                                                       hostKeySHA256: Data(repeating: 2, count: 32))
         let base = MyCoderPaths.globalDatabaseURL(homeDirectory: sandbox)
         try FileManager.default.createDirectory(at: base.deletingLastPathComponent(), withIntermediateDirectories: true)
         let markers = try StorageResetDatabaseMember.allCases.map { member in
@@ -110,6 +121,7 @@ final class StorageResetCrashTests: XCTestCase {
             XCTAssertEqual(appState.selectedWorkspace?.id, workspace.id)
             XCTAssertTrue(try db.hasSession(id: "fixture-chat"))
             XCTAssertEqual(try db.readInterfaceLayoutIfPresent(), layout)
+            XCTAssertEqual(try db.readProjectRemoteTarget(id: record.target.id, visit: visit), record)
             for (url, contents) in markers {
                 XCTAssertEqual(try Data(contentsOf: url), contents)
             }

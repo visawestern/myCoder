@@ -397,7 +397,7 @@ package enum ProjectRegistryStore {
     /// - Output: запись реестра.
     /// - What: маппит поля ProjectRecord.
     /// - Dependencies: `ProjectRecord`, `ProjectRegistryEntry`.
-    private static func entry(from record: ProjectRecord) -> ProjectRegistryEntry {
+    package static func entry(from record: ProjectRecord) -> ProjectRegistryEntry {
         ProjectRegistryEntry(
             path: record.path,
             name: record.name,

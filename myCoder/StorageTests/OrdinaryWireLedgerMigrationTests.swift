@@ -38,6 +38,7 @@ struct OrdinaryWireLedgerMigrationTests {
             // new schema rather than touching any ordinary application file.
             try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
             try OrdinaryWireLedgerSchema.dropForExplicitReset(on: sql)
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>14")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(14,1704067200)")
             #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 14)
@@ -79,6 +80,7 @@ struct OrdinaryWireLedgerMigrationTests {
             let sql = try #require(db.db)
             try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
             try OrdinaryWireLedgerSchema.dropForExplicitReset(on: sql)
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>14")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(14,1704067200)")
             before = try snapshot(sql)
@@ -128,6 +130,7 @@ struct OrdinaryWireLedgerMigrationTests {
             let sql = try #require(db.db)
             try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
             try OrdinaryWireLedgerSchema.dropForExplicitReset(on: sql)
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>14")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(14,1704067200)")
             before = try snapshot(sql)
@@ -139,6 +142,7 @@ struct OrdinaryWireLedgerMigrationTests {
             defer { other.disconnectForReset() }
             let sql = try #require(other.db)
             try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>15")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(15,1704067200)")
             #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 15)
@@ -194,6 +198,7 @@ struct OrdinaryWireLedgerMigrationTests {
             before = try snapshot(sql)
             try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
             try OrdinaryWireLedgerSchema.dropForExplicitReset(on: sql)
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>15")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(15,1704067200)")
         }

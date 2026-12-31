@@ -1,7 +1,8 @@
 import SQLite
 
 /// A denial-only witness for a prepared connection and its current schema.
-/// The same-handle reset can retain the startup receipt but recreates tables.
+/// Full reset rotates the prepared generation; the schema cookie also
+/// detects other schema changes that need not replace the connection.
 package struct LocalCommandStorageStamp: Equatable, Sendable {
     package let generation: DatabaseStartupReadReceipt
     package let schemaVersion: Int64

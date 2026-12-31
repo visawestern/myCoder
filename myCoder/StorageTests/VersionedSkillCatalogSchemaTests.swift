@@ -83,6 +83,7 @@ struct VersionedSkillCatalogSchemaTests {
             previousLayout = try manager.updateInterfaceLayout(.sidebar, width: 305)
             try VersionedSkillReferenceSchema.dropForExplicitReset(on: db)
             try VersionedSkillCatalogSchema.dropForExplicitReset(on: db)
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: db)
             try db.run("DELETE FROM schema_version WHERE version > 10")
             try db.run("INSERT INTO schema_version(version, migrated_at) VALUES (10, 1704067200)")
         }

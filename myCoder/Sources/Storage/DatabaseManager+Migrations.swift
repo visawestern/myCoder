@@ -44,23 +44,27 @@ extension DatabaseManager {
             // stamp the current version directly — no 1→latest chain and no
             // per-version log spam on every test/reset. Genuinely old stamped
             // databases (1..<latest) take the sequential chain below.
+            try ProjectRemoteTargetSchema.requireUninstalled(on: db)
             try backupDatabaseBeforeMigrationIfPossible(label: "v9", on: db)
             try ensureLatestSchemaColumns(on: db)
             // A new wire schema may be introduced only in an authorized fresh
             // bootstrap or numbered migration, after its backup succeeds.
             try OrdinaryWireLedgerSchema.ensure(on: db)
             try OrdinaryCompactionArchiveSchema.ensure(on: db)
-            try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
-                      Self.schemaVersion, Int64(Date().timeIntervalSince1970))
+            try installRemoteTargetSchemaAndStamp(predecessor: 0, version: Self.schemaVersion, on: db)
             return
         }
 
         // Run migrations sequentially
         for version in (currentVersion + 1)...Self.schemaVersion {
-            try runMigration(version, on: db)
-            try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
-                      version, Int64(Date().timeIntervalSince1970))
-           AppLog.append("✅ Database migrated to schema version \(version)")
+            if version == 17 {
+                try migrateRemoteTargetsV17(on: db)
+            } else {
+                try runMigration(version, on: db)
+                try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
+                           version, Int64(Date().timeIntervalSince1970))
+            }
+            AppLog.append("✅ Database migrated to schema version \(version)")
         }
     }
 
@@ -154,9 +158,9 @@ extension DatabaseManager {
         try PersonalSkillNoteSchema.ensure(on: db)
         // v14: separate reversible shelf visibility, no reviewed data mutation.
         try VersionedSkillShelfSchema.ensure(on: db)
-        // v15/v16 are deliberately not repaired here: startup also invokes this
-        // step after a failed migration. Only a successful migration may
-        // install either namespace; stamped schemas must already verify exactly.
+        // v15/v16/v17 are deliberately not repaired here: startup also invokes
+        // this step after a failed migration. Only a successful migration may
+        // install these namespaces; stamped schemas must already verify exactly.
     }
 
     /// - Input: migration label and the same connection that will change the schema.
@@ -172,6 +176,15 @@ extension DatabaseManager {
             outcome = try MigrationBackupWriter.write(from: db, at: source, to: backup)
         } catch {
             throw DatabaseError.migrationBackupFailed(path: backup.path, reason: error.localizedDescription)
+        }
+        if label == "v17" {
+            // Verify both newly published and retained predecessors with their
+            // actual v16 stamp and exact wire/archive objects before v17 DDL.
+            let deadline = DispatchTime.now().uptimeNanoseconds + MigrationBackupWriter.workBudget
+            guard MigrationBackupValidation.canReuseOrdinaryV16Predecessor(backup, deadline: deadline) else {
+                throw DatabaseError.migrationBackupFailed(path: backup.path,
+                    reason: "Pre-v17 backup is not a verified standalone v16 snapshot")
+            }
         }
         if label == "v16", outcome == .alreadyPresent {
             // A consumed v16 backup name is neither a verified source nor
@@ -309,8 +322,16 @@ extension DatabaseManager {
     /// - What: Reset database (for testing)
     /// - Dependencies: `DatabaseError.notInitialized`, `DROP`, `TABLE`, `IF`, `EXISTS`
     package func reset() throws {
+        try lifecycleLock.withLock { try resetPreparedSchema() }
+    }
+
+    /// - Input: the caller's exclusive database lifecycle lock.
+    /// - Output: an explicitly reset schema or a propagated error.
+    /// - What: prevent host metadata CRUD from interleaving with schema teardown/recreation.
+    /// - Dependencies: existing reset sequence and the prepared connection.
+    private func resetPreparedSchema() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
-        
+        try invalidatePreparedReceiptForReset(on: db)
         try db.execute("DROP TABLE IF EXISTS main.versioned_skill_shelf_hidden")
         try db.execute("DROP TABLE IF EXISTS main.versioned_skill_shelf_state")
         try db.execute("DROP TABLE IF EXISTS main.personal_skill_note")
@@ -331,17 +352,18 @@ extension DatabaseManager {
         try db.execute("DROP TABLE IF EXISTS message_parts")
         try db.execute("DROP TABLE IF EXISTS messages")
         try db.execute("DROP TABLE IF EXISTS sessions")
+        try ProjectRemoteTargetSchema.dropForExplicitReset(on: db)
         try db.execute("DROP TABLE IF EXISTS projects")
         try db.execute("DROP TABLE IF EXISTS providers")
         try db.execute("DROP TABLE IF EXISTS migration_backup_launch")
         try db.execute("DROP TABLE IF EXISTS schema_version")
         try db.execute("DROP TABLE IF EXISTS messages_fts")
-        
         // Recreate
         try createTables(on: db)
         try createIndexes(on: db)
         try createFTS5Index(on: db)
         try runMigrationsIfNeeded(on: db)
+        try publishPreparedReceiptAfterReset(on: db)
     }
 
     /// Close the live connection and drop it, so the on-disk file is no longer

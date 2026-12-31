@@ -98,21 +98,27 @@ struct ComposerCommandSettingsRoutingTests {
         let beforeReset = try #require(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge))
         #expect(beforeReset.attachmentID != origin.attachmentID)
 
-        // This reset preserves the connection/generation in the app's existing maintenance path.
+        // Even same-handle teardown retires the old prepared read generation.
         try database.reset()
-        let afterSameHandleReset = try #require(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge))
-        #expect(afterSameHandleReset.storage.generation == beforeReset.storage.generation)
+        #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge) == nil)
+        let freshScene = WorkspaceSceneSelectionPresentation(ownerID: sceneID, bridge: bridge, initial: backend)
+        let afterSameHandleReset = try #require(capture(sceneID, freshScene, panel, backend, visit, feed, bridge, bridge))
+        #expect(afterSameHandleReset.storage.generation != beforeReset.storage.generation)
         #expect(afterSameHandleReset.storage.schemaVersion != beforeReset.storage.schemaVersion)
+        #expect(afterSameHandleReset.bridgeIdentity == beforeReset.bridgeIdentity)
         #expect(afterSameHandleReset != beforeReset)
 
         database.disconnectForReset()
         #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge) == nil)
+        #expect(capture(sceneID, freshScene, panel, backend, visit, feed, bridge, bridge) == nil)
         database.reopenAfterReset()
         #expect(capture(sceneID, scene, panel, backend, visit, feed, bridge, bridge) == nil)
+        #expect(capture(sceneID, freshScene, panel, backend, visit, feed, bridge, bridge) == nil)
         let newScene = WorkspaceSceneSelectionPresentation(ownerID: sceneID, bridge: bridge, initial: backend)
         let afterReset = try #require(capture(sceneID, newScene, panel, backend, visit, feed, bridge, bridge))
         #expect(afterReset.bridgeIdentity == beforeReset.bridgeIdentity)
         #expect(afterReset.storage.generation != beforeReset.storage.generation)
+        #expect(afterReset.storage.generation != afterSameHandleReset.storage.generation)
     }
 
     @MainActor

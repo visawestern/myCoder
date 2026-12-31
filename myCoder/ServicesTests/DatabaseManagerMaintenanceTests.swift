@@ -117,6 +117,7 @@ struct DatabaseManagerMaintenanceTests {
                 agent_mode TEXT, is_archived INTEGER)
             """)
         try conn.execute("DROP TABLE IF EXISTS session_routes")
+        try ProjectRemoteTargetSchema.dropForExplicitReset(on: conn)
         try conn.execute("DELETE FROM schema_version")
         if let stamp {
             try conn.run("INSERT INTO schema_version (version, migrated_at) VALUES (?, 1)", stamp)

@@ -73,27 +73,54 @@ enum OrdinaryCompactionArchiveSchema {
     /// - Dependencies: sqlite_schema, installed.
     static func verify(on db: Connection) throws {
         let rows = try installed(on: db)
+        let statements = try expectedDefinitions()
+        guard rows.count == names.count else { throw OrdinaryCompactionJournalError.invalidSchema }
+        for i in names.indices {
+            guard let row = rows.first(where: { $0.count == 4 && $0[0] as? String == names[i] }),
+                  row[1] as? String == types[i], row[2] as? String == owners[i],
+                  let actual = row[3] as? String, actual.utf8.elementsEqual(statements[i].utf8)
+            else { throw OrdinaryCompactionJournalError.invalidSchema }
+        }
+        _ = try SQLiteSafeQuery.rows(db.prepare("SELECT id,source_payload,replacement_payload,accepted_response FROM main.ordinary_compaction_archive LIMIT 0"))
+    }
+
+    /// - Input: immutable archive schema definitions.
+    /// - Output: exact SQLite-stored object definitions.
+    /// - What: share one authoritative comparison between startup and offline backup validation.
+    /// - Dependencies: archive DDL literal and exact creation syntax.
+    private static func expectedDefinitions() throws -> [String] {
         var statements = [[String]]()
         for line in definitions.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
             if line.hasPrefix("CREATE ") { statements.append([line]) }
             else if !statements.isEmpty { statements[statements.count - 1].append(line) }
         }
-        guard rows.count == names.count, statements.count == names.count else {
-            throw OrdinaryCompactionJournalError.invalidSchema
-        }
-        for i in names.indices {
-            var expected = statements[i].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard statements.count == names.count else { throw OrdinaryCompactionJournalError.invalidSchema }
+        return try statements.map { lines in
+            var expected = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             guard let strip = expected.range(of: " IF NOT EXISTS "), expected.last == ";" else {
                 throw OrdinaryCompactionJournalError.invalidSchema
             }
             expected.replaceSubrange(strip, with: " ")
             expected.removeLast()
-            guard let row = rows.first(where: { $0.count == 4 && $0[0] as? String == names[i] }),
-                  row[1] as? String == types[i], row[2] as? String == owners[i],
-                  let actual = row[3] as? String, actual.utf8.elementsEqual(expected.utf8)
-            else { throw OrdinaryCompactionJournalError.invalidSchema }
+            return expected
         }
-        _ = try SQLiteSafeQuery.rows(db.prepare("SELECT id,source_payload,replacement_payload,accepted_response FROM main.ordinary_compaction_archive LIMIT 0"))
+    }
+
+    /// - Input: authoritative archive definitions only, never database or user text.
+    /// - Output: a bounded read-only SQLite scalar assertion of all exact schema objects.
+    /// - What: verify the v16 archive on an already open no-follow backup connection.
+    /// - Dependencies: expectedDefinitions and static SQL literal escaping.
+    static func verifiedBackupSchemaSQL() throws -> String {
+        let statements = try expectedDefinitions()
+        let literal: (String) -> String = { "'" + $0.replacingOccurrences(of: "'", with: "''") + "'" }
+        let clauses = names.indices.map { i in
+            "(name=\(literal(names[i])) COLLATE BINARY AND type=\(literal(types[i])) COLLATE BINARY"
+                + " AND tbl_name=\(literal(owners[i])) COLLATE BINARY AND sql=\(literal(statements[i])) COLLATE BINARY)"
+        }.joined(separator: " OR ")
+        return """
+            SELECT CASE WHEN (SELECT COUNT(*) FROM main.sqlite_schema WHERE name GLOB 'ordinary_compaction_*')=\(names.count)
+              AND (SELECT COUNT(*) FROM main.sqlite_schema WHERE \(clauses))=\(names.count) THEN 1 ELSE 0 END
+            """
     }
 
     /// - Input: Connection used for the explicitly authorized database reset.

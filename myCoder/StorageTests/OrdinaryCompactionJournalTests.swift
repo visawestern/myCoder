@@ -302,6 +302,7 @@ struct OrdinaryCompactionJournalTests {
             before = try rawRows(sql)
             ledgerBefore = try ledgerRows(sql)
             try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
+            try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>15")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(15,1704067200)")
         }
@@ -311,7 +312,7 @@ struct OrdinaryCompactionJournalTests {
         #expect(reopened.startupReadReceipt != nil)
         let sql = try #require(reopened.db)
         try OrdinaryCompactionArchiveSchema.verify(on: sql)
-        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == 16)
+        #expect(try sql.scalar("SELECT MAX(version) FROM schema_version") as? Int64 == Int64(DatabaseManager.schemaVersion))
         #expect(try sql.scalar("SELECT COUNT(*) FROM ordinary_compaction_archive") as? Int64 == 0)
         #expect(try rawRows(sql) == before)
         #expect(try ledgerRows(sql) == ledgerBefore)
