@@ -124,8 +124,26 @@ extension DatabaseManager {
     ///   отсутствие строки сессии — no-op, как у goal.
     /// - Dependencies: колонка `context_mode` (v9).
     package func setSessionContextMode(sessionId id: String, modeRaw: String?) throws {
-        guard let db = db else { throw DatabaseError.notInitialized }
-        try db.run(sessions.filter(sessionId == id).update(sessionContextMode <- modeRaw))
+        try lifecycleLock.withLock {
+            guard let db = db else { throw DatabaseError.notInitialized }
+            try db.run(sessions.filter(sessionId == id).update(sessionContextMode <- modeRaw))
+            let key = Data(id.utf8)
+            if contextModeAuthorityEpochs[key] != nil { contextModeAuthorityEpochs[key] = UUID() }
+        }
+    }
+
+    /// - Input: exact session ID for a live authority capture.
+    /// - Output: process-local owner revision only, not an authorization or SQL row.
+    /// - What: any later mode update of this captured session retires its original permission evidence.
+    /// - Dependencies: existing lifecycle lock and mode setter; no persistence/schema change.
+    package func contextModeAuthorityEpoch(sessionID: String) -> UUID {
+        lifecycleLock.withLock {
+            let key = Data(sessionID.utf8)
+            if let epoch = contextModeAuthorityEpochs[key] { return epoch }
+            let epoch = UUID()
+            contextModeAuthorityEpochs[key] = epoch
+            return epoch
+        }
     }
 
     /// - Input: `id` — сессия.

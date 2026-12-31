@@ -23,7 +23,8 @@ extension ChatPanelView {
     /// - Dependencies: commandPresentationOwner and actual route resolution.
     @MainActor func composerTaskGuidanceScope(predecessor: OrdinaryStoredHistoryScope,
                                               taskID: UUID, prompt: String,
-                                              inheritedStage: TaskGuidanceStageContext? = nil) -> TaskGuidanceOwnerReceipt.Scope? {
+                                              inheritedStage: TaskGuidanceStageContext? = nil,
+                                              serveRouteIdentity: TaskGuidanceOwnerReceipt.RouteIdentity? = nil) -> TaskGuidanceOwnerReceipt.Scope? {
         guard workspacePanelVisibility?.isPrimaryBacked == true,
               appState.modelRoutingConfiguration.mode == .single,
               let presentation = commandPresentationOwner(),
@@ -32,7 +33,8 @@ extension ChatPanelView {
               presentation.scope.chatDirectory?.utf8.elementsEqual(predecessor.owner.storedDirectory.utf8) == true,
               let root = ComposerTaskGuidanceCapture.savedRoot(projectID: presentation.scope.projectID,
                   projectPath: presentation.scope.projectPath, owner: predecessor.owner),
-              let route = composerTaskGuidanceRouteIdentity()
+              let route = serveRouteIdentity ?? composerTaskGuidanceRouteIdentity(),
+              serveRouteIdentity == nil || route.kind == .serve
         else { return nil }
         let owner = TaskGuidanceProfileSelection.ContinuationOwner(sceneID: presentation.sceneID,
             sceneVisit: presentation.attachmentID, feedVisit: presentation.feedVisitID,

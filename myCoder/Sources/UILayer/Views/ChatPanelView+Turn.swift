@@ -27,7 +27,8 @@ extension ChatPanelView {
         includeGuide: Bool? = nil,
         queuedAdmission: QueuedDirectUserAdmission? = nil,
         capturedPredecessor: OrdinaryStoredHistoryScope? = nil, predecessorWasCaptured: Bool = false,
-        composerGuidance: ComposerTaskGuidanceCapture? = nil
+        composerGuidance: ComposerTaskGuidanceCapture? = nil,
+        serveOrchestrator: LegacyServeOrchestratorIntake? = nil
     ) async {
         guard !Task.isCancelled else { return }
         let gateSessionID = predecessorWasCaptured ? explicitSessionID
@@ -67,10 +68,10 @@ extension ChatPanelView {
                 return true
             }
         } else { markQueuedAdmission = nil }
-        let initialComposerGuidance = retryPlan == nil && retryTurn == nil && retryCount == 0
+        let initialHuman = retryPlan == nil && retryTurn == nil && retryCount == 0
             && existingUserMessageID == nil && queuedAdmission == nil && queuedSince == nil
             && retryTimeline == nil && agentModeOverride == nil && qualityGateDepth == 0 && goalVerifyDepth == 0
-            ? composerGuidance : nil
+        let initialComposerGuidance = initialHuman ? composerGuidance : nil
         let reviewContextMode = predecessor.flatMap { captureLegacyQualityContextMode(predecessor: $0) }
         let reviewAgentMode = appState.agentMode
         let reviewBridge = ObjectIdentifier(appState.databaseBridge)
@@ -87,7 +88,7 @@ extension ChatPanelView {
                 queuedSince: queuedSince,
                 retryTimeline: retryTimeline,
                 includeGuide: includeGuide, capturedPredecessor: predecessor, queuedAdmission: markQueuedAdmission,
-                composerGuidance: initialComposerGuidance
+                composerGuidance: initialComposerGuidance, serveOrchestrator: initialHuman ? serveOrchestrator : nil
             )
         }
         // Цель в оркестраторе создаётся только по явному запросу в задаче

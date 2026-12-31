@@ -28,34 +28,17 @@ extension ChatPanelView {
                                     isProjectless: Bool,
                                     agentMode: AgentMode,
                                     capturedBrowserTab: CapturedBrowserTabKey?,
+                                    serveOrchestrator: LegacyServeOrchestratorIntake? = nil,
+                                    capturedInstruction: TurnDelivery.Instruction? = nil,
+                                    capturedModelID: String? = nil, capturedContextMode: ContextMode? = nil,
                                     userTimeline: TurnTimeline? = nil,
                                     send: @escaping (String) async throws -> String)
         async throws -> (finalText: String, iterationLimitReached: Bool) {
-        var executor = ProjectWebToolExecutor.bridged(
-            projectRoot: projectRoot,
-            accessLevel: appState.effectiveAccessLevel,
-            sessionId: sessionID,
-            messageId: assistantID,
-            isProjectless: isProjectless,
-            tabKey: capturedBrowserTab?.wireKey(forSession: sessionID),
-            planWorkspaceRedirect: agentMode == .plan,
-            services: appState.environment.toolServices
-        )
-        let searchOwner = appState.sessions.first(where: { $0.id.utf8.elementsEqual(sessionID.utf8) })
-        executor.projectSearchScope = ProjectContinuationEvidence.projectSearchScope(
-            session: searchOwner, registeredProjects: appState.projectRegistryEntries,
-            workingDirectory: projectRoot, isProjectless: isProjectless)
-        executor.projectlessWritePrompt = { suggested in
-            await self.promptCreateProjectForFileWrite(suggestedName: suggested, sessionID: sessionID)
-        }
-        let state = DirectTurnEngineState()
-        let model = appState.effectiveSelectedModel()
-        let tools = LocalTurnToolRuntime(
-            executor: executor, state: state, presenter: ChatApprovalPresenter(view: self, turn: turn),
-            assistantID: assistantID, sessionID: sessionID, projectRoot: projectRoot,
-            agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
-            phases: appState.environment.turnPhases, turn: turn)
-        let planWorkspaceRedirect = executor.planWorkspaceRedirect
+        let (state, model, tools, planWorkspaceRedirect) = makeSessionLoopRuntime(
+            sessionID: sessionID, assistantID: assistantID, turn: turn, projectRoot: projectRoot,
+            isProjectless: isProjectless, agentMode: agentMode, capturedBrowserTab: capturedBrowserTab,
+            serveOrchestrator: serveOrchestrator, capturedInstruction: capturedInstruction,
+            capturedModelID: capturedModelID, capturedContextMode: capturedContextMode)
         let (toolExecutor, approvalGate) = tools.engineAdapters()
         let repairer = toolCallRepairService(sessionID: sessionID, model: model, turnID: assistantID).engineRepairer()
         let phases = appState.environment.turnPhases
@@ -80,6 +63,55 @@ extension ChatPanelView {
                 planWorkspaceRedirect: planWorkspaceRedirect)
         }
         return await MainActor.run { (state.finalText, limit.reached) }
+    }
+
+    /// - Input: exact captured session, turn, project, browser key, instruction, model and context mode.
+    /// - Output: local turn state, model, configured tool runtime and plan-workspace redirect.
+    /// - What: configures live or captured access and local approvals in one synchronous step.
+    /// - Dependencies: ProjectWebToolExecutor, LocalTurnToolRuntime, LegacyServeOrchestratorIntake.
+    private func makeSessionLoopRuntime(
+        sessionID: String, assistantID: String, turn: TurnPhaseCenter.Turn, projectRoot: String,
+        isProjectless: Bool, agentMode: AgentMode, capturedBrowserTab: CapturedBrowserTabKey?,
+        serveOrchestrator: LegacyServeOrchestratorIntake?, capturedInstruction: TurnDelivery.Instruction?,
+        capturedModelID: String?, capturedContextMode: ContextMode?
+    ) -> (DirectTurnEngineState, String, LocalTurnToolRuntime, Bool) {
+        let approval = capturedInstruction != nil && capturedContextMode == .orchestrator
+            && capturedModelID?.utf8.elementsEqual(serveOrchestrator?.source.model.utf8 ?? "".utf8) == true
+            ? serveOrchestrator?.approval(view: self, turn: turn) : nil
+        let toolAccess: () -> AccessLevel = {
+            capturedContextMode == .orchestrator ? .askBeforeChanges : self.appState.effectiveAccessLevel
+        }
+        var executor = ProjectWebToolExecutor.bridged(
+            projectRoot: projectRoot,
+            accessLevel: toolAccess(),
+            sessionId: sessionID,
+            messageId: assistantID,
+            isProjectless: isProjectless,
+            tabKey: capturedBrowserTab?.wireKey(forSession: sessionID),
+            planWorkspaceRedirect: agentMode == .plan,
+            services: appState.environment.toolServices
+        )
+        let searchOwner = appState.sessions.first(where: { $0.id.utf8.elementsEqual(sessionID.utf8) })
+        executor.projectSearchScope = ProjectContinuationEvidence.projectSearchScope(
+            session: searchOwner, registeredProjects: appState.projectRegistryEntries,
+            workingDirectory: projectRoot, isProjectless: isProjectless)
+        executor.projectlessWritePrompt = { suggested in
+            await self.promptCreateProjectForFileWrite(suggestedName: suggested, sessionID: sessionID)
+        }
+        let state = DirectTurnEngineState()
+        let model = capturedModelID ?? appState.effectiveSelectedModel()
+        let tools = LocalTurnToolRuntime(
+            executor: executor, state: state, presenter: ChatApprovalPresenter(view: self, turn: turn,
+                delegation: approval),
+            assistantID: assistantID, sessionID: sessionID, projectRoot: projectRoot,
+            agentMode: agentMode, accessLevel: toolAccess,
+            phases: appState.environment.turnPhases, turn: turn,
+            capturedScopeCurrent: { approval?.current() == true },
+            legacyDelegationTools: approval != nil ? capturedInstruction.map {
+                CapturedTurnToolAdmission(contract: $0.contract)
+            } : nil)
+        let planWorkspaceRedirect = executor.planWorkspaceRedirect
+        return (state, model, tools, planWorkspaceRedirect)
     }
 }
 

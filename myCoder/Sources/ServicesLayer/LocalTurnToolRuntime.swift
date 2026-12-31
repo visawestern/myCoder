@@ -50,6 +50,7 @@ package final class LocalTurnToolRuntime {
     private let repeatOwnerID = UUID()
     private let advertisedTools: CapturedTurnToolAdmission?
     private let capturedScopeCurrent: @MainActor () -> Bool
+    private let legacyDelegationTools: CapturedTurnToolAdmission?
 
     /// - Input: исполнитель проекта, состояние хода, показ решений, id
     ///   сообщения и сессии, корень проекта, режим, текущий уровень доступа
@@ -62,7 +63,8 @@ package final class LocalTurnToolRuntime {
                  projectRoot: String, agentMode: AgentMode, accessLevel: @escaping () -> AccessLevel,
                  phases: TurnPhaseCenter, turn: TurnPhaseCenter.Turn? = nil,
                  advertisedTools: CapturedTurnToolAdmission? = nil,
-                 capturedScopeCurrent: @escaping @MainActor () -> Bool = { true }) {
+                 capturedScopeCurrent: @escaping @MainActor () -> Bool = { true },
+                 legacyDelegationTools: CapturedTurnToolAdmission? = nil) {
         self.executor = executor
         self.state = state
         self.presenter = presenter
@@ -75,6 +77,7 @@ package final class LocalTurnToolRuntime {
         self.turn = turn
         self.advertisedTools = advertisedTools
         self.capturedScopeCurrent = capturedScopeCurrent
+        self.legacyDelegationTools = legacyDelegationTools
         state.repeatCache.bind(ownerID: repeatOwnerID)
     }
 
@@ -99,7 +102,10 @@ package final class LocalTurnToolRuntime {
     /// - What: no visible-chat substitution or unbound captured approval.
     /// - Dependencies: TurnPhaseCenter, immutable executor IDs and exact saved storage scope.
     private var capturedOwnerCurrent: Bool {
-        guard advertisedTools != nil else { return true }
+        advertisedTools == nil || scopedToolOwnerCurrent
+    }
+
+    private var scopedToolOwnerCurrent: Bool {
         guard let turn, phases.isActive(turn),
               turn.assistantID?.utf8.elementsEqual(assistantID.utf8) == true,
               executor.messageId?.utf8.elementsEqual(assistantID.utf8) == true,
@@ -116,7 +122,22 @@ package final class LocalTurnToolRuntime {
     /// - Dependencies: capturedOwnerCurrent, TurnApprovalPresenter.
     private var delegatedAuthorityCurrent: Bool {
         !Task.isCancelled && turn.map(phases.isActive) != false && capturedOwnerCurrent
+            && (legacyDelegationTools == nil || scopedToolOwnerCurrent)
             && presenter.delegatesToolDecisions && accessLevel() == .askBeforeChanges
+    }
+
+    /// Legacy Serve keeps its manual behavior for calls outside the original
+    /// advertised built-in boundary. A delegated effect must be a member at
+    /// decision time and immediately before physical execution, never MCP.
+    /// - Input: The exact proposed local tool call.
+    /// - Output: True for unrestricted legacy behavior or a captured built-in membership.
+    /// - What: Keep delegated approvals within the original tool contract before decision and dispatch.
+    /// - Dependencies: CapturedToolExecutionFence, the captured mode and executor MCP runtime.
+    private func permitsLegacyDelegation(_ call: WebToolCall) -> Bool {
+        guard let legacyDelegationTools else { return true }
+        if case .builtIn = CapturedToolExecutionFence.resolve(call, boundary: legacyDelegationTools,
+            mode: agentMode, runtime: executor.mcpRuntime) { return true }
+        return false
     }
 
     /// - Input: actual proposed call and captured contract of this runtime.
@@ -194,6 +215,7 @@ package final class LocalTurnToolRuntime {
     ///   session before entering the waiting-for-user phase.
     /// - Dependencies: OrchestratorToolRisk, TurnApprovalPresenter, captured boundary.
     private func delegateIfEligible(_ call: WebToolCall, approval: PendingToolApproval) async -> TurnApprovalVerdict? {
+        guard delegatedAuthorityCurrent, permitsLegacyDelegation(call) else { return nil }
         let route = OrchestratorToolRisk.route(call, executor: executor)
         switch route {
         case .manual: return nil
@@ -203,8 +225,7 @@ package final class LocalTurnToolRuntime {
             guard let payload = OrchestratorToolRisk.assessmentPayload(call, root: projectRoot) else { return nil }
             let proposal = PendingToolApproval(callID: approval.callID, tool: approval.tool, message: payload)
             let decision = await presenter.assessTool(proposal)
-            guard !Task.isCancelled, turn.map(phases.isActive) != false, capturedOwnerCurrent,
-                  presenter.delegatesToolDecisions, accessLevel() == .askBeforeChanges else {
+            guard delegatedAuthorityCurrent, permitsLegacyDelegation(call) else {
                 return .deny(reason: "cancelled")
             }
             if let refusal = capturedToolRefusal(call) { return .deny(reason: refusal) }
@@ -300,6 +321,9 @@ package final class LocalTurnToolRuntime {
         }
         let key = DirectTurnEngineState.fingerprint(call)
         let decision = delegated.removeValue(forKey: key)
+        if decision != nil && (!delegatedAuthorityCurrent || !permitsLegacyDelegation(call)) {
+            return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
+        }
         let presenter = presenter
         if advertisedTools != nil {
             if let outcome = await InteractiveQuestionRouter.routeCapturedQuestion(
@@ -374,9 +398,10 @@ package final class LocalTurnToolRuntime {
         // (including untrusted text) cannot impersonate this observation.
         let observed = Mutex<ToolCallRepeatCache.ReadEvidence?>(nil)
         var scopedExecutor = executor
-        let executionFence = advertisedTools.map { boundary in
+        let boundary = advertisedTools ?? (decision == nil ? nil : legacyDelegationTools)
+        let executionFence = boundary.map { boundary in
             CapturedToolExecutionFence(boundary: boundary, mode: agentMode,
-                isCurrent: { self.capturedOwnerCurrent })
+                isCurrent: { decision == nil ? self.capturedOwnerCurrent : self.delegatedAuthorityCurrent })
         }
         scopedExecutor.capturedExecutionFence = executionFence
         if decision != nil {
@@ -405,7 +430,7 @@ package final class LocalTurnToolRuntime {
             result = await scopedExecutor.execute(call, userApproved: true, destructiveCardApproved: destructive)
         } else {
             let outcome = await scopedExecutor.executeAutomatically(call, decision: decision, liveAccessLevel: {
-                guard decision == nil || self.presenter.delegatesToolDecisions else { return nil }
+                guard decision == nil || (self.delegatedAuthorityCurrent && self.permitsLegacyDelegation(call)) else { return nil }
                 guard !Task.isCancelled, self.turn.map(self.phases.isActive) != false,
                       self.capturedOwnerCurrent else { return nil }
                 if let denial = self.capturedToolRefusal(call) {

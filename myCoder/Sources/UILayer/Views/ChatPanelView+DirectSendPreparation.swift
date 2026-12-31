@@ -20,7 +20,8 @@ extension ChatPanelView {
         existingUserMessageID: String?,
         explicitSessionID: String?, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
         queuedAdmission: QueuedDirectUserAdmission? = nil,
-        composerGuidance: ComposerTaskGuidanceCapture? = nil
+        composerGuidance: ComposerTaskGuidanceCapture? = nil,
+        serveOrchestrator: LegacyServeOrchestratorIntake? = nil
     ) async -> DirectSendPreparationResult? {
         if let retryPlan {
             guard let retryOwner = LegacyServeRetryOwner.current,
@@ -64,7 +65,7 @@ extension ChatPanelView {
 
         let assistantID = retryPlan?.assistantMessageID ?? UUID().uuidString
         let selectedID = retryPlan?.sessionID ?? appState.selectedSession?.id
-        let messageID = retryPlan?.messageID ?? MessageIDGenerator.next()
+        let messageID = retryPlan?.messageID ?? serveOrchestrator?.logicalMessageID ?? MessageIDGenerator.next()
         let agentMode = agentModeOverride ?? appState.agentMode
         let sendOptions = SessionSendLogic.buildSendOptions(
             agentMode: agentMode,
@@ -285,7 +286,14 @@ extension ChatPanelView {
                     sessionID: sendSessionID, prompt: text, route: capturedRoute, modelID: capturedModelID,
                     contextMode: collectionMode, agentMode: agentMode, projectRoot: capturedProjectRoot)
                 : nil
-            let earlyUserMessage = Message(id: admittedGuidance?.userID ?? earlyUserID,
+            let serveClaim = queuedAdmission == nil && appendAction == .appendNew && files.isEmpty && images.isEmpty
+                && agentModeOverride == nil && capturedRoutingMode == .single
+                ? serveOrchestrator?.claimForAppend(view: self, predecessor: predecessorScope, route: capturedRoute,
+                    modelID: capturedModelID, contextMode: collectionMode, agentMode: agentMode,
+                    projectRoot: capturedProjectRoot, sessionID: sendSessionID, messageID: messageID, prompt: text)
+                : nil
+            let serveUser = serveClaim == nil ? nil : serveOrchestrator?.userID
+            let earlyUserMessage = Message(id: admittedGuidance?.userID ?? serveUser ?? earlyUserID,
                 role: .user, content: text, files: files.isEmpty ? nil : files,
                 parts: earlyUserParts, sendInfo: earlySendInfo, timestamp: earlyUserTimestamp)
             if let queuedAdmission {
@@ -328,6 +336,8 @@ extension ChatPanelView {
             }
             collectionRecordingOwner = contextCollectionRecordingOwner(messageID: appendedUserMessageID ?? originalID,
                 sessionID: sendSessionID, projectRoot: capturedProjectRoot)
+            if let serveClaim { serveOrchestrator?.observeAppend(view: self, claim: serveClaim,
+                appendedID: appendedUserMessageID, text: text) }
             observedComposerGuidance = observeComposerTaskGuidance(admittedGuidance,
                 predecessor: predecessorScope, appendedID: appendedUserMessageID, prompt: text)
             return true
@@ -379,6 +389,7 @@ extension ChatPanelView {
             })
         result.capturedRoutingMode = capturedRoutingMode
         result.legacyServeSource = legacyServeSource
+        result.serveOrchestratorIntake = retryPlan == nil ? serveOrchestrator : LegacyServeRetryOwner.current?.serveOrchestrator
         result.capturedRoutedReaderRegistry = routedRegistry
         result.capturedRoutedRoleRoutes = routedRoleRoutes
         if let routedRoleRoutes, routedRoleRoutes.hasExecutionWriter, capturedRoute.primary != nil, agentMode != .plan {

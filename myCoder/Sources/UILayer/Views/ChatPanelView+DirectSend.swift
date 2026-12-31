@@ -19,7 +19,8 @@ extension ChatPanelView {
         retryTimeline: TurnTimeline? = nil,
         includeGuide: Bool? = nil, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
         queuedAdmission: QueuedDirectUserAdmission? = nil,
-        composerGuidance: ComposerTaskGuidanceCapture? = nil
+        composerGuidance: ComposerTaskGuidanceCapture? = nil,
+        serveOrchestrator: LegacyServeOrchestratorIntake? = nil
     ) async {
         let slot = RoutedComposerGuidanceSlot.current
         let routedCapture = slot?.reserve(prompt: text, sessionID: explicitSessionID) == true ? slot : nil
@@ -34,7 +35,7 @@ extension ChatPanelView {
             retryPlan: retryPlan,
             existingUserMessageID: existingUserMessageID,
             explicitSessionID: explicitSessionID, capturedPredecessor: capturedPredecessor,
-            queuedAdmission: queuedAdmission, composerGuidance: composerGuidance
+            queuedAdmission: queuedAdmission, composerGuidance: composerGuidance, serveOrchestrator: serveOrchestrator
         ) else {
             if Task.isCancelled {
                 await recordDirectTiming(directTimeline, sessionID: explicitSessionID ?? retryPlan?.sessionID, completed: false)
@@ -313,13 +314,13 @@ extension ChatPanelView {
             let observation = RecordedLocalPreparationCapture.capture(retryCount: retryCount, retryPlan: retryPlan,
                 retryTurn: retryTurn, phases: center, sessionID: sendSessionID, assistantID: assistantID, messageID: messageID)
             let awaitingDispatch = prepared.capturedRoute.primary != nil && prepared.capturedRoutingMode != .perRole
-            let turn = appState.beginGeneration(
-                sessionID: sendSessionID, assistantID: assistantID, awaitingDispatch: awaitingDispatch,
-                continuing: retryTimeline == nil ? nil : retryTurn)
+            let turn = beginPreparedServeGeneration(prepared, awaitingDispatch: awaitingDispatch,
+                retryTurn: retryTimeline == nil ? nil : retryTurn, retryPlan: retryPlan)
             beginAssistantMessage(turn: turn, retry: retryPlan != nil,
                 phase: center.phase(for: sendSessionID) ?? .preparing,
                 contextAssemblyReport: contextAssemblyReport,
                 recordedPreparation: observation?.observe(turn: turn, phases: center))
+            if retryPlan == nil { prepared.serveOrchestratorIntake?.bindFirst(view: self, turn: turn) }
             appState.isLoading = true
             streamingText = ""
             return turn
@@ -466,6 +467,8 @@ extension ChatPanelView {
                     firstText: firstText, sessionID: sessionID, assistantID: assistantID, turn: turn,
                     projectRoot: capturedToolRoot, isProjectless: prepared.capturedProjectRoot.isEmpty,
                     agentMode: agentMode, capturedBrowserTab: prepared.capturedBrowserTab,
+                    serveOrchestrator: prepared.serveOrchestratorIntake, capturedInstruction: instruction,
+                    capturedModelID: capturedModelID, capturedContextMode: prepared.collectionMode,
                     userTimeline: directTimeline, send: send
                 )
                 directTimeline.beginDelivery()
@@ -581,7 +584,8 @@ extension ChatPanelView {
                 agentModeOverride: agentModeOverride,
                 route: route,
                 userTimeline: retryTiming, legacyServeOwner: prepared.legacyServeSource.flatMap { source in
-                    prepared.ordinaryPredecessorScope.map { LegacyServeRetryOwner(source: source, scope: $0, turn: turn) }
+                    prepared.ordinaryPredecessorScope.map { LegacyServeRetryOwner(source: source, scope: $0, turn: turn,
+                        serveOrchestrator: prepared.serveOrchestratorIntake) }
                 }
             )
         }

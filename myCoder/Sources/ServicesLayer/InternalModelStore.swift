@@ -30,6 +30,7 @@ package final class InternalModelStore {
     private let defaults: UserDefaults
 
     package private(set) var models: [InternalModelRef]
+    @ObservationIgnored package private(set) var authorityRevision = UUID()
 
     package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -94,6 +95,7 @@ package final class InternalModelStore {
     /// - What: кодирует модели в defaults.
     /// - Dependencies: `storageKey`, `JSONEncoder`.
     private func persist() {
+        authorityRevision = UUID()
         if let data = try? JSONEncoder().encode(models) {
             defaults.set(data, forKey: Self.storageKey)
         }

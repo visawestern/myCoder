@@ -53,11 +53,14 @@ package final class LegacyServeRetryOwner {
     let source: LegacyServeRetrySource
     let scope: OrdinaryStoredHistoryScope
     let turn: TurnPhaseCenter.Turn
+    let serveOrchestrator: LegacyServeOrchestratorIntake?
 
-    init(source: LegacyServeRetrySource, scope: OrdinaryStoredHistoryScope, turn: TurnPhaseCenter.Turn) {
+    init(source: LegacyServeRetrySource, scope: OrdinaryStoredHistoryScope, turn: TurnPhaseCenter.Turn,
+         serveOrchestrator: LegacyServeOrchestratorIntake? = nil) {
         self.source = source
         self.scope = scope
         self.turn = turn
+        self.serveOrchestrator = serveOrchestrator
     }
 
     /// - Input: the original saved session and the current selected route.

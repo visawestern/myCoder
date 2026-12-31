@@ -3,11 +3,25 @@ import MyCoderCore
 import MyCoderServices
 import MyCoderStorage
 
+@MainActor protocol OrchestratorApprovalDelegation: AnyObject {
+    /// - Input: none; the implementation owns its captured attempt.
+    /// - Output: true only while that original owner and phase remain current.
+    /// - What: late callbacks must not act as a different or retired owner.
+    /// - Dependencies: the implementation's captured owner and phase witness.
+    func current() -> Bool
+
+    /// - Input: the proposed noncritical tool approval.
+    /// - Output: a scoped verdict or nil when no valid delegation is available.
+    /// - What: preserve the explicit human approval path when automatic evidence is absent.
+    /// - Dependencies: current and the implementation's retained reviewer route.
+    func assess(_ approval: PendingToolApproval) async -> Bool?
+}
+
 /// A deny-only binding made from the actual original human and direct native
 /// turn. Missing proof never delegates a decision and never recaptures the
 /// visible chat, its model, or its latest transcript.
 @MainActor
-final class CapturedOrchestratorToolAuthority {
+final class CapturedOrchestratorToolAuthority: OrchestratorApprovalDelegation {
     private let view: ChatPanelView
     private let turn: TurnPhaseCenter.Turn
     private let predecessor: OrdinaryStoredHistoryScope

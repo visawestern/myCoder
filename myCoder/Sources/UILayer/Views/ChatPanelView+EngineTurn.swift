@@ -11,13 +11,13 @@ package struct ChatApprovalPresenter: TurnApprovalPresenter {
     let view: ChatPanelView
     let turn: TurnPhaseCenter.Turn
 
-    private let delegation: CapturedOrchestratorToolAuthority?
+    private let delegation: (any OrchestratorApprovalDelegation)?
 
     /// - Input: exact turn and optional verified, original Orchestrator authority.
     /// - Output: presenter whose ordinary/legacy default is always manual.
     /// - What: never infer delegation from the currently selected visible chat.
     /// - Dependencies: captured original human and turn.
-    init(view: ChatPanelView, turn: TurnPhaseCenter.Turn, delegation: CapturedOrchestratorToolAuthority? = nil) {
+    init(view: ChatPanelView, turn: TurnPhaseCenter.Turn, delegation: (any OrchestratorApprovalDelegation)? = nil) {
         self.view = view
         self.turn = turn
         self.delegation = delegation

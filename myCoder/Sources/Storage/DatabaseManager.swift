@@ -49,6 +49,8 @@ package final class DatabaseManager: @unchecked Sendable {
     /// Сериализует операции открытия, отсоединения и очистки. Не блокирует
     /// обычные запросы: они читают снимок под коротким `connectionLock`.
     let lifecycleLock = NSLock()
+    /// In-memory denial epoch for an observed session mode owner; under lifecycleLock.
+    var contextModeAuthorityEpochs: [Data: UUID] = [:]
 
     /// Текущая связь с базой; `nil` до открытия и после `disconnectForReset`.
     /// Чтение и запись атомарны (`connectionLock`), каждый вызов берёт

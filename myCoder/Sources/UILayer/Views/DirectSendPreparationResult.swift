@@ -28,6 +28,7 @@ package struct DirectSendPreparationResult {
     package var projectContinuationHandoff: ProjectContinuationHandoff? = nil
     package var capturedRoutingMode: ModelRoutingMode = .single
     var legacyServeSource: LegacyServeRetrySource?
+    var serveOrchestratorIntake: LegacyServeOrchestratorIntake?
     package var capturedRoutedWriterAuthorization: CapturedRoutedWriterAuthorization?
     package var capturedRoutedReaderRegistry: CapturedRoutedProjectRegistryWitness?
     package var capturedRoutedRoleRoutes: CapturedRoutedWriterRoutes?

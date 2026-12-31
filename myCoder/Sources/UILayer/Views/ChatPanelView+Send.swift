@@ -288,6 +288,9 @@ extension ChatPanelView {
             predecessor: predecessor, prompt: text, files: files, images: images, sessionID: targetSessionID)
         let taskGuidance = guidance.ordinary
         let routedGuidance = guidance.routed
+        let serveOrchestrator = LegacyServeOrchestratorIntake.capture(view: self, origin: origin,
+            wasLoading: wasLoading, plainRequest: isPlainComposerRequest, predecessor: predecessor,
+            sessionID: targetSessionID, reservation: reservation, prompt: text, files: files, images: images)
         messageText = ""
         clearDraft()
         attachmentStore.clear()
@@ -336,7 +339,7 @@ extension ChatPanelView {
                     await sendDirectly(text: captured.text, files: captured.files, images: captured.images,
                                        sessionID: captured.sessionID, includeGuide: captured.includeGuide,
                                        capturedPredecessor: predecessor, predecessorWasCaptured: true,
-                                       composerGuidance: captured.taskGuidance)
+                                       composerGuidance: captured.taskGuidance, serveOrchestrator: serveOrchestrator)
                 }
             }
             await environment.workspaceActivity.release(targetSessionID, token: reservation)
