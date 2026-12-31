@@ -31,7 +31,8 @@ extension ChatPanelView {
         pointGuidance: PointTaskGuidanceDispatchInput? = nil, editorialDispatch: PointEditorialDispatchInput? = nil,
         capturedRoutedRegistry: CapturedRoutedProjectRegistryWitness? = nil,
         capturedRoutedTargets: [RotationTarget]? = nil,
-        routedWriterFence: RoutedWriterDispatchFence? = nil, routedWriterSession: URLSession? = nil
+        routedWriterFence: RoutedWriterDispatchFence? = nil, routedWriterSession: URLSession? = nil,
+        routedWriterSubagentLauncher: (@MainActor @Sendable (String, String) async -> String)? = nil
     ) async {
         let model = primary.model
         let phases = appState.environment.turnPhases
@@ -222,9 +223,17 @@ extension ChatPanelView {
             )
         }
         if routedWriterSession == nil {
-            executor.subagentLauncher = taskToolSubagentLauncher(primary: primary, turn: turn, projectRoot: projectRoot,
-                instruction: instruction, preparedOrdinary: preparedOrdinary, ordinaryGuidance: ordinaryGuidance,
-                pointGuidance: pointGuidance, predecessor: ordinaryPredecessorScope)
+            if case .routed = historyAdmission, capturedAdmission != nil || routedWriterFence != nil {
+                // No implicit child fallback when a captured routed owner or explicit research role is absent.
+                executor.subagentLauncher = { description, prompt in
+                    guard let launcher = routedWriterSubagentLauncher else { return CapturedSubagentGuidance.unavailable }
+                    return await launcher(description, prompt)
+                }
+            } else {
+                executor.subagentLauncher = taskToolSubagentLauncher(primary: primary, turn: turn, projectRoot: projectRoot,
+                    instruction: instruction, preparedOrdinary: preparedOrdinary, ordinaryGuidance: ordinaryGuidance,
+                    pointGuidance: pointGuidance, predecessor: ordinaryPredecessorScope)
+            }
         }
         let expectedTaskBridge = appState.databaseBridge
         executor.expectedTaskGate = {

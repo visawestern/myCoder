@@ -110,7 +110,8 @@ struct RoutedLanguageAdmission {
         let bridge = capture.bridge
         let raw = guidance.originalHumanPrompt
         let allowsContext = capture.contextMode != .normal
-        return .init(sessionID: observation.owner.sessionID, current: {
+        return .init(sessionID: observation.owner.sessionID, originalHuman: observation,
+                     allowsCompiledContext: allowsContext, current: {
             guard state.databaseBridge === bridge else { return false }
             do {
                 return try bridge.db.isRoutedGuidanceHumanCurrent(observation,

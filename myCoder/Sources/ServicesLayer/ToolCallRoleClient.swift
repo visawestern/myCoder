@@ -88,10 +88,19 @@ package enum ToolCallRoleClient {
     ///   неизвестный инструмент и оборванные аргументы отбрасываются.
     /// - Dependencies: `ChatCompletionChunk`, `JSONValue`, `WebEmulatedTool`, `decodeWithMetadata`.
     package static func parseCall(from data: Data) -> WebToolCall? {
+        parseCall(from: data, exactlyOnePermittedBy: nil)
+    }
+
+    /// - Input: reply bytes and optionally the actual approved repair schema.
+    /// - Output: the existing legacy parse, or one exact supported captured proposal.
+    /// - What: a captured caller cannot pick the first of several choices/calls.
+    /// - Dependencies: same redacted parsing and exact retained tool subset.
+    static func parseCall(from data: Data, exactlyOnePermittedBy permits: ((String) -> Bool)?) -> WebToolCall? {
         guard let chunk = decodeWithMetadata(data, operation: "Parse role response", using: ChatCompletionChunk.decode),
-              let call = chunk.choices.first?.message?.toolCalls.first,
-              let name = call.name,
-              WebEmulatedTool(rawValue: name) != nil,
+              let calls = chunk.choices.first?.message?.toolCalls,
+              permits == nil || (chunk.choices.count == 1 && calls.count == 1),
+              let call = calls.first, let name = call.name,
+              WebEmulatedTool(rawValue: name) != nil, permits?(name) != false,
               let raw = call.arguments,
               let object = decodeWithMetadata(
                   Data(raw.utf8), operation: "Parse tool-call arguments", using: JSONValue.decode

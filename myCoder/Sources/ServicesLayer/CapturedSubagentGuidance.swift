@@ -19,6 +19,7 @@ package struct CapturedSubagentGuidance: Sendable {
     private let parentKey: Data
     private let blocks: [TaskGuidanceCardPlan.Block]
     private let current: @MainActor @Sendable () -> Bool
+    private let routedResearch: CapturedRoutedResearchFence?
 
     package static let unavailable = "Not executed: the captured parent task or delegated child is no longer verified."
 
@@ -44,6 +45,46 @@ package struct CapturedSubagentGuidance: Sendable {
               contract.tools.contains(.task), let boundary = contract.capturedAdmission,
               current(), (try? bridge.db.isCapturedGuidedParentCurrent(registry, human: human)) == true // best-effort: stale registered owner or authored row denies delegation
         else { return nil }
+        self.init(validatedHuman: human, plan: plan, originalHumanPrompt: originalHumanPrompt,
+            contract: contract, boundary: boundary, registry: registry, bridge: bridge, primary: primary, current: current)
+    }
+
+    /// - Input: exact routed human observation, canonical plan and original direct research role.
+    /// - Output: the same atomic guided child scope, or nil for unavailable/mismatched ownership.
+    /// - What: never use the writer model, later UI role/picker or model-authored assignment as a new human.
+    /// - Dependencies: retained same-discovery contract, registered parent and original role route.
+    @MainActor package init?(routedHuman: TaskGuidanceStoredHumanObservation, plan: TaskGuidanceCardPlan.Plan,
+        originalHumanPrompt: String, mode: AgentMode, allowsCompiledContext: Bool, contract: TurnToolContract,
+        registry: CapturedRoutedProjectRegistryWitness, research: CapturedRoutedResearchFence,
+        bridge: DatabaseBridge) {
+        let scope = plan.receipt.taskOwner
+        let canonical = TaskGuidanceCardPlan.prepare(latestHumanPrompt: originalHumanPrompt,
+            mode: mode, taskOwner: scope, context: plan.receipt.stageContext)
+        guard canonical == plan, routedHuman.owner == registry.owner, routedHuman.storage == registry.storage,
+              scope.sessionID == Data(registry.owner.sessionID.utf8),
+              scope.projectRoot == Data(registry.owner.storedDirectory.utf8),
+              scope.databaseVisit == registry.storage.generation.guidanceVisitIdentity,
+              UUID(uuidString: routedHuman.record.id) == scope.taskID,
+              routedHuman.record.role == "user",
+              routedHuman.record.content.utf8.elementsEqual(originalHumanPrompt.utf8),
+              routedHuman.parts.count == 1, let part = routedHuman.parts.first,
+              part.type == "text", part.sequenceOrder == 0,
+              part.content?.utf8.elementsEqual(originalHumanPrompt.utf8) == true,
+              let human = CapturedGuidedParentHumanWitness(owner: routedHuman.owner, storage: routedHuman.storage,
+                 userID: routedHuman.record.id, rowID: routedHuman.rowID, createdAtSeconds: routedHuman.createdAtSeconds,
+                 displayPartID: part.id, rawPrompt: originalHumanPrompt, allowsCompiledContext: allowsCompiledContext),
+              contract.tools.contains(.task), let boundary = contract.capturedAdmission,
+              research.isCurrent(), (try? bridge.db.isCapturedGuidedParentCurrent(registry, human: human)) == true // best-effort: stale registered owner denies delegation
+        else { return nil }
+        self.init(validatedHuman: human, plan: plan, originalHumanPrompt: originalHumanPrompt,
+            contract: contract, boundary: boundary, registry: registry, bridge: bridge, primary: research.target,
+            current: { research.isCurrent() }, routedResearch: research)
+    }
+
+    @MainActor private init(validatedHuman human: CapturedGuidedParentHumanWitness, plan: TaskGuidanceCardPlan.Plan,
+        originalHumanPrompt: String, contract: TurnToolContract, boundary: CapturedTurnToolAdmission,
+        registry: CapturedRoutedProjectRegistryWitness, bridge: DatabaseBridge, primary: RotationTarget,
+        current: @escaping @MainActor @Sendable () -> Bool, routedResearch: CapturedRoutedResearchFence? = nil) {
         self.bridge = bridge
         self.registry = registry
         self.parentHuman = human
@@ -60,6 +101,7 @@ package struct CapturedSubagentGuidance: Sendable {
         self.parentModel = Data(primary.model.utf8)
         self.parentKey = Data((primary.apiKey ?? "").utf8)
         self.current = current
+        self.routedResearch = routedResearch
         // The ordinary subagent's autonomous role remains read-only. A parent
         // execution/testing workflow cannot turn a delegated inspection into
         // implementation, TDD or an unearned behavioral verification claim.
@@ -82,7 +124,12 @@ package struct CapturedSubagentGuidance: Sendable {
     /// - What: no later visible workspace, provider, task or database can substitute.
     /// - Dependencies: original live tool-owner callback and registered database receipt.
     @MainActor package func parentCurrent() -> Bool {
-        !Task.isCancelled && current()
+        if Task.isCancelled {
+            // Record cancellation on the routed path before denying; the ordinary path stays untouched.
+            _ = routedResearch?.isCurrent()
+            return false
+        }
+        return current()
             && ((try? bridge.db.isCapturedGuidedParentCurrent(registry, human: parentHuman)) == true) // best-effort: no stale parent dispatch
     }
 

@@ -7,6 +7,7 @@ import MyCoderStorage
 package struct CapturedRoutedWriterRoutes: Sendable {
     package let configuration: ModelRoutingConfiguration
     package let primary: ModelAssignment
+    package let requestContext: RoleTransportContext
     private let targets: [ModelRole: RotationTarget]
     private let readerTargets: [ModelRole: RotationTarget]
     private let rotation: [RotationTarget]
@@ -18,6 +19,7 @@ package struct CapturedRoutedWriterRoutes: Sendable {
     package init(configuration: ModelRoutingConfiguration, primary: ModelAssignment, context: RoleTransportContext) {
         self.configuration = configuration
         self.primary = primary
+        self.requestContext = context
         let resolver = ModelRouteResolver(configuration: configuration, primary: primary)
         var targets: [ModelRole: RotationTarget] = [:]
         for role in [ModelRole.execution, .correction] {
@@ -56,6 +58,59 @@ package struct CapturedRoutedWriterRoutes: Sendable {
     package func matches(_ snapshot: RoutedTurnSnapshot) -> Bool {
         snapshot.configuration == configuration && snapshot.primary.providerID.utf8.elementsEqual(primary.providerID.utf8)
             && snapshot.primary.modelID.utf8.elementsEqual(primary.modelID.utf8) && snapshot.primary.parameters == primary.parameters
+    }
+
+    /// - Input: original immutable role configuration and same-discovery routes.
+    /// - Output: the one explicitly selected research assignment, or none.
+    /// - What: delegation cannot use the graph's primary fallback or a disabled role.
+    /// - Dependencies: existing role switches and the captured requesting domain.
+    private var delegatedResearchAssignment: ModelAssignment? {
+        guard configuration.mode == .perRole, hasExecutionWriter,
+              configuration.isRoleEnabled(.research),
+              let assignment = configuration.assignments[.research], assignment.isComplete else { return nil }
+        return assignment
+    }
+
+    /// - Input: exact original directed research role and its captured provider catalog.
+    /// - Output: one eligible explicit initial child target; never another model.
+    /// - What: a missing requester domain or ambiguous provider identity refuses delegation.
+    /// - Dependencies: exact scoped route resolver and retained role snapshot.
+    package var delegatedResearchTarget: RotationTarget? {
+        guard let assignment = delegatedResearchAssignment,
+              let target = readerTargets[.research],
+              Self.matchesDelegatedTarget(target, assignment: assignment, context: requestContext)
+        else { return nil }
+        return target
+    }
+
+    /// - Input: original explicit target and current routing for that saved parent.
+    /// - Output: whether the original enabled assignment still resolves identically.
+    /// - What: no later picker, primary fallback, Unicode alias or replacement credentials.
+    /// - Dependencies: exact assignment bytes, parameters, direct target and owning domain.
+    package func delegatedResearchCurrent(configuration current: ModelRoutingConfiguration,
+                                          context: RoleTransportContext) -> Bool {
+        guard current.mode == .perRole, current.rolesUseTools, current.isRoleEnabled(.research),
+              let original = delegatedResearchAssignment, let live = current.assignments[.research],
+              original.providerID.utf8.elementsEqual(live.providerID.utf8),
+              original.modelID.utf8.elementsEqual(live.modelID.utf8),
+              original.parameters == live.parameters, let target = readerTargets[.research] else { return false }
+        return Self.matchesDelegatedTarget(target, assignment: live, context: context)
+    }
+
+    /// - Input: previously chosen target and an exact assignment in a known request domain.
+    /// - Output: true only for a unique byte-identical current provider and direct route.
+    /// - What: prevent identical-looking provider aliases from borrowing the original child.
+    /// - Dependencies: existing direct resolver and captured comparison.
+    private static func matchesDelegatedTarget(_ target: RotationTarget, assignment: ModelAssignment,
+                                               context: RoleTransportContext) -> Bool {
+        guard context.requestDomain != nil else { return false }
+        let local = context.localProviders.filter { $0.id == assignment.providerID }
+        let custom = context.customProviders.filter { $0.id == assignment.providerID }
+        guard local.count + custom.count == 1,
+              let id = local.first?.id ?? custom.first?.id,
+              id.utf8.elementsEqual(assignment.providerID.utf8) else { return false }
+        return RoleRequestExecutor.matchesCapturedDirect(target, assignment: assignment,
+            kind: RoleTransportResolver.kind(for: assignment, context: context))
     }
 
     /// - Input: actual graph writer role and resolved direct transport target.

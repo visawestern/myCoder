@@ -1,14 +1,21 @@
 import Foundation
 import MyCoderCore
+import MyCoderStorage
 
 /// Denial-only original saved human for the actual guided routed turn.
 /// No credential or route authority and no later visible picker dependency.
 package struct RoutedGuidanceDispatchOwner: Sendable {
     package let sessionID: String
+    package let originalHuman: TaskGuidanceStoredHumanObservation?
+    package let allowsCompiledContext: Bool
     package let current: @MainActor @Sendable () -> Bool
 
-    package init(sessionID: String, current: @escaping @MainActor @Sendable () -> Bool) {
+    package init(sessionID: String, originalHuman: TaskGuidanceStoredHumanObservation? = nil,
+                 allowsCompiledContext: Bool = false,
+                 current: @escaping @MainActor @Sendable () -> Bool) {
         self.sessionID = sessionID
+        self.originalHuman = originalHuman
+        self.allowsCompiledContext = allowsCompiledContext
         self.current = current
     }
 }

@@ -230,6 +230,7 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             else { return RoutedToolTurnInput.capturedOwnerRefusal }
             guard targets != nil else { return RoutedToolTurnInput.capturedRouteRefusal }
         }
+        let subagent = guidanceFence.flatMap { writerSubagentLauncher(input, fence: $0) }
         await view.runOpenAICompatibleDirectTurn(
             primary: RotationTarget(providerID: target.providerID, baseURL: target.baseURL,
                                     apiKey: target.apiKey, model: target.model),
@@ -240,7 +241,8 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             historyAdmission: .routed, ordinaryPredecessorScope: input.ordinaryPredecessorScope,
             capturedToolRoot: capturedRoot,
             capturedRoutedRegistry: registry, capturedRoutedTargets: targets,
-            routedWriterFence: guidanceFence, routedWriterSession: physicalWriterSession)
+            routedWriterFence: guidanceFence, routedWriterSession: physicalWriterSession,
+            routedWriterSubagentLauncher: subagent)
         if let guidanceFence, !Task.isCancelled {
             if let refusal = guidanceFence.refusal { return refusal }
             if !guidanceFence.ownerCurrent() { return RoutedToolTurnInput.capturedOwnerRefusal }
@@ -351,6 +353,48 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
         }, currentRoute: { target in
             self.guidedDirectRouteCurrent(target, agentMode: mode)
         })
+    }
+
+    /// - Input: original routed human, retained role settings and this writer's physical fence.
+    /// - Output: a child-only port for the genuinely enabled, explicitly assigned research role.
+    /// - What: never use the visible picker, mutable role selection, ordinary fallback or a browser.
+    /// - Dependencies: current saved-parent model routing and exact original writer admission.
+    private func writerSubagentLauncher(_ input: RoutedToolTurnInput, fence: RoutedWriterDispatchFence)
+        -> (@MainActor @Sendable (String, String) async -> String)? {
+        guard let owner = input.guidanceOwner, let human = owner.originalHuman,
+              let guidance = input.roleGuidance, let plan = guidance.plan,
+              let registry = input.capturedWriterAuthorization?.registry, let routes = input.capturedRoleRoutes,
+              let root = input.capturedWriterToolRoot, input.instruction.contract.tools.contains(.task),
+              let domain = routes.requestContext.requestDomain else { return nil }
+        // Capture Sendable values before the cross-actor closure. Never capture RoutedToolTurnInput.
+        let mode = input.agentMode, contract = input.instruction.contract
+        let allowsContext = owner.allowsCompiledContext, raw = guidance.originalHumanPrompt
+        let state = view.appState, bridge = state.databaseBridge
+        let research = CapturedRoutedResearchFence(routes: routes, observe: {
+            guard fence.currentAfterDispatch(), state.databaseBridge === bridge,
+                  let configuration = state.modelRoutingStore.configuration(
+                    projectRoot: registry.owner.storedDirectory, sessionID: registry.owner.sessionID)
+            else { return nil }
+            return (configuration, state.roleTransportContext(agentMode: mode))
+        })
+        guard let research, let url = URL(string: research.target.baseURL) else { return nil }
+        let target = research.target
+        return { @MainActor description, prompt in
+            guard research.isCurrent(),
+                  let capture = CapturedSubagentGuidance(routedHuman: human, plan: plan,
+                    originalHumanPrompt: raw, mode: mode, allowsCompiledContext: allowsContext,
+                    contract: contract, registry: registry, research: research, bridge: bridge)
+            else { return CapturedSubagentGuidance.unavailable }
+            var context = SubagentRunner.Context(parentSessionID: registry.owner.sessionID,
+                projectKey: registry.owner.storedProjectID, directory: registry.owner.storedDirectory, projectRoot: root,
+                transport: .openAICompatible(baseURL: url, apiKey: target.apiKey ?? "", model: target.model),
+                allowedTools: capture.allowedTools, quotaGate: state.environment.quotaGate,
+                console: state.environment.console, toolServices: state.environment.toolServices)
+            context.capturedGuidance = capture
+            context.requestDomain = domain
+            context.requestQuotaProviders = routes.requestContext.customProviders
+            return await SubagentRunner.launch(description: description, prompt: prompt, context: context)
+        }
     }
 
     /// - Input: exact captured provider/model/endpoint/key and actual agent mode.

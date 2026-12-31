@@ -17,6 +17,7 @@ struct CapturedSubagentGuidanceTests {
         let responses: [String]
         let retire: (@MainActor @Sendable () -> Void)?
         private(set) var bodies: [Data] = []
+        private(set) var urls: [String] = []
         init(responses: [String], retire: (@MainActor @Sendable () -> Void)? = nil) {
             self.responses = responses
             self.retire = retire
@@ -27,6 +28,7 @@ struct CapturedSubagentGuidanceTests {
         /// - Dependencies: DirectChatTransport, JSONSerialization.
         func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
             bodies.append(body)
+            urls.append(url)
             if let retire { await retire() }
             guard let text = responses.first, bodies.count <= responses.count else { return nil }
             let reply = responses.indices.contains(bodies.count - 1) ? responses[bodies.count - 1] : text
@@ -320,5 +322,258 @@ struct CapturedSubagentGuidanceTests {
             projectKey: fixture.registry.owner.storedProjectID).first)
         #expect(child.subagentStatus == SubagentRunner.statusFailed)
         #expect(!fixture.bridge.loadMessages(sessionId: child.id).contains(where: { $0.content.contains("STALE_PROVIDER_BODY") }))
+    }
+}
+
+extension CapturedSubagentGuidanceTests {
+    private enum ResearchAvailability: CaseIterable, Equatable, Sendable { case explicit, missing, disabled }
+    private enum ResearchLoss: CaseIterable, Equatable, Sendable {
+        case changedAssignment, disabledRole, disabledProvider, foreignOwner, cancelled, foreignTransport, foreignProject
+    }
+
+    @MainActor private final class ActualResearchSettings {
+        let store: ModelRoutingStore
+        let root: String
+        let sessionID: String
+        let domain: RoleRequestDomain
+        let original: ModelRoutingConfiguration
+        let providers: [LocalProviderConfig]
+        var currentProviders: [LocalProviderConfig]
+        var ownerCurrent = true
+
+        init(parent: Fixture, providers: [LocalProviderConfig], configuration: ModelRoutingConfiguration) {
+            let defaults = TestDefaults("routed-research-settings")
+            self.store = ModelRoutingStore(defaults: defaults)
+            self.root = parent.root.path
+            self.sessionID = parent.registry.owner.sessionID
+            self.domain = .init(defaults: defaults, credentialLookup: { _ in nil },
+                diagnostics: .init(isEnabled: { false }, log: { _ in }))
+            self.original = configuration
+            self.providers = providers
+            self.currentProviders = providers
+            store.saveChat(configuration, sessionID: sessionID)
+        }
+
+        var context: RoleTransportContext {
+            .init(customProviders: [], localProviders: currentProviders, serverProviders: [],
+                serverConnected: false, serverPort: 1, agentMode: .build, requestDomain: domain)
+        }
+
+        func observe() -> (ModelRoutingConfiguration, RoleTransportContext)? {
+            guard ownerCurrent, let saved = store.configuration(projectRoot: root, sessionID: sessionID)
+            else { return nil }
+            return (saved, context)
+        }
+
+        func replace(with assignment: ModelAssignment) {
+            var changed = original
+            changed.assignments[.research] = assignment
+            store.saveChat(changed, sessionID: sessionID)
+        }
+
+        func disableResearch() {
+            var changed = original
+            changed.enabledRoles = [.execution]
+            store.saveChat(changed, sessionID: sessionID)
+        }
+
+        func restore() {
+            store.saveChat(original, sessionID: sessionID)
+            currentProviders = providers
+            ownerCurrent = true
+        }
+    }
+
+    @MainActor private struct RoutedChildFixture {
+        let parent: Fixture
+        let physical: TaskGuidanceStoredHumanObservation
+        let plan: TaskGuidanceCardPlan.Plan
+        let settings: ActualResearchSettings
+        let routes: CapturedRoutedWriterRoutes
+        let writer: ModelAssignment
+        let researcher: ModelAssignment
+        let fence: CapturedRoutedResearchFence?
+
+        init(root: URL, availability: ResearchAvailability) throws {
+            let parent = try Fixture(root: root, prompt: "Research the project's report")
+            let physical = try parent.db.readTaskGuidanceLatestHuman(owner: parent.registry.owner,
+                expectedStorage: parent.registry.storage, userID: parent.scope.owner.taskID.uuidString,
+                rawAuthoredText: parent.prompt)
+            let writerProvider = LocalProviderConfig(id: "routed-fixture-writer", kind: .strata,
+                host: "127.0.0.1", port: 1, models: ["writer"])
+            let researchProvider = LocalProviderConfig(id: "routed-fixture-research", kind: .strata,
+                host: "127.0.0.1", port: 2, models: ["research"])
+            let writer = ModelAssignment(providerID: writerProvider.id, modelID: "writer")
+            let researcher = ModelAssignment(providerID: researchProvider.id, modelID: "research")
+            var config = ModelRoutingConfiguration(mode: .perRole, assignments: [.execution: writer], rolesUseTools: true)
+            if availability != .missing { config.assignments[.research] = researcher }
+            if availability == .disabled { config.enabledRoles = [.execution] }
+            let settings = ActualResearchSettings(parent: parent, providers: [writerProvider, researchProvider],
+                configuration: config)
+            let routes = CapturedRoutedWriterRoutes(configuration: config, primary: writer, context: settings.context)
+            self.parent = parent
+            self.physical = physical
+            self.plan = TaskGuidanceCardPlan.prepare(latestHumanPrompt: parent.prompt, mode: .build,
+                taskOwner: parent.scope.owner, context: parent.scope.stage)
+            self.settings = settings
+            self.routes = routes
+            self.writer = writer
+            self.researcher = researcher
+            self.fence = CapturedRoutedResearchFence(routes: routes, observe: { settings.observe() })
+        }
+
+        func capture() -> CapturedSubagentGuidance? {
+            guard let fence else { return nil }
+            return .init(routedHuman: physical, plan: plan, originalHumanPrompt: parent.prompt,
+                mode: .build, allowsCompiledContext: false, contract: parent.contract,
+                registry: parent.registry, research: fence, bridge: parent.bridge)
+        }
+
+        func context(_ wire: Wire, capture: CapturedSubagentGuidance,
+                     target: RotationTarget? = nil, foreignProject: Bool = false) throws -> SubagentRunner.Context {
+            let target = try #require(target ?? fence?.target)
+            let url = try #require(URL(string: target.baseURL))
+            let project = foreignProject ? parent.root.appendingPathComponent("foreign").path : parent.registry.owner.storedProjectID
+            var context = SubagentRunner.Context(parentSessionID: parent.registry.owner.sessionID,
+                projectKey: project, directory: parent.root.path, projectRoot: parent.root.path,
+                transport: .openAICompatible(baseURL: url, apiKey: target.apiKey ?? "", model: target.model),
+                allowedTools: ["read_file", "write_file"])
+            context.directTransport = wire
+            context.capturedGuidance = capture
+            context.requestDomain = settings.domain
+            context.requestQuotaProviders = routes.requestContext.customProviders
+            return context
+        }
+
+        func launchAvailable(_ wire: Wire) async throws -> String {
+            guard let capture = capture() else { return CapturedSubagentGuidance.unavailable }
+            return await SubagentRunner.launch(description: "read", prompt: "read",
+                context: try context(wire, capture: capture))
+        }
+
+        var children: [ChatSession] {
+            parent.bridge.loadChildSessions(parentID: parent.registry.owner.sessionID,
+                projectKey: parent.registry.owner.storedProjectID)
+        }
+    }
+
+    /// - Input: a fresh synthetic project and exact saved role configuration.
+    /// - Output: test lifetime bound to this fixture and no real provider/profile.
+    /// - What: these checks exercise actual SQL ownership and the child HTTP seam.
+    /// - Dependencies: Fixture, TestDefaults, physical recording Wire.
+    private func withRoutedChild(_ availability: ResearchAvailability = .explicit,
+        _ work: @MainActor (RoutedChildFixture) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("routed-child-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { do { try FileManager.default.removeItem(at: root) } catch { Issue.record("Fixture cleanup failed") } }
+        try await work(RoutedChildFixture(root: root, availability: availability))
+    }
+
+    @Test("Enabled explicit research uses its own physical endpoint and retained human/readonly contract")
+    func routedExplicitResearchWire() async throws {
+        try await withRoutedChild { fixture in
+            let capture = try #require(fixture.capture())
+            let target = try #require(fixture.fence?.target)
+            #expect(target.model == fixture.researcher.modelID && target.providerID == fixture.researcher.providerID)
+            let marker = "OWNED_RESEARCH_" + UUID().uuidString
+            try marker.write(to: fixture.parent.root.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
+            // Another visible chat's edits must not substitute the retained saved-parent routing.
+            fixture.settings.store.saveChat(.init(mode: .single), sessionID: "other-visible-chat")
+            let wire = Wire(responses: [
+                "```tool\n{\"name\":\"read_file\",\"args\":{\"path\":\"report.txt\"}}\n```",
+                "```tool\n{\"name\":\"write_file\",\"args\":{\"path\":\"forbidden.txt\",\"content\":\"no\"}}\n```",
+                "Research complete"
+            ])
+            let result = await SubagentRunner.launch(description: "model-authored assignment",
+                prompt: "Inspect report", context: try fixture.context(wire, capture: capture))
+            #expect(result == "Research complete")
+            let bodies = await wire.bodies, urls = await wire.urls
+            try #require(bodies.count == 3 && urls.count == 3)
+            #expect(urls.allSatisfy { $0 == target.baseURL + "/chat/completions" })
+            let json = try #require(try JSONSerialization.jsonObject(with: bodies[0]) as? [String: Any])
+            #expect(json["model"] as? String == target.model)
+            let messages = try #require(json["messages"] as? [[String: Any]])
+            let system = try #require(messages.first?["content"] as? String)
+            let assigned = try #require(messages.last?["content"] as? String)
+            #expect(system.contains("### read_file") && !system.contains("### write_file"))
+            #expect(assigned.contains(fixture.parent.prompt) && assigned.contains("model-authored assignment"))
+            #expect(String(decoding: bodies[1], as: UTF8.self).contains(marker))
+            #expect(String(decoding: bodies[2], as: UTF8.self).contains("denied"))
+            #expect(!FileManager.default.fileExists(atPath: fixture.parent.root.appendingPathComponent("forbidden.txt").path))
+            let child = try #require(fixture.children.first)
+            #expect(fixture.children.count == 1 && child.subagentStatus == SubagentRunner.statusDone)
+            #expect(fixture.parent.bridge.loadMessages(sessionId: child.id).first?.role == .assistant)
+        }
+    }
+
+    @Test("Missing or disabled original research cannot borrow the primary or send a child POST",
+          arguments: [ResearchAvailability.missing, .disabled])
+    private func routedNoResearchFallback(availability: ResearchAvailability) async throws {
+        try await withRoutedChild(availability) { fixture in
+            let wire = Wire(responses: ["never"])
+            // The existing graph might resolve a fallback. That is not delegated research authority.
+            #expect(fixture.routes.directReaderTarget(for: .research) != nil)
+            #expect(fixture.routes.delegatedResearchTarget == nil && fixture.capture() == nil)
+            let result = try await fixture.launchAvailable(wire)
+            #expect(result == CapturedSubagentGuidance.unavailable)
+            #expect(await wire.bodies.isEmpty)
+            #expect(fixture.children.isEmpty)
+        }
+    }
+
+    @Test("Revoked current assignment/owner, Stop and foreign context cannot reach a child provider",
+          arguments: ResearchLoss.allCases)
+    private func routedResearchDenials(loss: ResearchLoss) async throws {
+        try await withRoutedChild { fixture in
+            let capture = try #require(fixture.capture())
+            let wire = Wire(responses: ["never"])
+            var target: RotationTarget?
+            switch loss {
+            case .changedAssignment: fixture.settings.replace(with: fixture.writer)
+            case .disabledRole: fixture.settings.disableResearch()
+            case .disabledProvider: fixture.settings.currentProviders[1].isEnabled = false
+            case .foreignOwner: fixture.settings.ownerCurrent = false
+            case .foreignTransport:
+                let foreign: RotationTarget = try #require(fixture.routes.directRoleTarget(for: .execution))
+                target = foreign
+            case .cancelled, .foreignProject: break
+            }
+            let context = try fixture.context(wire, capture: capture, target: target, foreignProject: loss == .foreignProject)
+            let result: String
+            if loss == .cancelled {
+                result = await Task { @MainActor in
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return await SubagentRunner.launch(description: "read", prompt: "read", context: context)
+                }.value
+            } else {
+                result = await SubagentRunner.launch(description: "read", prompt: "read", context: context)
+            }
+            #expect(result == CapturedSubagentGuidance.unavailable)
+            #expect(await wire.bodies.isEmpty)
+            #expect(fixture.children.isEmpty)
+            switch loss {
+            case .changedAssignment, .disabledRole, .disabledProvider, .foreignOwner, .cancelled:
+                fixture.settings.restore()
+                #expect(fixture.fence?.isCurrent() == false, "Observed retirement is sticky")
+            case .foreignTransport, .foreignProject: break
+            }
+        }
+    }
+
+    @Test("Changing the original research role during real fake I/O discards the late body")
+    func routedResearchInFlightChange() async throws {
+        try await withRoutedChild { fixture in
+            let capture = try #require(fixture.capture()), settings = fixture.settings, writer = fixture.writer
+            let wire = Wire(responses: ["LATE_RESEARCH_BODY"], retire: { settings.replace(with: writer) })
+            let result = await SubagentRunner.launch(description: "inspect", prompt: "read",
+                context: try fixture.context(wire, capture: capture))
+            #expect(result == CapturedSubagentGuidance.unavailable)
+            #expect(await wire.bodies.count == 1)
+            let child = try #require(fixture.children.first)
+            #expect(child.subagentStatus == SubagentRunner.statusFailed)
+            #expect(!fixture.parent.bridge.loadMessages(sessionId: child.id).contains { $0.content.contains("LATE_RESEARCH_BODY") })
+            settings.restore()
+            #expect(fixture.fence?.isCurrent() == false)
+        }
     }
 }
