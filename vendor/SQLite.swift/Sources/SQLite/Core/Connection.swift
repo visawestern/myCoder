@@ -376,7 +376,24 @@ public final class Connection {
         let name = name.quote("'")
         let savepoint = "SAVEPOINT \(name)"
 
-        try transaction(savepoint, block, "RELEASE \(savepoint)", or: "ROLLBACK TO \(savepoint)")
+        try sync {
+            try self.run(savepoint)
+            do {
+                try block()
+                try self.run("RELEASE \(savepoint)")
+            } catch {
+                // ROLLBACK TO leaves the savepoint (and possibly the transaction)
+                // open. Release that frame after discarding its changes, without
+                // committing or rolling back any caller-owned outer transaction.
+                // SQLite may already have rolled back the entire transaction
+                // (for example, INSERT OR ROLLBACK on a constraint violation).
+                if sqlite3_get_autocommit(self.handle) == 0 {
+                    try self.run("ROLLBACK TO \(savepoint)")
+                    try self.run("RELEASE \(savepoint)")
+                }
+                throw error
+            }
+        }
     }
 
     fileprivate func transaction(_ begin: String, _ block: () throws -> Void, _ commit: String, or rollback: String) throws {
