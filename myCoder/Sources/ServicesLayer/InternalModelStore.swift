@@ -4,7 +4,7 @@ import MyCoderCore
 import MyCoderStorage
 
 /// One provider/model pair assigned to myCoder's background work.
-package struct InternalModelRef: Codable, Equatable, Hashable, Identifiable {
+package struct InternalModelRef: Codable, Equatable, Hashable, Identifiable, Sendable {
     package let providerID: String
     package let modelID: String
 
@@ -122,12 +122,16 @@ package enum InternalModelResolver {
                       customProviders: [CustomProvider]? = nil,
                       localProviders: [LocalProviderConfig]? = nil,
                       serverProviders: [MimoProviderResponse]? = nil,
-                      serverBaseURL: String? = nil) -> SpecPlannerRoute? {
+                      serverBaseURL: String? = nil,
+                      credentialLookup: ((CustomProvider) -> String?)? = nil) -> SpecPlannerRoute? {
         let customs = customProviders ?? Self.customProviders()
         let locals = localProviders ?? LocalProviderLogic.load()
         guard !RetiredProviderSelection.matches(ref.providerID, custom: customs, local: locals) else { return nil }
         if let custom = customs.first(where: { $0.id == ref.providerID && $0.isEnabled }) {
-            let key = custom.getSecureAPIKey()?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let credential: String?
+            if let credentialLookup { credential = credentialLookup(custom) }
+            else { credential = custom.getSecureAPIKey() }
+            let key = credential?.trimmingCharacters(in: .whitespacesAndNewlines)
             return .openAICompatible(
                 baseURL: custom.baseURL,
                 apiKey: (key?.isEmpty == false) ? key : nil,

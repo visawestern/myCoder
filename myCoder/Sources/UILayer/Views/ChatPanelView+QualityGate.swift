@@ -82,11 +82,14 @@ extension ChatPanelView {
         let noStopOrdered = NoStopOrderStore.isOrdered(sessionID: sessionID) || orchestrated
         let reviewStore = appState.environment.internalModels
         let capturedReviewModels = reviewStore.models
-        let lifetime = LegacyQualityReviewLifetime {
+        let internalRoutes = reviewTransport == nil ? captureOwnedInternalReviewRoutes() : nil
+        guard reviewTransport != nil || internalRoutes != nil else { return true }
+        let lifetime = LegacyQualityReviewLifetime(internalRoutes: internalRoutes) {
             (NoStopOrderStore.isOrdered(sessionID: sessionID) || orchestrated) == noStopOrdered
                 && appState.environment.internalModels === reviewStore && reviewStore.models == capturedReviewModels
                 && legacyQualityReviewObservation(owner: owner, sessionID: sessionID, request: request)
                     .map { initial.matches($0) } == true
+                && (reviewTransport != nil || ownedInternalReviewRoutesCurrent(internalRoutes))
         }
 
         guard let outcome = await evaluateOwnedQualityReview(initial, sessionID: sessionID, depth: depth,
@@ -143,9 +146,14 @@ extension ChatPanelView {
         let complete: ([DirectChatMessage]) async throws -> String = { messages in
             guard lifetime.check() else { throw CancellationError() }
             do {
-                let text = try await InternalModelRunner.complete(messages: messages, store: reviewStore, rounds: 1,
-                    completer: reviewTransport?.completer, routeResolver: reviewTransport?.routeResolver,
-                    admitDispatch: { @MainActor in lifetime.check() })
+                let text: String
+                if let reviewTransport {
+                    text = try await InternalModelRunner.complete(messages: messages, store: reviewStore, rounds: 1,
+                        completer: reviewTransport.completer, routeResolver: reviewTransport.routeResolver,
+                        admitDispatch: { @MainActor in lifetime.check() })
+                } else {
+                    text = try await completeOwnedInternalReview(messages, store: reviewStore, lifetime: lifetime, rounds: 1)
+                }
                 guard lifetime.check() else { throw CancellationError() }
                 return text
             } catch {

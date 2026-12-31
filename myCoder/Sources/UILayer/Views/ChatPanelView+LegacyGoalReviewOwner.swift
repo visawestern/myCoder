@@ -81,8 +81,10 @@ extension ChatPanelView {
         }
         let store = appState.environment.internalModels
         let models = store.models
-        return LegacyQualityReviewLifetime {
+        let routes = captureOwnedInternalReviewRoutes()
+        return LegacyQualityReviewLifetime(internalRoutes: routes) {
             legacyGoalReviewOwnerIsCurrent(owner) && appState.environment.internalModels === store && store.models == models
+                && ownedInternalReviewRoutesCurrent(routes)
         }
     }
 
@@ -92,10 +94,8 @@ extension ChatPanelView {
     /// - Dependencies: retained internal model Store and InternalModelRunner physical admission.
     @MainActor func completeLegacyGoalReview(_ messages: [DirectChatMessage], lifetime: LegacyQualityReviewLifetime,
         rounds: Int = InternalModelRunner.defaultRounds) async throws -> String {
-        guard lifetime.check() else { throw CancellationError() }
         let store = appState.environment.internalModels
-        let result = try await InternalModelRunner.complete(messages: messages, store: store, rounds: rounds,
-            admitDispatch: { @MainActor in lifetime.check() })
+        let result = try await completeOwnedInternalReview(messages, store: store, lifetime: lifetime, rounds: rounds)
         guard lifetime.check() else { throw CancellationError() }
         return result
     }

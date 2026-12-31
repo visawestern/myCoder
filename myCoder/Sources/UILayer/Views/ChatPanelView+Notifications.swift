@@ -180,11 +180,17 @@ extension ChatPanelView {
     /// - What: отказывает сабагент-чату, иначе отправляет сообщение из API.
     /// - Dependencies: `SubagentChatAccessLogic`, `messageStore`.
     package func handleAPISendRequest(_ notification: Notification) {
-        guard (notification.object as? AppEnvironment) === appState.environment,
-              appState.canModifyWorkspaceChat(notification.userInfo?["chatId"] as? String) else { return }
-        if let claim = notification.userInfo?["dispatchClaim"] as? APISendClaim,
-           !claim.take(appState) { return }
-        guard let message = notification.userInfo?["message"] as? String, !message.isEmpty else { return }
+        guard (notification.object as? AppEnvironment) === appState.environment else { return }
+        let claim = notification.userInfo?["dispatchClaim"] as? APISendClaim
+        if let claim, !claim.take(appState) { return }
+        guard appState.canModifyWorkspaceChat(notification.userInfo?["chatId"] as? String) else {
+            claim?.complete(.busy, for: appState)
+            return
+        }
+        guard let message = notification.userInfo?["message"] as? String, !message.isEmpty else {
+            claim?.complete(.refused, for: appState)
+            return
+        }
         let chatId = notification.userInfo?["chatId"] as? String
         // A sub-agent chat is driven by its parent agent: an API message
         // addressed to it is refused, never appended to its transcript.
@@ -192,6 +198,7 @@ extension ChatPanelView {
            let target = appState.liveSession(forChatTab: chatId),
            SubagentChatAccessLogic.isReadOnly(target) {
             appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
+            claim?.complete(.refused, for: appState)
             return
         }
         // Запуск цели: только на пустой очереди и никогда поверх текущего
@@ -201,12 +208,21 @@ extension ChatPanelView {
                isLoading: appState.isLoading,
                queuedCount: messageQueue.pendingMessages.count) {
             pendingGoalLaunch = (message: message, chatID: chatId)
+            claim?.complete(.accepted, for: appState)
+            return
+        }
+        let origin: ComposerSendProvenance = notification.userInfo?["goalLaunch"] as? Bool == true
+            ? .hostAutomatic : (claim?.provenance ?? .hostAutomatic)
+        let destination = chatId.flatMap { $0.isEmpty ? nil : $0 } ?? messageStore.currentSessionID ?? appState.selectedSession?.id
+        guard origin != .apiHuman || !automaticSendHeldByReservation(sessionID: destination) else {
+            claim?.complete(.busy, for: appState)
             return
         }
         if let chatId, !chatId.isEmpty {
             messageStore.currentSessionID = chatId
         }
-        sendAutomatically(message)
+        let result = sendAutomaticallyWithAdmission(message, origin: origin)
+        claim?.complete(result, for: appState)
     }
 
     /// Sends text that did not come from the composer (HTTP API, goal launch,
@@ -222,14 +238,33 @@ extension ChatPanelView {
     /// - Dependencies: `sendMessage`, `restoreStashedDraftIfNeeded`,
     ///   `stashedComposerDraft`, `messageQueue`.
     @MainActor
-    package func sendAutomatically(_ text: String) {
+    package func sendAutomatically(_ text: String) { _ = sendAutomaticallyWithAdmission(text, origin: .hostAutomatic) }
+
+    /// - Input: exact proposed destination before any UI/draft mutation.
+    /// - Output: true for the settled-but-still-reserved post-Stop window.
+    /// - What: preserve already loading/compiling queue behavior, but never requeue a draft for a known refused immediate send.
+    /// - Dependencies: existing workspace activity, current phase owner and compiling/loading state.
+    @MainActor private func automaticSendHeldByReservation(sessionID: String?) -> Bool {
+        !appState.isCompilingContext && !appState.isLoading
+            && appState.environment.workspaceActivity.hasReservation(sessionID, for: appState.environment.turnPhases)
+    }
+
+    /// - Input: host-generated text for the selected exact chat.
+    /// - Output: real queued or immediate synchronous admission.
+    /// - What: the existing queue path accepts while compiling; an immediate refusal is not sent.
+    /// - Dependencies: MessageQueue automatic admission and sendAutomaticMessageNow.
+    @MainActor private func sendAutomaticallyWithAdmission(_ text: String, origin: ComposerSendProvenance) -> ComposerSendAdmission {
+        let target = messageStore.currentSessionID ?? appState.selectedSession?.id
+        guard origin != .apiHuman || !automaticSendHeldByReservation(sessionID: target) else { return .busy }
+        var result: ComposerSendAdmission = .accepted
         // P6: keep the automatic message out of the draft while another
         // turn is preparing. Replacing the draft first used to lose it.
         messageQueue.admitAutomaticSend(
             text, isCompilingContext: appState.isCompilingContext, mode: appState.agentMode,
             currentSessionID: messageStore.currentSessionID, selectedSessionID: appState.selectedSession?.id,
-            sendNow: sendAutomaticMessageNow
+            sendNow: { result = sendAutomaticMessageNow($0, origin: origin) }
         )
+        return result
     }
 
     /// - Input: automatic text already admitted to the immediate-send path.
@@ -237,7 +272,7 @@ extension ChatPanelView {
     /// - What: preserves any draft and attachments around the existing send.
     /// - Dependencies: `ComposerDraftSnapshot`, `sendMessage`, `restoreStashedDraftIfNeeded`.
     @MainActor
-    private func sendAutomaticMessageNow(_ text: String) {
+    private func sendAutomaticMessageNow(_ text: String, origin: ComposerSendProvenance) -> ComposerSendAdmission {
         let current = ComposerDraftSnapshot(
             text: messageText,
             files: attachmentStore.attachedFiles,
@@ -258,12 +293,18 @@ extension ChatPanelView {
             stashedComposerDraft = current
         }
         restoreStashedDraftAfterSend = stashedComposerDraft != nil
+        let hadDraftToRestore = restoreStashedDraftAfterSend
         attachmentStore.clear()
         messageText = text
-        sendMessage()
-        // A send refused before it consumed the composer must still give the
-        // user their draft back (no-op when the send already restored it).
+        let result = sendMessageWithAdmission(origin: origin)
+        // A refusal must not leave unaccepted API text in the composer.
+        // The existing saved draft or previously requeued edit stays intact.
         restoreStashedDraftIfNeeded()
+        if result != .accepted, !hadDraftToRestore {
+            messageText = ""
+            attachmentStore.clear()
+        }
+        return result
     }
 
     /// Отправляет отложенный запуск цели, когда очередь чата опустела.

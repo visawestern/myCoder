@@ -7,7 +7,7 @@ import MyCoderStorage
 /// Routes the spec planner can talk to directly. Chat-only transports (web,
 /// ACP, the MiMo serve session API) are deliberately not listed: the wizard
 /// must not create visible chat sessions for its internal turns.
-package enum SpecPlannerRoute: Equatable {
+package enum SpecPlannerRoute: Equatable, Sendable {
     case openAICompatible(baseURL: String, apiKey: String?, model: String, providerID: String? = nil)
 
     package init?(sendRoute: SendRoute, model: String, providerID: String? = nil) {
@@ -25,7 +25,7 @@ package enum SpecPlannerRoute: Equatable {
     }
 }
 
-package struct SpecCompletionRequest: Equatable {
+package struct SpecCompletionRequest: Equatable, Sendable {
     package let route: SpecPlannerRoute
     package let messages: [DirectChatMessage]
 

@@ -191,6 +191,73 @@ struct HeadlessAPITaskGuidanceWireTests {
         #expect(f.state.databaseBridge.loadMessages(sessionId: f.foreign.id).isEmpty)
     }
 
+    @Test("Unmounted API cannot fall back to a second writer while exact saved chat compiles under its owner reservation")
+    func unmountedCompilingReservationRefusesBeforeWire() async throws {
+        let f = try fixture()
+        defer { f.cleanup() }
+        let state = f.state
+        let chat = f.chat.id
+        let database = state.databaseBridge.db
+        let sql = try #require(database.db)
+        let activity = state.environment.workspaceActivity
+        let phases = state.environment.turnPhases
+        let reservation = try #require(activity.reserve(chat, for: phases))
+        state.beginContextCompilation(sessionID: chat)
+        defer {
+            state.endContextCompilation(sessionID: chat)
+            activity.release(chat, token: reservation)
+        }
+        try #require(activity.hasReservation(chat, for: phases)
+            && phases.phase(for: chat)?.isActive != true
+            && state.contextCompilingSessionIDs.contains(chat))
+
+        // Already-resolved delivery must protect the retained target even
+        // while a different chat is selected and no mounted subscriber exists.
+        let originalSelection = state.selectedSession?.id
+        let originalProvider = state.selectedProviderID
+        let originalModel = state.selectedModel
+        let originalVariant = state.selectedVariant
+        let beforeDeliveryChanges = sql.totalChanges
+        let resolved = MyCoderAPIServer.ResolvedSendTarget(chatID: chat, providerID: originalProvider, modelID: f.model)
+        let delivery = MyCoderAPIServer.deliver(resolved, message: "Synthetic reserved destination",
+            headless: false, state: state, directIO: f.directIO)
+        guard case .failure(.busy) = delivery,
+              !state.environment.headlessTurns.isRunning(chat) else {
+            _ = state.environment.headlessTurns.stop(chat)
+            try await drain(f)
+            Issue.record("An unclaimed mounted offer borrowed the same chat reservation for a headless turn")
+            return
+        }
+        #expect(state.selectedSession?.id == originalSelection && state.selectedProviderID == originalProvider)
+        #expect(state.selectedModel == originalModel && state.selectedVariant == originalVariant)
+        #expect(sql.totalChanges == beforeDeliveryChanges)
+
+        // The public API is allowed to offer the compiling chat to a mounted
+        // queue; with no subscriber and no route override it must still refuse
+        // without mutating the selected saved chat or starting the fake wire.
+        state.selectedSession = f.chat
+        try #require(state.isCompilingContext && state.selectedSession?.id == chat)
+        let beforeDispatchChanges = sql.totalChanges
+        let dispatch = MyCoderAPIServer.dispatchAPISend(appState: state, providerId: nil, modelId: nil,
+            chatId: chat, message: "Synthetic reserved API request", headless: false, directIO: f.directIO)
+        guard case .failure(.busy) = dispatch,
+              !state.environment.headlessTurns.isRunning(chat) else {
+            _ = state.environment.headlessTurns.stop(chat)
+            try await drain(f)
+            Issue.record("API accepted an unattended successor into an owned compiling chat")
+            return
+        }
+        #expect(state.selectedSession?.id == chat && state.selectedProviderID == originalProvider)
+        #expect(state.selectedModel == originalModel && state.selectedVariant == originalVariant)
+        #expect(sql.totalChanges == beforeDispatchChanges)
+        #expect(activity.hasReservation(chat, for: phases) && phases.phase(for: chat)?.isActive != true)
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(f.attempts == 0 && f.bodies.isEmpty)
+        #expect(state.databaseBridge.loadMessages(sessionId: chat).isEmpty)
+        #expect(state.databaseBridge.loadMessages(sessionId: f.foreign.id).isEmpty)
+        #expect(!state.environment.headlessTurns.isRunning(chat))
+    }
+
     @Test("Physical same-byte authored part replacement before the API task retires without provider or terminal write")
     func stalePhysicalOwnerNoWire() async throws {
         let f = try fixture()

@@ -16,7 +16,7 @@ extension NativeMountedTaskGuidanceComposerTests {
                                  prepared: DirectSendPreparationResult, prompt: String,
                                  expectedProfile: TaskGuidanceProfile,
                                  languageScenario: CanonicalGuidanceLanguageScenario? = nil,
-                                 lineageExercise: Bool = false) async throws {
+                                 lineageExercise: Bool = false, ordinaryStackStale: Bool = false) async throws {
         let primary = try #require(prepared.capturedRoute.primary)
         let predecessor = try #require(prepared.ordinaryPredecessorScope)
         let session = try #require(prepared.sendSessionID)
@@ -111,7 +111,7 @@ extension NativeMountedTaskGuidanceComposerTests {
         // encoder. This fixture never delivers the response to production UI.
         if lineageExercise {
             try await verifyGenuineContinuation(panel: panel, state: state, store: store, prepared: prepared,
-                bound: bound, prompt: prompt, host: host, primary: primary, turn: turn)
+                bound: bound, prompt: prompt, host: host, primary: primary, turn: turn, ordinaryStackStale: ordinaryStackStale)
             return
         }
         let checksPhysical = !projectless && (expectedProfile == .brainstorm || expectedProfile.isExecutionOriented || languageScenario != nil)
@@ -158,7 +158,8 @@ extension NativeMountedTaskGuidanceComposerTests {
     @MainActor
     private func verifyGenuineContinuation(panel: ChatPanelView, state: AppState, store: MessageStore,
         prepared: DirectSendPreparationResult, bound: PreparedOrdinaryDirectHistory, prompt: String,
-        host: OrdinaryTaskGuidanceHostInput, primary: RotationTarget, turn: TurnPhaseCenter.Turn) async throws {
+        host: OrdinaryTaskGuidanceHostInput, primary: RotationTarget, turn: TurnPhaseCenter.Turn,
+        ordinaryStackStale: Bool) async throws {
         let phases = state.environment.turnPhases
         let session = try #require(turn.sessionID)
         let previousID = try #require(prepared.appendedUserMessageID)
@@ -228,6 +229,11 @@ extension NativeMountedTaskGuidanceComposerTests {
         store.currentSessionID = session
         let rawCurrentScope = try panel.captureSettledOrdinaryPredecessor(sessionID: session)
         let current = try #require(rawCurrentScope)
+        if ordinaryStackStale {
+            try #require(capturedStack?.verifiedStack == "Swift" && !explicitStage)
+            let manifest = URL(fileURLWithPath: current.owner.storedDirectory).appendingPathComponent("Package.swift")
+            try Data("// swift-tools-version: 6.1\nimport PackageDescription\n".utf8).write(to: manifest)
+        }
         let newText = nextText
         let newCapture = try #require(panel.captureComposerTaskGuidance(predecessor: current,
             prompt: newText, files: [], images: []))
@@ -237,6 +243,19 @@ extension NativeMountedTaskGuidanceComposerTests {
         let provisional = try #require(next.composerGuidance)
         let freshID = try #require(next.appendedUserMessageID)
         #expect(freshID == newCapture.userID && freshID != previousID)
+        if ordinaryStackStale {
+            let changed = try #require(provisional.authored.pending.scope.stackEvidence)
+            #expect(changed.verifiedStack == "Swift")
+            #expect(changed.manifestIdentitySHA256 != persisted.stackEvidenceSHA256)
+            #expect(provisional.priorLineage == nil && provisional.continuationLegacySubject == nil)
+            #expect(provisional.plan.receipt.recommendation.source == .neutralFallback)
+            #expect(provisional.plan.receipt.recommendation.recommendedProfile == .conversation)
+            try await verifyLegacyStackContinuation(panel: panel, state: state, store: store, prepared: next,
+                predecessor: current, oldPrompt: prompt, oldAnswer: answer, newPrompt: newText)
+            #expect(store.messages(in: session).first(where: { $0.id == previousID })?.sendInfo?.taskGuidanceLineage == persisted)
+            #expect(store.messages(in: session).first(where: { $0.id == freshID })?.sendInfo?.taskGuidanceLineage == nil)
+            return
+        }
         #expect(provisional.priorLineage == persisted && provisional.continuationLegacySubject == prompt)
         #expect(provisional.authored.pending.scope.stackEvidence?.manifestIdentitySHA256 == persisted.stackEvidenceSHA256)
         #expect(provisional.plan.receipt.recommendation.catalogHint?.verifiedStack == persisted.plan.verifiedStack)
@@ -349,6 +368,63 @@ extension NativeMountedTaskGuidanceComposerTests {
             $0.setStreaming(false)
         })
         panel.clearOpenAIDirectPresentation(for: newTurn)
+    }
+
+    /// Actual ordinary legacy path after a same-family manifest change.
+    /// A stale advisory receipt cannot block or rewrite the full H05 exchange.
+    @MainActor
+    private func verifyLegacyStackContinuation(panel: ChatPanelView, state: AppState, store: MessageStore,
+        prepared: DirectSendPreparationResult, predecessor: OrdinaryStoredHistoryScope,
+        oldPrompt: String, oldAnswer: String, newPrompt: String) async throws {
+        let primary = try #require(prepared.capturedRoute.primary)
+        let session = try #require(prepared.sendSessionID)
+        let legacy = TurnDelivery.build(route: prepared.capturedRoute.route, userRules: "",
+            projectRoot: prepared.capturedToolRoot, isProject: true, agentMode: prepared.agentMode,
+            homeDirectory: state.registryHomeDirectory, message: newPrompt, previousRequest: oldPrompt,
+            archive: .disabled, contextMode: .normal, capturedMCPBindings: prepared.capturedMCPBindingsForDirectTurn([]))
+        let context = SendContextPreparationLogic.prepare(message: newPrompt, records: [],
+            projectPath: prepared.capturedProjectRoot, isEnabled: false)
+        let zone = try #require(TimeZone(secondsFromGMT: 0))
+        #expect(panel.makeOrdinaryTaskGuidanceHost(prepared: prepared, prompt: newPrompt,
+            preparation: context, instruction: legacy, initialPlainComposer: true,
+            capturedDate: Date(timeIntervalSince1970: 0), timeZone: zone, finishReport: { _, _ in nil }) == nil)
+        let phases = state.environment.turnPhases
+        let turn = state.beginGeneration(sessionID: session, assistantID: prepared.assistantID, awaitingDispatch: true)
+        defer { _ = state.endGeneration(turn, phase: .cancelled) }
+        panel.beginAssistantMessage(turn: turn, retry: false, phase: .preparing, contextAssemblyReport: nil)
+        guard case .ordinary(let admission) = prepared.directHistoryAdmission(rawText: newPrompt, warning: nil) else {
+            Issue.record("Stale stack must preserve the ordinary history admission")
+            return
+        }
+        let schema = legacy.contract.nativeTools(supported: ProviderCapabilityGates.canUseTools(modelID: primary.model,
+            providerID: primary.providerID, providers: state.serverProviders, customProviders: state.customProviders))
+        let parts = MessagePartsBuilder.build(text: newPrompt, files: [], images: []).compactMap(\.openAICompatible)
+        let next = try await OrdinaryDirectHistorySendService.prepare(admission, turn: turn, modelText: newPrompt,
+            directParts: parts, system: legacy.text, dialect: schema == nil ? .text : .native,
+            bridge: state.databaseBridge, store: store, phases: phases, expectedScope: predecessor)
+        defer { store.unbindOrdinaryWirePresentation(next.binding) }
+        #expect(next.taskGuidance == nil && next.systemPrompt == legacy.text)
+        #expect(next.messages.map(\.role) == ["system", "user", "assistant", "user"])
+        #expect(next.messages.dropFirst().map(\.content) == [oldPrompt, oldAnswer, newPrompt])
+        let answer = "Synthetic ordinary answer after manifest change"
+        let fake = LineageFixtureTransport(answer: answer) { request in
+            #expect(request.messages == next.messages)
+            try next.admitDispatch(store: store, phases: phases)
+        }
+        let completion = try await DirectTurnService.run(messages: next.messages, model: primary.model,
+            transport: fake, sessionID: session, phases: phases, turn: turn, historyCapture: next.capture) { event in
+                await MainActor.run {
+                    if case .finished = event { return }
+                    _ = phases.receive(event, for: turn)
+                }
+            }
+        try #require(completion == .finalAnswer)
+        try #require(panel.commitOpenAIDirectReply(for: turn, terminal: .finished) {
+            $0.content = answer
+            $0.isFinished = true
+            $0.setStreaming(false)
+        })
+        panel.clearOpenAIDirectPresentation(for: turn)
     }
 
     private struct LineageFixtureTransport: ChatTransport {

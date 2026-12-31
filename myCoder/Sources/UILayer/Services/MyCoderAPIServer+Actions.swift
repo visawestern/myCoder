@@ -188,6 +188,18 @@ extension MyCoderAPIServer {
             || (headless && appState.environment.turnPhases.phase(for: chat)?.isActive == true) {
             return .failure(.busy)
         }
+        // ResolveSendTargets selects the addressed chat and persists model
+        // overrides. Reject an exact held owner first, including an unattended
+        // successor; only this target's active phase or compilation may preserve
+        // mounted queue admission. A different chat's global loading flag
+        // cannot make a stopped target safe to mutate.
+        if let chat = requestedChatID,
+           appState.environment.workspaceActivity.hasReservation(chat, for: appState.environment.turnPhases),
+           headless || (appState.environment.turnPhases.phase(for: chat)?.isActive != true
+               && !ContextSessionStatusLogic.isCompiling(
+                   compiling: appState.contextCompilingSessionIDs, selectedSessionID: chat)) {
+            return .failure(.busy)
+        }
         let stored = named?.providerID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let explicit = providerId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let planned = explicit.isEmpty ? (stored.isEmpty ? appState.selectedProviderID : stored) : explicit

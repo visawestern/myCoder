@@ -35,6 +35,12 @@ struct NativeMountedTaskGuidanceComposerTests {
         try await exercise(standalone: standalone, mutation: .none)
     }
 
+    @Test("Mounted host-generated automatic prompt cannot mint a genuine task guidance receipt",
+          arguments: [ContextMode.normal, .pointContext, .orchestrator])
+    func actualHostAutomaticGuidanceOrigin(mode: ContextMode) async throws {
+        try await exercise(standalone: false, mutation: .none, contextMode: mode, hostAutomaticOrigin: true)
+    }
+
     @Test("Native composer capture cannot revive after chat A→B→A, a different model or changed agent mode",
           arguments: [Mutation.returnedChat, .model, .agentMode])
     private func revisedSelection(mutation: Mutation) async throws {
@@ -149,10 +155,12 @@ struct NativeMountedTaskGuidanceComposerTests {
                            guidedEngineering: .implementation, lineageExercise: true)
     }
 
-    @Test("Actual ordinary verified Swift stack is preserved across a genuine next human request")
-    func actualOwnedStackContinuationLineage() async throws {
+    @Test("Actual ordinary next genuine human retains the same verified stack or falls back to full H05 when its manifest changed",
+          arguments: [false, true])
+    func actualOwnedStackContinuationLineage(stale: Bool) async throws {
         try await exercise(standalone: false, mutation: .none, verifyFinalHost: true,
-                           guidedEngineering: .implementation, lineageExercise: true, ownedStackExercise: true)
+                           guidedEngineering: .implementation, lineageExercise: true, ownedStackExercise: true,
+                           ordinaryStackStale: stale)
     }
 
     @Test("Fresh Point and Orchestrator Swift stack reaches physical POST or changed manifest denies its very first POST",
@@ -215,7 +223,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                           languageScenario: CanonicalGuidanceLanguageScenario? = nil,
                           editorialAccepted: Bool? = nil, lineageExercise: Bool = false,
                           ordinaryMetadataReview: Bool = false, ownedStackExercise: Bool = false,
-                          pointStackStale: Bool = false) async throws {
+                          pointStackStale: Bool = false, ordinaryStackStale: Bool = false,
+                          hostAutomaticOrigin: Bool = false) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         let oldLanguage = LocalizationRuntime.currentLanguage
@@ -315,7 +324,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                                      sessionVisit: visibility.livePresentationID, mutation: mutation,
                                      verifyFinalHost: verifyFinalHost, legacyEngineering: legacyEngineering,
                                      guidedEngineering: guidedEngineering, languageScenario: languageScenario,
-                                     lineageExercise: lineageExercise, ownedStackExercise: ownedStackExercise, pointStackStale: pointStackStale)
+                                     lineageExercise: lineageExercise, ownedStackExercise: ownedStackExercise, pointStackStale: pointStackStale,
+                                     ordinaryStackStale: ordinaryStackStale, hostAutomaticOrigin: hostAutomaticOrigin)
         }
         #expect(NSApp.keyWindow === previousKey && !window.isKeyWindow && !state.serverConnected)
     }
@@ -393,12 +403,30 @@ struct NativeMountedTaskGuidanceComposerTests {
                                 verifyFinalHost: Bool, legacyEngineering: LegacyEngineering?,
                                 guidedEngineering: GuidedEngineering?,
                                 languageScenario: CanonicalGuidanceLanguageScenario?, lineageExercise: Bool,
-                                ownedStackExercise: Bool, pointStackStale: Bool) async throws {
+                                ownedStackExercise: Bool, pointStackStale: Bool, ordinaryStackStale: Bool,
+                                hostAutomaticOrigin: Bool) async throws {
         let prompt = languageScenario?.prompt ?? guidedEngineering?.prompt ?? legacyEngineering?.prompt ?? "Brainstorm possibilities e\u{0301}"
         let predecessorCandidate = try panel.captureSettledOrdinaryPredecessor(sessionID: chat.id)
         let predecessor = try #require(predecessorCandidate)
-        let capture = try #require(panel.captureComposerTaskGuidance(predecessor: predecessor,
-            prompt: prompt, files: [], images: []))
+        let origin: ComposerSendProvenance = hostAutomaticOrigin ? .hostAutomatic : .composerHuman
+        let guidance = panel.captureGuidanceForSend(origin: origin, wasLoading: false, isPlainRequest: true,
+            predecessor: predecessor, prompt: prompt, files: [], images: [], sessionID: chat.id)
+        if hostAutomaticOrigin {
+            #expect(guidance.ordinary == nil && guidance.routed == nil)
+            let actual = await panel.prepareDirectSendTurn(text: prompt, files: [], images: [], agentModeOverride: nil,
+                retryPlan: nil, existingUserMessageID: nil, explicitSessionID: chat.id,
+                capturedPredecessor: predecessor, composerGuidance: guidance.ordinary)
+            let prepared = try #require(actual)
+            #expect(prepared.composerGuidance == nil)
+            let saved = try #require(prepared.appendedUserMessageID)
+            let rows = try state.databaseBridge.db.getMessagesBySession(sessionId: chat.id)
+            #expect(rows.count == 1 && rows.first?.id == saved && rows.first?.content == prompt)
+            return
+        }
+        let capture = try #require(guidance.ordinary)
+        let apiGuidance = panel.captureGuidanceForSend(origin: .apiHuman, wasLoading: false, isPlainRequest: true,
+            predecessor: predecessor, prompt: prompt, files: [], images: [], sessionID: chat.id)
+        #expect(apiGuidance.ordinary?.pending.scope.owner.sessionID == capture.pending.scope.owner.sessionID)
         #expect(capture.pending.scope.owner.sceneVisit == sessionVisit)
         #expect(capture.pending.scope.owner.sessionID == Data(chat.id.utf8))
         #expect(capture.pending.scope.owner.projectRoot == (chat.directory == ChatSession.standaloneProjectKey
@@ -504,7 +532,7 @@ struct NativeMountedTaskGuidanceComposerTests {
                 } else if prepared.collectionMode == .normal {
                     try await verifyBoundHost(panel: panel, state: state, store: store, prepared: prepared,
                                               prompt: prompt, expectedProfile: expectedProfile, languageScenario: languageScenario,
-                                              lineageExercise: lineageExercise)
+                                              lineageExercise: lineageExercise, ordinaryStackStale: ordinaryStackStale)
                 } else {
                     try await verifyPointBoundHost(panel: panel, state: state, store: store, prepared: prepared,
                                                    prompt: prompt, expectedProfile: expectedProfile, languageScenario: languageScenario,

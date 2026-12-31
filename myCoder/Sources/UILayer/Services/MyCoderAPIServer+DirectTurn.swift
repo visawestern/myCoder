@@ -9,12 +9,17 @@ import MyCoderStorage
 final class APISendClaim {
     private var claimed = false
     private weak var owner: AppState?
+    private(set) var outcome: ComposerSendAdmission?
+    let provenance: ComposerSendProvenance
 
-    /// - Input: Environment that resolved the request.
-    /// - Output: A fresh claim.
-    /// - What: Prevents panels in another environment from consuming it.
-    /// - Dependencies: AppState.
-    init(_ owner: AppState) { self.owner = owner }
+    /// - Input: environment that resolved the request and its explicitly attributed origin.
+    /// - Output: a fresh claim; internal producers default to automatic, not human.
+    /// - What: prevent foreign consumption and never infer human origin from a notification claim alone.
+    /// - Dependencies: AppState and the trusted HTTP request entry point.
+    init(_ owner: AppState, provenance: ComposerSendProvenance = .hostAutomatic) {
+        self.owner = owner
+        self.provenance = provenance
+    }
 
     /// - Input: Candidate recipient's app state.
     /// - Output: True only for the first matching recipient.
@@ -24,6 +29,15 @@ final class APISendClaim {
         guard state === owner, !claimed else { return false }
         claimed = true
         return true
+    }
+
+    /// - Input: the first matching panel and its actual synchronous send result.
+    /// - Output: no value; the original API caller reads this immutable result.
+    /// - What: taking a notification is not acceptance; only its receiver may complete once.
+    /// - Dependencies: same AppState identity and single-consumer claim.
+    func complete(_ result: ComposerSendAdmission, for state: AppState) {
+        guard state === owner, claimed, outcome == nil else { return }
+        outcome = result
     }
 }
 
@@ -53,11 +67,21 @@ extension MyCoderAPIServer {
         guard !env.isBusyInAnotherWindow(chat), !env.headlessTurns.isRunning(chat) else { return .failure(.busy) }
         target.previousID = state.databaseBridge.loadMessageTail(sessionId: chat, take: 1).last?.id
         if !headless {
-            let claim = APISendClaim(state)
+            let claim = APISendClaim(state, provenance: .apiHuman)
             NotificationCenter.default.post(name: .apiSendRequested, object: env,
                 userInfo: ["message": message, "chatId": chat, "dispatchClaim": claim])
-            if !claim.take(state) { return .success(target) }
+            if !claim.take(state) {
+                switch claim.outcome {
+                case .some(.accepted): return .success(target)
+                case .some(.busy): return .failure(.busy)
+                case .some(.refused), .none: return .failure(.saveFailed)
+                }
+            }
         }
+        // A mounted recipient may queue while its own context preparation
+        // holds the chat. Without that recipient, never start a second
+        // unattended writer across the reserved pre-phase or draining window.
+        guard !env.workspaceActivity.hasReservation(chat, for: env.turnPhases) else { return .failure(.busy) }
         let custom = state.customProviders
         let local = LocalProviderLogic.load(defaults: state.defaults)
         let route = SendRouteResolver.route(

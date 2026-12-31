@@ -17,6 +17,32 @@ private final class OrdinaryQualityOffscreenWindow: NSWindow {
     override var canBecomeMain: Bool { false }
 }
 
+/// The DEBUG mount intentionally omits the app's outer notification modifiers.
+@MainActor
+private final class OrdinaryMountedAPIReceiver {
+    struct Receipt: Equatable {
+        let text: String
+        let origin: ComposerSendProvenance?
+        let admission: ComposerSendAdmission?
+    }
+
+    private let panel: ChatPanelView
+    private(set) var receipts: [Receipt] = []
+
+    init(panel: ChatPanelView) { self.panel = panel }
+
+    /// - Input: the original exact environment-scoped API notification.
+    /// - Output: an observation of the production handler's synchronous claim result.
+    /// - What: forward the unchanged notification to the real mounted panel; never take or complete a claim in the test.
+    /// - Dependencies: ChatPanelView.handleAPISendRequest, APISendClaim.
+    func receive(_ note: Notification) {
+        panel.handleAPISendRequest(note)
+        let claim = note.userInfo?["dispatchClaim"] as? APISendClaim
+        receipts.append(.init(text: note.userInfo?["message"] as? String ?? "",
+                              origin: claim?.provenance, admission: claim?.outcome))
+    }
+}
+
 /// The mounted native owner, its actual ordinary H05 capture and fake physical
 /// transport share the production terminal delivery and internal reviewer.
 /// Never opens a real provider, foreground window, or user project.
@@ -83,6 +109,212 @@ struct NativeMountedOrdinaryQualityReviewTests {
         try await runMountedReview(fixture, plan: plan, scenario: scenario)
         #expect(NSApp.keyWindow === previousKey && !fixture.window.isKeyWindow && !state.serverConnected)
     }
+
+    @Test("Mounted API busy after Stop preserves draft; active context accepts API and host queue without appending",
+          arguments: [false, true])
+    func mountedAPISendWhileReservationDrainsAfterStop(hasDraft: Bool) async throws {
+        try #require(TestRunDetector.isRunningTests)
+        _ = NSApplication.shared
+        let previousLanguage = LocalizationRuntime.currentLanguage
+        defer { LocalizationRuntime.currentLanguage = previousLanguage }
+        let defaults = TestDefaults("mounted-api-draining-reservation")
+        defer { defaults.removeDomain() }
+        let home = FileManager.default.temporaryDirectory.standardizedFileURL
+            .appendingPathComponent("mycoder-ordinary-partial-fixture-api-held-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: home) } // best-effort: this synthetic project only.
+        let state = try await makeState(home: home, defaults: defaults)
+        let registry = state.registryHomeDirectory
+        try #require(registry.lastPathComponent.hasPrefix("mycoder-test-home-")
+            && registry.deletingLastPathComponent().standardizedFileURL == home.deletingLastPathComponent().standardizedFileURL)
+        defer { if FileManager.default.fileExists(atPath: registry.path) { try? FileManager.default.removeItem(at: registry) } }
+        let previousKey = NSApp.keyWindow
+        let f = try await mount(state: state, defaults: defaults, previousKey: previousKey)
+        defer {
+            f.probe.clear()
+            f.window.orderOut(nil)
+            f.window.contentView = nil
+            f.window.close()
+        }
+        try await verifyHeldMountedAPIAfterStop(f, draft: hasDraft ? "Keep my unsent composer draft" : "")
+        #expect(NSApp.keyWindow === previousKey && !f.window.isKeyWindow && !state.serverConnected)
+    }
+
+    /// - Input: an isolated actual mounted primary chat with a local loopback-only provider.
+    /// - Output: truthful busy response, preserved draft and exact terminal rows while the original token drains.
+    /// - What: synthetic previous task retains its real chat reservation across production Stop; no real API provider call
+    ///   and no duplicate/resubmitted user request after release.
+    /// - Dependencies: WorkspaceChatActivity, actual stopGeneration, real synchronous mounted dispatchAPISend.
+    private func verifyHeldMountedAPIAfterStop(_ f: Fixture, draft: String) async throws {
+        let database = f.state.databaseBridge.db
+        let phases = f.state.environment.turnPhases
+        let activity = f.state.environment.workspaceActivity
+        let chat = f.chat.id
+        // The real view's lightweight DEBUG mount does not install onReceive.
+        // Restore just that exact synchronous forwarding using the real mounted handler.
+        let receiver = OrdinaryMountedAPIReceiver(panel: f.panel)
+        let center = NotificationCenter.default
+        let subscription = center.addObserver(forName: .apiSendRequested, object: f.state.environment, queue: nil) { note in
+            MainActor.assumeIsolated { receiver.receive(note) }
+        }
+        defer { center.removeObserver(subscription) }
+        let prior = try f.panel.captureSettledOrdinaryPredecessor(sessionID: chat)
+        try #require(prior != nil)
+        let reservation = try #require(activity.reserve(chat, for: phases))
+        defer { activity.release(chat, token: reservation) }
+        let original = "Original interrupted synthetic request"
+        let user = Message(id: UUID().uuidString, role: .user, content: original,
+            parts: MessagePartsBuilder.displayParts(text: original, images: []))
+        f.store.append(user, to: chat)
+        let turn = f.state.beginGeneration(sessionID: chat, assistantID: UUID().uuidString, awaitingDispatch: true)
+        f.panel.beginAssistantMessage(turn: turn, retry: false, phase: .preparing, contextAssemblyReport: nil)
+        let savedReasoning = f.store.updateLiveAssistantReply(for: turn, phases: phases) { row in
+            row.reasoning = "SYNTHETIC-STOP-REASONING"
+            row.reasoningStartedAt = Date()
+        }
+        try #require(savedReasoning)
+        f.panel.stopGeneration(cancelQueued: true)
+        try #require(phases.phase(for: chat) == .cancelled && !f.state.isLoading && !f.state.isCompilingContext)
+        try #require(activity.hasReservation(chat, for: phases))
+        let before = try database.getMessagesBySession(sessionId: chat)
+        try #require(before.count == 2 && before[0].id == user.id && before[1].id == turn.assistantID)
+        #expect(before[1].isFinished && before[1].reasoning == "SYNTHETIC-STOP-REASONING")
+        #expect(MessageMetadataCodec.decode(before[1].metadata).wasInterrupted)
+
+        f.panel.messageText = draft
+        try verifyRefusedHeldAPIRoute(f)
+        // Exercise the mounted notification/claim result separately from the
+        // new upstream early refusal, using the same already-resolved route.
+        let resolved = MyCoderAPIServer.ResolvedSendTarget(chatID: chat, providerID: f.state.selectedProviderID,
+                                                         modelID: f.state.effectiveSelectedModel())
+        let refused = MyCoderAPIServer.deliver(resolved, message: "Continue once", headless: false, state: f.state)
+        guard case .failure(.busy) = refused else {
+            // Even a regressing dispatch can only see the isolated loopback fixture. Cancel before yielding.
+            _ = f.state.environment.headlessTurns.stop(chat)
+            f.panel.stopGeneration(cancelQueued: true)
+            Issue.record("Held same-chat mounted API must report busy, not acknowledge a dropped successor")
+            return
+        }
+        try #require(receiver.receipts == [.init(text: "Continue once", origin: .apiHuman, admission: .busy)])
+        #expect(f.panel.messageText == draft && f.panel.messageQueue.isEmpty)
+        #expect(!f.state.environment.headlessTurns.isRunning(chat))
+        let held = try database.getMessagesBySession(sessionId: chat)
+        #expect(held.map(\.id) == before.map(\.id) && held.map(\.content) == before.map(\.content))
+        #expect(activity.hasReservation(chat, for: phases))
+
+        activity.release(chat, token: reservation)
+        let released = try f.panel.captureSettledOrdinaryPredecessor(sessionID: chat)
+        #expect(released?.owner == prior?.owner && !activity.hasReservation(chat, for: phases))
+        try await Task.sleep(for: .milliseconds(30))
+        let after = try database.getMessagesBySession(sessionId: chat)
+        #expect(after.map(\.id) == before.map(\.id))
+        #expect(f.panel.messageText == draft && f.panel.messageQueue.isEmpty && f.panel.currentTask == nil)
+        try verifyQueuedMountedAPIAndHostDuringCompilation(f, draft: draft)
+        #expect(receiver.receipts == [
+            .init(text: "Continue once", origin: .apiHuman, admission: .busy),
+            .init(text: "Synthetic explicit API human queued after release", origin: .apiHuman, admission: .accepted),
+            .init(text: "Synthetic host automatic queued after release", origin: .hostAutomatic, admission: .accepted)
+        ])
+    }
+
+    /// - Input: actual mounted, released fixture with a saved chat and an existing or empty user draft.
+    /// - Output: one accepted API-human queue item and one accepted host-generated item in the exact same owner.
+    /// - What: preserve legitimate interactive queue admission while compiling; no new human row, receipt or physical request.
+    /// - Dependencies: workspace reservation, actual context compilation state, notification claim and MessageQueue.
+    private func verifyQueuedMountedAPIAndHostDuringCompilation(_ f: Fixture, draft: String) throws {
+        let state = f.state
+        let chat = f.chat.id
+        let database = state.databaseBridge.db
+        let activity = state.environment.workspaceActivity
+        let phases = state.environment.turnPhases
+        let before = try database.getMessagesBySession(sessionId: chat)
+        try #require(f.panel.messageQueue.isEmpty && f.panel.currentTask == nil)
+        let reservation = try #require(activity.reserve(chat, for: phases))
+        state.beginContextCompilation(sessionID: chat)
+        defer {
+            // Remove only this synthetic queue before lifting its compilation/reservation gate.
+            f.panel.messageQueue.cancelAll()
+            state.endContextCompilation(sessionID: chat)
+            activity.release(chat, token: reservation)
+        }
+        try #require(state.isCompilingContext && activity.hasReservation(chat, for: phases))
+        let apiText = "Synthetic explicit API human queued after release"
+        let automaticText = "Synthetic host automatic queued after release"
+        let result = MyCoderAPIServer.dispatchAPISend(appState: state, providerId: state.selectedProviderID,
+            modelId: state.effectiveSelectedModel(), chatId: chat, message: apiText, headless: false)
+        guard case .success(let accepted) = result,
+              accepted.chatID == chat, accepted.receipt == nil,
+              !state.environment.headlessTurns.isRunning(chat),
+              f.panel.messageQueue.pendingMessages.count == 1 else {
+            // Detect a regressing unmounted fallback before any MainActor suspension.
+            _ = state.environment.headlessTurns.stop(chat)
+            f.panel.stopGeneration(cancelQueued: true)
+            throw HeldAPIRegression.unexpectedQueueOutcome
+        }
+        let hostClaim = APISendClaim(state)
+        NotificationCenter.default.post(name: .apiSendRequested, object: state.environment,
+            userInfo: ["message": automaticText, "chatId": chat, "dispatchClaim": hostClaim])
+        #expect(hostClaim.provenance == .hostAutomatic && hostClaim.outcome == .accepted)
+        #expect(!hostClaim.take(state))
+        let queued = f.panel.messageQueue.pendingMessages
+        #expect(queued.map(\.text) == [apiText, automaticText])
+        #expect(queued.count == 2 && Set(queued.map(\.id)).count == 2)
+        #expect(queued.allSatisfy { $0.savedChatID == chat && $0.files.isEmpty && $0.images.isEmpty })
+        #expect(f.panel.messageText == draft && f.panel.currentTask == nil)
+        #expect(!state.environment.headlessTurns.isRunning(chat) && state.isCompilingContext)
+        let after = try database.getMessagesBySession(sessionId: chat)
+        #expect(after.map(\.id) == before.map(\.id) && after.map(\.content) == before.map(\.content))
+    }
+
+    /// - Input: same mounted explicit chat, stopped and still owning its original reservation.
+    /// - Output: actual API refusal for both mounted and unattended entry, with no route changes.
+    /// - What: a rejected explicit override cannot change the selected model or persisted session route.
+    /// - Dependencies: actual dispatchAPISend, configured synthetic models, session records.
+    private func verifyRefusedHeldAPIRoute(_ f: Fixture) throws {
+        let database = f.state.databaseBridge.db
+        let chat = f.chat.id
+        let originalProvider = f.state.selectedProviderID
+        let originalModel = f.state.selectedModel
+        let originalVariant = f.state.selectedVariant
+        let originalSelection = f.state.selectedSession?.id
+        try #require(originalModel == "synthetic-main")
+        let records = try database.getAllSessionsAcrossProjects()
+        let original = try #require(records.first { $0.id == chat })
+        let phases = f.state.environment.turnPhases
+        for loadingForeign in [false, true] {
+            // Another same-window chat may be streaming while this exact
+            // stopped target still drains. Its active phase/flag is not A's.
+            let foreignTurn = loadingForeign ? f.state.beginGeneration(sessionID: f.foreign.id,
+                assistantID: UUID().uuidString, awaitingDispatch: true) : nil
+            if foreignTurn != nil { f.state.isLoading = true }
+            defer {
+                if let foreignTurn {
+                    _ = f.state.endGeneration(foreignTurn, phase: .cancelled)
+                    f.state.isLoading = false
+                }
+            }
+            try #require(phases.phase(for: chat) == .cancelled)
+            #expect((phases.phase(for: f.foreign.id)?.isActive == true) == loadingForeign)
+            #expect(f.state.isLoading == loadingForeign)
+            for headless in [false, true] {
+                let result = MyCoderAPIServer.dispatchAPISend(appState: f.state, providerId: originalProvider,
+                    modelId: "synthetic-review", chatId: chat, message: "Rejected explicit override", headless: headless)
+                guard case .failure(.busy) = result else {
+                    _ = f.state.environment.headlessTurns.stop(chat)
+                    f.panel.stopGeneration(cancelQueued: true)
+                    throw HeldAPIRegression.unexpectedAdmission
+                }
+                let currentRecords = try database.getAllSessionsAcrossProjects()
+                let current = try #require(currentRecords.first { $0.id == chat })
+                #expect(current.modelId == original.modelId && current.providerId == original.providerId)
+                #expect(f.state.selectedProviderID == originalProvider && f.state.selectedModel == originalModel)
+                #expect(f.state.selectedVariant == originalVariant && f.state.selectedSession?.id == originalSelection)
+            }
+        }
+    }
+
+    private enum HeldAPIRegression: Error { case unexpectedAdmission, unexpectedQueueOutcome }
 
     @Test("Actual legacy terminal delivery admits only its own saved goal owner; missing and foreign selected routes never review",
           arguments: [TurnPhase.finished, .cancelled, .failed(reason: "Synthetic failure")])

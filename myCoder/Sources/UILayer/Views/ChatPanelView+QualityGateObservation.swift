@@ -17,8 +17,10 @@ struct LegacyQualityReviewOwner {
 @MainActor final class LegacyQualityReviewLifetime {
     private let observe: @MainActor () -> Bool
     private(set) var retired = false
+    let internalRoutes: OwnedInternalReviewRoutes?
 
-    init(observe: @escaping @MainActor () -> Bool) {
+    init(internalRoutes: OwnedInternalReviewRoutes? = nil, observe: @escaping @MainActor () -> Bool) {
+        self.internalRoutes = internalRoutes
         self.observe = observe
     }
 

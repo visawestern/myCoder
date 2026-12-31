@@ -187,8 +187,15 @@ struct NativeMountedRoutedTaskGuidanceTests {
         let prompt = scenario.prompt
         let predecessorCandidate = try panel.captureSettledOrdinaryPredecessor(sessionID: chat.id)
         let predecessor = try #require(predecessorCandidate)
-        let capture = try #require(panel.captureRoutedComposerGuidance(predecessor: predecessor, prompt: prompt,
-            files: [], images: [], sessionID: chat.id))
+        let automatic = panel.captureGuidanceForSend(origin: .hostAutomatic, wasLoading: false, isPlainRequest: true,
+            predecessor: predecessor, prompt: prompt, files: [], images: [], sessionID: chat.id)
+        #expect(automatic.ordinary == nil && automatic.routed == nil)
+        let explicitAPI = panel.captureGuidanceForSend(origin: .apiHuman, wasLoading: false, isPlainRequest: true,
+            predecessor: predecessor, prompt: prompt, files: [], images: [], sessionID: chat.id)
+        #expect(explicitAPI.routed != nil)
+        let authored = panel.captureGuidanceForSend(origin: .composerHuman, wasLoading: false, isPlainRequest: true,
+            predecessor: predecessor, prompt: prompt, files: [], images: [], sessionID: chat.id)
+        let capture = try #require(authored.routed)
         #expect(capture.reserve(prompt: prompt, sessionID: chat.id))
         #expect(!capture.reserve(prompt: prompt, sessionID: chat.id))
         let actual = await RoutedComposerGuidanceSlot.$current.withValue(capture) {

@@ -2,6 +2,11 @@ import SwiftUI
 import AppKit
 import MyCoderStorage
 
+/// Synchronous admission, not proof a provider request has completed.
+enum ComposerSendAdmission: Equatable {
+    case accepted, busy, refused
+}
+
 extension ChatPanelView {
     @MainActor
     /// - Input: текст, файлы, изображения, ошибка, id существующего сообщения.
@@ -115,20 +120,26 @@ extension ChatPanelView {
     /// - Output: нет.
     /// - What: проверяет доступ, валидирует ввод и запускает отправку в выбранный маршрут.
     /// - Dependencies: `SubagentChatAccessLogic`, `L.t`, `messageText`, `attachmentStore`.
-    package func sendMessage() {
+    package func sendMessage() { _ = sendMessageWithAdmission(origin: .composerHuman) }
+
+    /// - Input: this exact composer and root-bound target.
+    /// - Output: whether the synchronous host accepted, held or refused the input.
+    /// - What: an API consumer must not mistake a silent pre-dispatch return for acceptance.
+    /// - Dependencies: existing composer guards, reservation, queue and local command path.
+    @MainActor func sendMessageWithAdmission(origin: ComposerSendProvenance) -> ComposerSendAdmission {
         let targetSessionID = messageStore.currentSessionID ?? appState.selectedSession?.id
-        guard appState.canModifyWorkspaceChat(targetSessionID) else { return }
+        guard appState.canModifyWorkspaceChat(targetSessionID) else { return .busy }
         // A sub-agent chat is managed by its parent agent: user messages
         // would race the parent's writes into the same transcript.
         guard SubagentChatAccessLogic.canCompose(appState.selectedSession) else {
             appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
-            return
+            return .refused
         }
         guard MessageSendValidation.canSend(
             text: messageText,
             images: attachmentStore.attachedImages,
             files: attachmentStore.attachedFiles
-        ) else { return }
+        ) else { return .refused }
 
         let isPlainComposerRequest = !messageText.hasPrefix("/")
         // Slash command interception (plan Раздел 5 Блок 3 п.30). Commands that
@@ -146,61 +157,61 @@ extension ChatPanelView {
                 appState.setCurrentSessionGoal(goal)
                 messageText = ""
                 messageStore.append(Message(role: .assistant, content: "🎯 Goal set: \(goal)", isFinished: true))
-                return
+                return .accepted
             case .showSessionGoal:
                 let g = appState.currentSessionGoal ?? "(no goal set)"
                 messageText = ""
                 messageStore.append(Message(role: .assistant, content: "🎯 Current goal: \(g)", isFinished: true))
-                return
+                return .accepted
             case .compactConversation:
-                guard let owner = commandPresentationOwner(), let chat = owner.scope.chatID else { return }
+                guard let owner = commandPresentationOwner(), let chat = owner.scope.chatID else { return .refused }
                 messageText = ""
                 Task {
                     await self.compactConversation(reason: "manual /compact", sessionID: chat,
                         manualOwnerIsCurrent: { self.commandPresentationOwner() == owner })
                 }
-                return
+                return .accepted
             case .remember(let fact):
                 guard let owner = commandPresentationOwner() else {
                     appState.shellActionNotice = L.t(.locMemoryFailed)
-                    return
+                    return .refused
                 }
                 messageText = ""
                 Task { await self.rememberProjectFact(fact, owner: owner) }
-                return
+                return .accepted
             case .goal(let goalCommand):
                 messageText = ""
                 Task { await self.runGoalCommand(goalCommand) }
-                return
+                return .accepted
             case .gitRequiredError(let cmd):
                 messageText = ""
                 messageStore.append(Message(role: .assistant, content: "Command /\(cmd) needs a git repository in this workspace.", isFinished: true))
-                return
+                return .accepted
             case .unknownCommand(let name, _):
                 rejectUnavailableSlashCommand(name)
-                return
+                return .refused
             case .projectCommand(let command, let arguments):
                 messageText = ""
                 runProjectCommand(command, arguments: arguments)
-                return
+                return .accepted
             case .summarizeConversation:
                 messageText = ""
                 summarizeVisibleConversation()
-                return
+                return .accepted
             case .enterPlanMode:
                 appState.agentMode = .plan
                 messageText = parsed?.argument ?? ""
-                return
+                return .accepted
             case .openCommitComposer, .createPullRequest, .requestReview, .showContext:
                 messageText = ""
                 dispatchWorkspaceCommand(action)
-                return
+                return .accepted
             case .injectInstruction(let instruction):
                 switch ComposerInstructionPreparation.decide(instruction: instruction, builtIn: builtIn,
                     parsed: parsed, files: attachmentStore.attachedFiles, images: attachmentStore.attachedImages) {
                 case .needsTarget(let command):
                     appState.shellActionNotice = command.description
-                    return
+                    return .refused
                 case .ready(let preparedInstruction):
                     messageText = preparedInstruction
                 }
@@ -210,10 +221,10 @@ extension ChatPanelView {
         }
         // A send is already preparing its context; a second one would race
         // with it. The composer keeps the text and the input bar says why.
-        guard !appState.isCompilingContext else { return }
+        guard !appState.isCompilingContext else { return .busy }
         // A retired ordinary Stop may still be saving a physically started
         // action. Keep the composer draft intact until that attempt settles.
-        guard appState.isLoading || admitSettledOrdinaryPredecessor(sessionID: targetSessionID) else { return }
+        guard appState.isLoading || admitSettledOrdinaryPredecessor(sessionID: targetSessionID) else { return .busy }
         if let error = SendReadinessLogic.connectionValidationError(
             serverConnected: appState.serverConnected,
             selectedProviderID: appState.selectedProviderID,
@@ -229,7 +240,7 @@ extension ChatPanelView {
             clearDraft()
             attachmentStore.clear()
             restoreStashedDraftIfNeeded()
-            return
+            return .accepted
         }
         if let error = SendReadinessLogic.sendValidationError(
             modelID: appState.selectedModel,
@@ -244,7 +255,7 @@ extension ChatPanelView {
             clearDraft()
             attachmentStore.clear()
             restoreStashedDraftIfNeeded()
-            return
+            return .accepted
         }
         
         let wasLoading = appState.isLoading
@@ -259,11 +270,11 @@ extension ChatPanelView {
             do { predecessor = try captureSettledOrdinaryPredecessor(sessionID: targetSessionID) }
             catch {
                 reportHeldOrdinaryPredecessor(error)
-                return
+                return .busy
             }
             guard !environment.workspaceActivity.hasReservation(targetSessionID, for: environment.turnPhases),
                   let owned = environment.workspaceActivity.reserve(targetSessionID, for: environment.turnPhases)
-            else { return }
+            else { return .busy }
             reservation = owned
         }
         let text = messageText
@@ -271,13 +282,12 @@ extension ChatPanelView {
         pointGuidePreferenceOverride = nil
         let files = attachmentStore.attachedFiles
         let images = attachmentStore.attachedImages
-        // Capture advisory task identity before any draft clear or detached
-        // work. Queued, slash-generated, unsaved and attachment paths are excluded.
-        let taskGuidance = !wasLoading && isPlainComposerRequest
-            ? captureComposerTaskGuidance(predecessor: predecessor, prompt: text, files: files, images: images)
-            : nil
-        let routedGuidance = !wasLoading && isPlainComposerRequest
-            ? captureRoutedComposerGuidance(predecessor: predecessor, prompt: text, files: files, images: images, sessionID: targetSessionID) : nil
+        // Capture only a genuine user origin before draft clear or detached work.
+        // Generated goal/spec/CEO text and the existing queue/slash paths never mint it.
+        let guidance = captureGuidanceForSend(origin: origin, wasLoading: wasLoading, isPlainRequest: isPlainComposerRequest,
+            predecessor: predecessor, prompt: text, files: files, images: images, sessionID: targetSessionID)
+        let taskGuidance = guidance.ordinary
+        let routedGuidance = guidance.routed
         messageText = ""
         clearDraft()
         attachmentStore.clear()
@@ -298,7 +308,7 @@ extension ChatPanelView {
                 )
                 appState.environment.expectedTasks.add(task)
                 assessExpectedTask(task)
-                return
+                return .accepted
             }
             messageQueue.enqueue(
                 text: text,
@@ -307,12 +317,12 @@ extension ChatPanelView {
                 type: MessageType(from: appState.agentMode),
                 sessionID: messageStore.currentSessionID ?? appState.selectedSession?.id
             )
-            return
+            return .accepted
         }
         
         // Capture the target chat now: the task may start after the user has
         // already switched to another chat.
-        guard let reservation else { return }
+        guard let reservation else { return .busy }
         // Run the whole turn off the main actor so the UI never freezes while
         // the model/tools work (user directive 2026-10-30: интерфейс не
         // блокируется при отправке). UI updates inside hop back to main via
@@ -336,6 +346,7 @@ extension ChatPanelView {
                 }
             }
         }
+        return .accepted
     }
 
     /// Move a queued message back into the composer. The draft that was already

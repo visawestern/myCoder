@@ -1,6 +1,7 @@
 import Foundation
 import SQLite
 import Testing
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -12,6 +13,8 @@ struct TaskGuidancePointQualityReviewTests {
         let db: DatabaseManager
         let bridge: DatabaseBridge
         let owner: OrdinaryStoredHistoryOwner
+        let predecessor: OrdinaryStoredHistoryScope
+        let report: ContextAssemblyReport?
         let scope: TaskGuidanceOwnerReceipt.Scope
         let phases = TurnPhaseCenter()
         let turn: TurnPhaseCenter.Turn
@@ -21,16 +24,31 @@ struct TaskGuidancePointQualityReviewTests {
         let answer = "Synthetic reviewed answer."
         let user: Message
 
-        @MainActor init(mode: ContextMode) throws {
-            let db = DatabaseManager.createInMemory()
-            try #require(db.isInMemory && db.dbPath == ":memory:")
-            let root = "/synthetic-point-review-" + UUID().uuidString
+        @MainActor init(mode: ContextMode, scratch: URL? = nil, withReport: Bool = false) throws {
+            let db: DatabaseManager
+            let root: String
+            let home: URL
+            if let scratch {
+                let file = scratch.appendingPathComponent("point-review.sqlite")
+                db = DatabaseManager(preparingAt: file)
+                try #require(!db.isInMemory && db.dbPath == file.path)
+                let project = scratch.appendingPathComponent("Project", isDirectory: true)
+                try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
+                root = project.path
+                home = scratch
+            } else {
+                db = DatabaseManager.createInMemory()
+                try #require(db.isInMemory && db.dbPath == ":memory:")
+                root = "/synthetic-point-review-" + UUID().uuidString
+                home = URL(fileURLWithPath: root)
+            }
+            let report = withReport ? ContextAssemblyReport(entries: [], summary: "Exact retained synthetic compiler report.") : nil
             let session = "chat-point-review"
             try db.insertProject(id: root, name: "Fixture", path: root)
             try db.insertSession(id: session, projectId: root, title: "Fixture", directory: root)
             let generation = try #require(db.startupReadReceipt)
             let saved = try db.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root, expectedGeneration: generation)
-            let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: root))
+            let bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
             let task = UUID()
             let identity = TaskGuidanceProfileSelection.ContinuationOwner(sceneID: UUID(), sceneVisit: UUID(),
                 feedVisit: UUID(), databaseVisit: generation.guidanceVisitIdentity, sessionID: Data(session.utf8),
@@ -64,10 +82,11 @@ struct TaskGuidancePointQualityReviewTests {
             user.contextSummary = summary
             user.parts += [.compiledContext(audit)]
             try #require(bridge.saveMessageReportingFailure(user, sessionId: session))
+            let initialParts: [MessagePartContent] = report.map { [.contextAssembly($0)] } ?? []
             try #require(bridge.saveMessageReportingFailure(Message(id: "assistant-point", role: .assistant,
-                content: "", isStreaming: true), sessionId: session))
+                content: "", isStreaming: true, parts: initialParts), sessionId: session))
             let expected = TaskGuidancePointExpected(request: snapshot, rawPrompt: prompt, compiledContext: audit,
-                contextSummary: summary, knownNotice: nil, assistantReport: nil)
+                contextSummary: summary, knownNotice: nil, assistantReport: report)
             let stored = try db.readTaskGuidancePointStored(owner: saved.owner, expectedStorage: saved.storage, expected: expected)
             let turn = phases.begin(sessionID: session, assistantID: "assistant-point")
             #expect(PointDispatchedTaskGuidanceReviewReceipt(authored: authored, plan: plan, stored: stored,
@@ -77,6 +96,8 @@ struct TaskGuidancePointQualityReviewTests {
             self.db = db
             self.bridge = bridge
             owner = saved.owner
+            predecessor = saved
+            self.report = report
             self.scope = scope
             self.turn = turn
             self.receipt = receipt
@@ -92,8 +113,9 @@ struct TaskGuidancePointQualityReviewTests {
 
         @MainActor func complete() throws {
             try #require(phases.move(to: .requesting, for: turn))
-            let row = Message(id: "assistant-point", role: .assistant, content: answer,
-                parts: [.toolCall(name: "read_file", args: "fixture.txt", result: "verified fixture", callID: "call"), .text(answer)],
+            var parts: [MessagePartContent] = report.map { [.contextAssembly($0)] } ?? []
+            parts += [.toolCall(name: "read_file", args: "fixture.txt", result: "verified fixture", callID: "call"), .text(answer)]
+            let row = Message(id: "assistant-point", role: .assistant, content: answer, parts: parts,
                 reasoning: "Fixture reasoning", isFinished: true)
             try #require(bridge.saveMessageReportingFailure(row, sessionId: owner.sessionID))
             #expect(current() == nil) // A saved body alone is not the successful completed attempt.
@@ -185,5 +207,194 @@ struct TaskGuidancePointQualityReviewTests {
             })
         #expect(calls == 1 && checks == 3 && result == nil)
         #expect(f.current() == captured) // Fresh evidence may agree; the retired review still does not publish.
+    }
+}
+
+
+extension TaskGuidancePointQualityReviewTests {
+    enum CompletedReviewLimit: String, CaseIterable, Sendable {
+        case parts, bytes
+    }
+
+    private struct BoundaryFixture {
+        let limit: CompletedReviewLimit
+        let partID: String
+        let nextOrder: Int
+        let exactPayload: String
+    }
+
+    // Independent Swift byte accounting from actual persisted wire records.
+    // Includes identifiers and all nullable textual columns counted by the
+    // bounded reader, not just the generated body or Swift character count.
+    private func byteCount(_ parts: [MessagePartRecord]) -> Int {
+        parts.reduce(0) { partial, part in
+            let fields: [String?] = [part.id, part.messageId, part.type, part.content,
+                part.toolName, part.toolArgs, part.toolResult, part.toolCallId]
+            return partial + fields.reduce(0) { $0 + ($1?.utf8.count ?? 0) }
+        }
+    }
+
+    private func prepareBoundary(_ f: Fixture, limit: CompletedReviewLimit) throws -> BoundaryFixture {
+        let initial = try f.db.readCompletedTaskGuidancePoint(f.stored, expected: f.expected)
+        let count = initial.assistantParts.count
+        let assistant = f.expected.request.assistantID
+        switch limit {
+        case .parts:
+            try #require(count < 1_024)
+            try f.db.inTransaction {
+                for index in count..<1_024 {
+                    try f.db.insertMessagePart(id: "bounded-part-\(index)", messageId: assistant,
+                        type: "reasoning", content: "ไทย synthetic step", sequenceOrder: index)
+                }
+            }
+            return .init(limit: limit, partID: "over-limit-part", nextOrder: 1_024, exactPayload: "")
+        case .bytes:
+            let id = "bounded-body"
+            let prefix = "ไทย🙂 e\u{0301} synthetic evidence "
+            let overhead = byteCount(initial.assistantParts) + id.utf8.count + assistant.utf8.count + "reasoning".utf8.count
+            let payloadBytes = 8_388_608 - overhead
+            try #require(payloadBytes > prefix.utf8.count)
+            let payload = prefix + String(repeating: "x", count: payloadBytes - prefix.utf8.count)
+            #expect(payload.utf8.count == payloadBytes && payload.count < payloadBytes)
+            try f.db.insertMessagePart(id: id, messageId: assistant, type: "reasoning",
+                content: payload, sequenceOrder: count)
+            return .init(limit: limit, partID: id, nextOrder: count, exactPayload: payload)
+        }
+    }
+
+    // Write only to the explicitly supplied file-backed synthetic second
+    // connection, as a different writer could alter the persisted evidence.
+    private func setOverflow(_ overflow: Bool, boundary: BoundaryFixture, assistantID: String,
+                             observer: Connection) throws {
+        switch boundary.limit {
+        case .parts:
+            if overflow {
+                try observer.run("INSERT INTO message_parts(id,message_id,type,content,sequence_order) VALUES(?,?,?,?,?)",
+                    boundary.partID, assistantID, "reasoning", "one extra part", Int64(boundary.nextOrder))
+            } else {
+                try observer.run("DELETE FROM message_parts WHERE id=? AND message_id=?", boundary.partID, assistantID)
+            }
+        case .bytes:
+            let payload = boundary.exactPayload + (overflow ? "x" : "")
+            try observer.run("UPDATE message_parts SET content=? WHERE id=? AND message_id=?",
+                payload, boundary.partID, assistantID)
+        }
+        #expect(observer.changes == 1)
+    }
+
+    private func writeStamp(_ f: Fixture) throws -> TaskGuidanceReviewPublicationStamp {
+        try f.db.captureTaskGuidanceReviewPublication(scope: f.predecessor, projectRoot: f.owner.storedDirectory)
+    }
+
+    private func commit(_ f: Fixture, stamp: TaskGuidanceReviewPublicationStamp,
+                        capture: TaskGuidanceQualityReviewCapture, id: String, note: String) throws -> CommittedTaskGuidanceReviewNote {
+        try f.bridge.commitTaskGuidanceReviewNote(stamp: stamp, humanID: f.user.id, humanText: capture.latestHumanPrompt,
+            assistantID: f.expected.request.assistantID, answer: capture.answer, noteID: id, note: note)
+    }
+
+    private func notes(_ f: Fixture, observer: Connection) throws -> [String] {
+        try observer.prepare("SELECT id FROM messages WHERE session_id=? COLLATE BINARY AND role='system' ORDER BY rowid",
+            f.owner.sessionID).map { row in try #require(row[0] as? String) }
+    }
+
+    @Test("File-backed exact completed Point review accepts the terminal boundary, rejects one extra part/byte and stale note",
+          arguments: [ContextMode.pointContext, .orchestrator], CompletedReviewLimit.allCases)
+    func exactFileBackedBoundary(mode: ContextMode, limit: CompletedReviewLimit) async throws {
+        let scratch = try TestDatabaseScratch.directory("point-review-exact-boundary")
+        defer { TestDatabaseScratch.cleanup(scratch) }
+        let f = try Fixture(mode: mode, scratch: scratch, withReport: true)
+        defer { f.db.disconnectForReset() }
+        let observer = try Connection(f.db.dbPath)
+        let assistant = f.expected.request.assistantID
+        try f.db.insertSession(id: "foreign-chat", projectId: f.owner.storedProjectID,
+            title: "Foreign synthetic chat", directory: f.owner.storedDirectory)
+        try f.complete()
+        let boundary = try prepareBoundary(f, limit: limit)
+        let acceptedStored = try f.db.readCompletedTaskGuidancePoint(f.stored, expected: f.expected)
+        let acceptedBytes = byteCount(acceptedStored.assistantParts)
+        let acceptedCount = acceptedStored.assistantParts.count
+        switch limit {
+        case .parts:
+            #expect(acceptedCount == 1_024 && acceptedBytes < 8_388_608)
+        case .bytes:
+            #expect(acceptedBytes == 8_388_608 && acceptedCount < 1_024)
+        }
+        let reports = acceptedStored.assistantParts.filter { $0.type == "context_assembly" }
+        try #require(reports.count == 1)
+        let reportBody = try #require(reports.first?.content)
+        let storedReport = try JSONDecoder().decode(ContextAssemblyReport.self, from: Data(reportBody.utf8))
+        #expect(storedReport == (try #require(f.expected.assistantReport)))
+        let captured = try #require(f.current())
+        #expect(captured.latestHumanPrompt == f.user.content && captured.answer == f.answer)
+        #expect(captured.toolEvidence.contains("verified fixture"))
+        let foreignBridge = DatabaseBridge(db: f.db, projectHomeDirectory: scratch)
+        #expect(f.receipt.completedCapture(bridge: foreignBridge, turn: f.turn, phases: f.phases,
+            visibleAnswer: f.answer, planItems: []) == nil)
+        let oldStamp = try writeStamp(f)
+        #expect(try notes(f, observer: observer).isEmpty)
+
+        // One additional byte or part denies the exact completed owner before
+        // any review can call its completion seam or obtain a note write.
+        try setOverflow(true, boundary: boundary, assistantID: assistant, observer: observer)
+        switch limit {
+        case .parts:
+            #expect(try observer.scalar("SELECT count(*) FROM message_parts WHERE message_id=?", assistant) as? Int64 == 1_025)
+        case .bytes:
+            #expect(try observer.scalar("SELECT length(CAST(content AS BLOB)) FROM message_parts WHERE id=? AND message_id=?",
+                boundary.partID, assistant) as? Int64 == Int64(boundary.exactPayload.utf8.count + 1))
+            #expect(acceptedBytes + 1 == 8_388_609)
+        }
+        #expect(throws: OrdinaryStoredHistoryReadError.invalidRecord) {
+            _ = try f.db.readCompletedTaskGuidancePoint(f.stored, expected: f.expected)
+        }
+        #expect(f.current() == nil)
+        var deniedCalls = 0
+        let denied = await AnswerQualityGateRunner.evaluateCaptured(capture: captured, planItems: [],
+            current: { f.current() }, noStopOrdered: true, reviewWithoutPlan: true, complete: { _ in
+                deniedCalls += 1
+                return #"{"score":95,"findings":[],"missing":[],"requiresUser":false,"reason":"Synthetic"}"#
+            })
+        #expect(denied == nil && deniedCalls == 0)
+        #expect(throws: OrdinaryStoredHistoryReadError.self) {
+            _ = try commit(f, stamp: oldStamp, capture: captured, id: "oversized-note", note: "Must not publish")
+        }
+        #expect(try notes(f, observer: observer).isEmpty)
+
+        // Restoring identical material allows a new review, never an old
+        // epoch's write. The synthetic completion only sees true evidence.
+        try setOverflow(false, boundary: boundary, assistantID: assistant, observer: observer)
+        #expect(f.current() == captured)
+        #expect(throws: OrdinaryStoredHistoryReadError.self) {
+            _ = try commit(f, stamp: oldStamp, capture: captured, id: "restored-stale-note", note: "Must not publish")
+        }
+        #expect(try notes(f, observer: observer).isEmpty)
+        var acceptedCalls = 0
+        let evaluated = await AnswerQualityGateRunner.evaluateCaptured(capture: captured, planItems: [],
+            current: { f.current() }, noStopOrdered: true, reviewWithoutPlan: true, complete: { messages in
+                acceptedCalls += 1
+                #expect(messages[0].content.contains("Captured review profile: brainstorm"))
+                return #"{"score":95,"findings":[],"missing":[],"requiresUser":false,"reason":"Synthetic"}"#
+            })
+        let outcome = try #require(evaluated)
+        let verdict = try #require(outcome.verdict)
+        #expect(acceptedCalls == 1)
+        let before = try writeStamp(f)
+        try #require(f.current() == captured)
+        let after = try writeStamp(f)
+        try #require(before == after)
+        let noteBody = AnswerQualityGate.note(for: verdict, decision: outcome.decision)
+        let committed = try commit(f, stamp: before, capture: captured, id: "accepted-note", note: noteBody)
+        #expect(try f.db.isCommittedTaskGuidanceReviewNoteCurrent(committed, body: noteBody))
+        #expect(try notes(f, observer: observer) == ["accepted-note"])
+        // The successor cannot turn the previous reviewed pair into a fresh
+        // authorization. The exactly one accepted note remains the only one.
+        try f.db.insertMessage(id: "next-human", sessionId: f.owner.sessionID, role: "user", content: "New task")
+        #expect(f.current() == nil)
+        #expect(try !f.db.isCommittedTaskGuidanceReviewNoteCurrent(committed, body: noteBody))
+        #expect(throws: OrdinaryStoredHistoryReadError.self) {
+            _ = try commit(f, stamp: before, capture: captured, id: "superseded-note", note: "Must not publish")
+        }
+        #expect(try notes(f, observer: observer) == ["accepted-note"])
+        #expect(try observer.scalar("SELECT count(*) FROM messages WHERE session_id='foreign-chat'") as? Int64 == 0)
     }
 }

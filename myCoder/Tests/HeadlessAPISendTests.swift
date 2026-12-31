@@ -10,9 +10,41 @@ struct HeadlessAPISendTests {
         let owner = BrowserAPIHarness.makeAppState()
         let other = BrowserAPIHarness.makeAppState()
         let claim = APISendClaim(owner)
+        #expect(claim.provenance == .hostAutomatic)
         #expect(!claim.take(other))
         #expect(claim.take(owner))
         #expect(!claim.take(owner))
+        #expect(claim.outcome == nil)
+        claim.complete(.accepted, for: other)
+        #expect(claim.outcome == nil)
+        claim.complete(.busy, for: owner)
+        claim.complete(.accepted, for: owner)
+        #expect(claim.outcome == .busy)
+    }
+
+    @Test func actualHTTPClaimExplicitlyAttributesTheAPIHumanBeforeAnyProviderSend() {
+        let state = BrowserAPIHarness.makeAppState()
+        let id = "api-origin-fixture-" + UUID().uuidString
+        state.customProviders = [CustomProvider(id: id, name: "Local", type: .openAI,
+            baseURL: "http://127.0.0.1:1/v1", isEnabled: true, models: ["sample"])]
+        let center = NotificationCenter.default
+        let token = center.addObserver(forName: .apiSendRequested, object: state.environment, queue: nil) { note in
+            guard note.userInfo?["message"] as? String == "Explicit API fixture",
+                  let claim = note.userInfo?["dispatchClaim"] as? APISendClaim else { return }
+            MainActor.assumeIsolated {
+                #expect(claim.provenance == .apiHuman)
+                #expect(claim.take(state))
+                claim.complete(.busy, for: state)
+            }
+        }
+        defer { center.removeObserver(token) }
+        let result = MyCoderAPIServer.dispatchAPISend(appState: state, providerId: id, modelId: "sample",
+            chatId: nil, message: "Explicit API fixture", headless: false)
+        guard case .failure(.busy) = result else {
+            if case .success(let target) = result { _ = state.environment.headlessTurns.stop(target.chatID) }
+            Issue.record("An explicitly refused mounted API claim must not fall back to the network")
+            return
+        }
     }
 
     @Test func unsupportedProviderDoesNotPretendToSend() async throws {
