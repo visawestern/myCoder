@@ -76,6 +76,13 @@ package protocol TurnApprovalGate: Sendable {
     /// - Dependencies: WebToolCall.
     func approveAfterExternalRead(_ call: WebToolCall, source: String) async -> TurnApprovalVerdict
 
+    /// - Input: the original external-read gate and a same-batch external neighbor.
+    /// - Output: the equally protective approval verdict.
+    /// - What: supports scoped review without relaxing a new unknown external source.
+    /// - Dependencies: WebToolCall.
+    func approveAfterExternalRead(_ call: WebToolCall, source: String,
+                                  pendingExternalReadInBatch: Bool) async -> TurnApprovalVerdict
+
     /// - Input: имя мутирующего инструмента, аргументы и первый внешний
     ///   источник, прочитанный ходом (книга, п. 8.2).
     /// - Output: разрешение или отказ с причиной.
@@ -100,6 +107,15 @@ extension TurnApprovalGate {
     /// - Dependencies: approveAfterExternalRead(tool:arguments:source:).
     package func approveAfterExternalRead(_ call: WebToolCall, source: String) async -> TurnApprovalVerdict {
         await approveAfterExternalRead(tool: call.name, arguments: call.arguments, source: source)
+    }
+
+    /// - Input: an external-read gate and the optional same-batch provenance bit.
+    /// - Output: the existing gate verdict for adapters without scoped review.
+    /// - What: default forwarding never gives a new permission.
+    /// - Dependencies: approveAfterExternalRead(_:source:).
+    package func approveAfterExternalRead(_ call: WebToolCall, source: String,
+                                          pendingExternalReadInBatch: Bool) async -> TurnApprovalVerdict {
+        await approveAfterExternalRead(call, source: source)
     }
 
     /// - Input: инструмент, аргументы, внешний источник.

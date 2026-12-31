@@ -84,6 +84,12 @@ struct DestructiveCommandGuardTests {
         expectBlocked("dd if=/dev/zero of=/dev/rdisk0 bs=4m", reasonContains: "device")
         expectBlocked("diskutil eraseDisk JHFS+ X disk0", reasonContains: "disk")
         expectBlocked("diskutil secureErase 0 disk1", reasonContains: "disk")
+        expectBlocked("diskutil partitionDisk disk0 GPT APFS DATA 100%", reasonContains: "disk")
+        expectBlocked("ssh app 'sudo newfs_apfs /dev/disk0'", reasonContains: "format")
+        expectBlocked("diskutil apfs deleteContainer disk3", reasonContains: "disk")
+        expectAllowed("diskutil list")
+        expectAllowed("diskutil apfs list")
+        expectAllowed("mkfs.ext4 --help")
     }
 
     @Test("Перезагрузка и выключение блокируются")
@@ -92,6 +98,38 @@ struct DestructiveCommandGuardTests {
         expectBlocked("reboot", reasonContains: "system")
         expectBlocked("halt", reasonContains: "system")
         expectBlocked("poweroff", reasonContains: "system")
+    }
+
+    @Test("Стирание диска и обрыв SSH требуют решения пользователя до запуска")
+    func classifiesDiskAndTunnelRisks() {
+        for command in [
+            "diskutil eraseDisk APFS DATA disk0", "diskutil eraseVolume free none disk1s2",
+            "diskutil partitionDisk disk1 GPT APFS DATA 100%", "diskutil apfs deleteContainer disk3",
+            "sudo newfs_apfs /dev/rdisk0", "mkfs.ext4 /dev/sda1", "/sbin/newfs /dev/rdisk1",
+            "ssh -B en0 -P production server 'sudo /sbin/mkfs -t ext4 /dev/sda'",
+            "ssh -qp 2222 user@host 'diskutil secureErase 0 disk0'",
+            "ssh -o 'RemoteCommand=rm -rf /srv/app' host",
+            "ssh app 'sudo systemctl stop sshd'", "ssh -Oexit app", "ssh -Ostop app",
+            "ssh -O cancel -L 10000:db:5432 app", "ssh -vOcancel app", "ssh app -O exit"
+        ] {
+            #expect(DestructiveCommandGuard.risk(for: command).isDestructive, "\(command)")
+        }
+        let reason = DestructiveCommandGuard.risk(for: "ssh -O stop app").reason
+        #expect(reason?.contains("20 minutes") == true)
+        #expect(reason?.contains("independent connection") == true)
+    }
+
+    @Test("Диагностика SSH, сверка и обычный деплой без удаления безопасны")
+    func doesNotFlagProjectSSH() {
+        for command in [
+            "ssh -O check app", "ssh -Ocheck app", "ssh -o BatchMode=yes app 'uname -a'",
+            "ssh -P prod -B en0 app 'systemctl status sshd'",
+            "ssh app 'sha256sum /srv/app/index.html'", "ssh app 'echo -Oexit'",
+            "ssh app 'cd /srv/app && ./deploy.sh'", "rsync -az dist/ app:/srv/app/",
+            "diskutil list", "diskutil apfs list", "diskutil info /dev/disk0", "mkfs.ext4 --help"
+        ] {
+            #expect(!DestructiveCommandGuard.risk(for: command).isDestructive, "\(command)")
+        }
     }
 
     @Test("T3 (ревью 2026-12-13): блокируются только цели rm и команды выключения")

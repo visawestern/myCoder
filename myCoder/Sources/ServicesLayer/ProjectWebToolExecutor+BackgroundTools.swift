@@ -36,11 +36,9 @@ extension ProjectWebToolExecutor {
                 exitCode: Int(block.exitCode)
             ))
         }
-        let id = await services.backgroundCommands.start(
-            command: command,
-            workingDirectory: workingDirectory,
-            sessionID: sessionId
-        )
+        guard let id = await startAdmittedShellCommand(command, workingDirectory: workingDirectory) else {
+            return capturedExecutionFence?.refuse(.cancelled) ?? ToolCallSkipReason.cancelled.text
+        }
         return "background task started id=\(id) — the command runs asynchronously; call wait_background with this id to collect its output and exit code, or list_background to see this chat's tasks. You can continue with other tool calls meanwhile."
     }
 
@@ -84,12 +82,26 @@ extension ProjectWebToolExecutor {
                 exitCode: Int(block.exitCode)
             ))
         }
-        let id = await services.backgroundCommands.start(
-            command: command,
-            workingDirectory: workingDirectory,
-            sessionID: sessionId
-        )
+        guard let id = await startAdmittedShellCommand(command, workingDirectory: workingDirectory) else {
+            return capturedExecutionFence?.refuse(.cancelled) ?? ToolCallSkipReason.cancelled.text
+        }
         return await awaitInlineCommand(id: id)
+    }
+
+    /// - Input: the actual command after the existing shell safety review.
+    /// - Output: original background task ID or a retired scoped refusal.
+    /// - What: a reviewed command may not outlive its authority before the actor starts.
+    /// - Dependencies: BackgroundCommandCenter, exact delegated dispatch.
+    private func startAdmittedShellCommand(_ command: String, workingDirectory: String) async -> String? {
+        guard let delegatedDispatch else {
+            return await services.backgroundCommands.start(command: command,
+                workingDirectory: workingDirectory, sessionID: sessionId)
+        }
+        guard delegatedDispatch.risk == .assess, let delegatedCurrent,
+              let scope = effectiveProjectSearchScope,
+              await delegatedDispatchRefusal() == nil else { return nil }
+        return await services.backgroundCommands.startAssessedProjectCommand(command,
+            workingDirectory: workingDirectory, sessionID: sessionId, scope: scope, current: delegatedCurrent)
     }
 
     /// - Input: already allowlisted literal project search.

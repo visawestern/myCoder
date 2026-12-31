@@ -52,6 +52,7 @@ package final class DirectTurnEngineState {
 package struct ChatTurnToolExecutor: TurnToolExecuting, Sendable {
     /// Runtime keeps per-turn state on MainActor; the engine sends only an immutable callback.
     package let executeCall: @Sendable (WebToolCall) async -> String
+    private let scopedSource: (@Sendable (WebToolCall) async -> String?)?
     private let typedExecution: (@Sendable (WebToolCall) async -> TurnToolExecution)?
     /// Корень проекта хода: чтение за ним — внешний источник (книга, п. 8.2).
     /// Пустой — граница неизвестна, внешними считаются только веб и MCP.
@@ -66,14 +67,17 @@ package struct ChatTurnToolExecutor: TurnToolExecuting, Sendable {
         self.projectRoot = projectRoot
         self.executeCall = executeCall
         self.typedExecution = nil
+        self.scopedSource = nil
     }
 
     /// - Input: project root and host-typed local execution closure.
     /// - Output: existing adapter with optional repeat-block evidence.
     /// - What: bridges the same executor, retaining the old string compatibility path.
     /// - Dependencies: TurnToolExecution.
-    package init(projectRoot: String, executeOutcome: @escaping @Sendable (WebToolCall) async -> TurnToolExecution) {
+    package init(projectRoot: String, scopedSource: (@Sendable (WebToolCall) async -> String?)? = nil,
+                 executeOutcome: @escaping @Sendable (WebToolCall) async -> TurnToolExecution) {
         self.projectRoot = projectRoot
+        self.scopedSource = scopedSource
         self.typedExecution = executeOutcome
         self.executeCall = { call in await executeOutcome(call).text }
     }
@@ -101,7 +105,8 @@ package struct ChatTurnToolExecutor: TurnToolExecuting, Sendable {
     ///   заражают ход (книга, п. 8.2); чтение внутри проекта — нет.
     /// - Dependencies: `UntrustedToolOutput.source`.
     package func externalSource(of call: WebToolCall) async -> String? {
-        UntrustedToolOutput.source(for: call, projectRoot: projectRoot)
+        if let scopedSource { return await scopedSource(call) }
+        return UntrustedToolOutput.source(for: call, projectRoot: projectRoot)
     }
 }
 
@@ -109,9 +114,20 @@ package struct ChatTurnToolExecutor: TurnToolExecuting, Sendable {
 package struct ChatTurnApprovalGate: TurnApprovalGate, Sendable {
     /// Вызов и признак «ход уже читал внешний источник» (книга, п. 8.2).
     package let approveCall: @Sendable (WebToolCall, Bool) async -> TurnApprovalVerdict
+    private let scopedApproval: (@Sendable (WebToolCall, Bool, Bool) async -> TurnApprovalVerdict)?
 
     package init(approveCall: @escaping @Sendable (WebToolCall, Bool) async -> TurnApprovalVerdict) {
         self.approveCall = approveCall
+        self.scopedApproval = nil
+    }
+
+    /// - Input: approval callback that can distinguish a new external read in this batch.
+    /// - Output: a gate retaining the existing two-argument API.
+    /// - What: never reinterpret an unexecuted external neighbor as earlier reviewed output.
+    /// - Dependencies: TurnApprovalGate.
+    package init(scopedApproval: @escaping @Sendable (WebToolCall, Bool, Bool) async -> TurnApprovalVerdict) {
+        self.approveCall = { call, external in await scopedApproval(call, external, false) }
+        self.scopedApproval = scopedApproval
     }
 
     /// - Input: имя инструмента и аргументы.
@@ -144,6 +160,16 @@ package struct ChatTurnApprovalGate: TurnApprovalGate, Sendable {
     /// - Dependencies: approveCall.
     package func approveAfterExternalRead(_ call: WebToolCall, source: String) async -> TurnApprovalVerdict {
         await approveCall(call, true)
+    }
+
+    /// - Input: the original external-read gate plus an actual same-batch external neighbor.
+    /// - Output: the scoped or unchanged legacy approval verdict.
+    /// - What: keep fresh unknown external reads distinct from earlier assessed output.
+    /// - Dependencies: scopedApproval.
+    package func approveAfterExternalRead(_ call: WebToolCall, source: String,
+                                          pendingExternalReadInBatch: Bool) async -> TurnApprovalVerdict {
+        if let scopedApproval { return await scopedApproval(call, true, pendingExternalReadInBatch) }
+        return await approveCall(call, true)
     }
 }
 

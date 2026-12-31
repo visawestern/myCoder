@@ -165,6 +165,10 @@ package actor BackgroundCommandCenter {
         } else {
             process.executableURL = URL(fileURLWithPath: ProjectShellRunner.shellPath)
             process.arguments = ["-c", command]
+            var environment = ProcessInfo.processInfo.environment
+            environment["MYCODER_SSH_ROLLBACK_HELPER"] = Bundle.main.path(
+                forResource: "mycoder-ssh-rollback", ofType: "sh")
+            process.environment = environment
         }
         process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory)
 

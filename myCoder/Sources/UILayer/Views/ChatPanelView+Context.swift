@@ -218,49 +218,6 @@ extension ChatPanelView {
         note.text = text
     }
 
-    /// Должно ли одобрение инструмента уйти оркестратору.
-    ///
-    /// - Input: `approval` — запрос одобрения.
-    /// - Output: true только в оркестраторе и для некритичных одобрений.
-    /// - What: деструктивные команды (флаг эвристики) всегда пользователю.
-    /// - Dependencies: `OrchestratorAutoAnswerLogic`.
-    package func orchestratorShouldAutoApprove(_ approval: PendingToolApproval) -> Bool {
-        OrchestratorAutoAnswerLogic.shouldAutoAnswer(effectiveMode: appState.effectiveContextMode)
-            && !OrchestratorAutoAnswerLogic.isCriticalApproval(approval)
-    }
-
-    /// Спросить оркестратора об одобрении в фоне; вердикт — в центр одобрений.
-    ///
-    /// - Input: `approval`, `sessionID` — запрос и его чат.
-    /// - Output: нет.
-    /// - What: при валидном вердикте резолвит одобрение; при провале
-    ///   одобрение остаётся висящим для пользователя.
-    /// - Dependencies: `OrchestratorAutoAnswerService`, `ToolApprovalCenter`.
-    package func scheduleOrchestratorApproval(_ approval: PendingToolApproval, sessionID: String) {
-        let summary = orchestratorContextSummary(sessionID: sessionID)
-        Task { @MainActor in
-            if let verdict = await OrchestratorAutoAnswerService()
-                .decideApproval(approval, contextSummary: summary) {
-                appState.environment.approvals.resolve(id: approval.id, approved: verdict)
-                return
-            }
-            // Оркестратор не смог решить — одобрение осталось пользователю,
-            // поэтому сигналим о нём как в обычном ручном пути.
-            guard appState.environment.approvals.pendingApprovals(in: sessionID)
-                .contains(where: { $0.id == approval.id }) else { return }
-            let title = appState.sessions.first(where: { $0.id == sessionID })?.title
-                ?? appState.selectedSession?.title
-                ?? "myCoder"
-            appState.notificationService.add(AppNotification(
-                id: approval.id,
-                title: "Tool approval needed",
-                message: "\(approval.tool) is waiting in \(title). Allow or deny it in the chat.",
-                type: .info,
-                action: nil))
-            playLocalApprovalSound()
-        }
-    }
-
     /// Последние сообщения чата одной строкой для промптов оркестратора.
     ///
     /// - Input: `sessionID` — чат.

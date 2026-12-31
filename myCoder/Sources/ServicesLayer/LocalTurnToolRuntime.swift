@@ -35,6 +35,8 @@ package final class LocalTurnToolRuntime {
     package let executor: ProjectWebToolExecutor
     package let state: DirectTurnEngineState
     private let presenter: any TurnApprovalPresenter
+    /// One dispatch only. Never a user grant or permission to bypass the repeat guard.
+    private var delegated: [String: OrchestratorToolRisk] = [:]
     private let assistantID: String
     private let sessionID: String?
     private let projectRoot: String
@@ -84,10 +86,12 @@ package final class LocalTurnToolRuntime {
     package func engineAdapters(capturePhysicalReadEvidence: Bool = false)
         -> (executor: ChatTurnToolExecutor, approvals: ChatTurnApprovalGate) {
         (ChatTurnToolExecutor(projectRoot: executor.projectRoot,
+            scopedSource: { call in await self.executor.externalSource(of: call) },
             executeOutcome: { call in await self.executeOutcome(call, capturePhysicalReadEvidence: capturePhysicalReadEvidence) }),
-         ChatTurnApprovalGate { call, afterExternalRead in
-             await self.approve(call, afterExternalRead: afterExternalRead)
-         })
+         ChatTurnApprovalGate(scopedApproval: { call, afterExternalRead, pendingExternalReadInBatch in
+             await self.approve(call, afterExternalRead: afterExternalRead,
+                                pendingExternalReadInBatch: pendingExternalReadInBatch)
+         }))
     }
 
     /// - Input: this runtime's exact existing owner and captured attempt.
@@ -104,6 +108,15 @@ package final class LocalTurnToolRuntime {
               executor.projectRoot.utf8.elementsEqual(projectRoot.utf8),
               executor.planWorkspaceRedirect == (agentMode == .plan) else { return false }
         return capturedScopeCurrent()
+    }
+
+    /// - Input: the original accepted approval presenter and real active turn.
+    /// - Output: a live deny-only check before physical delegated admission.
+    /// - What: Stop, retired owner, changed access or mode cannot borrow a decision.
+    /// - Dependencies: capturedOwnerCurrent, TurnApprovalPresenter.
+    private var delegatedAuthorityCurrent: Bool {
+        !Task.isCancelled && turn.map(phases.isActive) != false && capturedOwnerCurrent
+            && presenter.delegatesToolDecisions && accessLevel() == .askBeforeChanges
     }
 
     /// - Input: actual proposed call and captured contract of this runtime.
@@ -123,16 +136,22 @@ package final class LocalTurnToolRuntime {
     ///   исполнения.
     /// - Dependencies: `LocalToolCallPreparation`, `TurnApprovalPresenter`,
     ///   `TurnPhaseCenter`.
-    package func approve(_ call: WebToolCall, afterExternalRead: Bool) async -> TurnApprovalVerdict {
+    package func approve(_ call: WebToolCall, afterExternalRead: Bool,
+                         pendingExternalReadInBatch: Bool = false) async -> TurnApprovalVerdict {
         guard !Task.isCancelled, turn.map(phases.isActive) != false, capturedOwnerCurrent else {
             return .deny(reason: "cancelled")
         }
         if let refusal = capturedToolRefusal(call) { return .deny(reason: refusal) }
         let level = accessLevel()
+        let internalReview = presenter.delegatesToolDecisions && level == .askBeforeChanges
+        // A reviewed command may return untrusted data. Reassess subsequent
+        // actions against the user request alone, never the terminal transcript.
+        let reviewedOutput = internalReview && !pendingExternalReadInBatch
+            && executor.untrustedSources.hasOnlyReviewedCommands
         let prepared = LocalToolCallPreparation.prepare(
             [call], modelContext: state.finalText, projectRoot: projectRoot,
             projectSearchScope: executor.effectiveProjectSearchScope,
-            accessLevel: level, agentMode: agentMode, afterExternalRead: afterExternalRead,
+            accessLevel: level, agentMode: agentMode, afterExternalRead: afterExternalRead && !reviewedOutput,
             mcp: executor.mcpRuntime)
         guard let item = prepared.first else {
             return .deny(reason: "error: the call was not prepared")
@@ -149,6 +168,8 @@ package final class LocalTurnToolRuntime {
         }
         if let denial = item.denialReason { return .deny(reason: denial) }
         if let approval = item.approval {
+            if internalReview, !OrchestratorAutoAnswerLogic.isCriticalApproval(approval),
+               let verdict = await delegateIfEligible(call, approval: approval) { return verdict }
             if let turn { phases.move(to: .awaitingApproval(tool: call.name), for: turn) }
             presenter.presentApprovals([approval], assistantID: assistantID)
             let approved = await presenter.awaitVerdict(approval, assistantID: assistantID)
@@ -164,6 +185,36 @@ package final class LocalTurnToolRuntime {
             state.approvedCalls.insert(key)
             if approval.isDestructive { state.destructiveApproved.insert(key) }
         }
+        return .allow
+    }
+
+    /// - Input: validated operation in orchestrator mode, with no mandatory user verdict.
+    /// - Output: one exact automatic decision, or nil for a real user card.
+    /// - What: handle routine edits locally. Assess other effects in the captured
+    ///   session before entering the waiting-for-user phase.
+    /// - Dependencies: OrchestratorToolRisk, TurnApprovalPresenter, captured boundary.
+    private func delegateIfEligible(_ call: WebToolCall, approval: PendingToolApproval) async -> TurnApprovalVerdict? {
+        let route = OrchestratorToolRisk.route(call, executor: executor)
+        switch route {
+        case .manual: return nil
+        case .projectEdit: break
+        case .assess:
+            // Omit model-written rationale (it may quote an external source).
+            guard let payload = OrchestratorToolRisk.assessmentPayload(call, root: projectRoot) else { return nil }
+            let proposal = PendingToolApproval(callID: approval.callID, tool: approval.tool, message: payload)
+            let decision = await presenter.assessTool(proposal)
+            guard !Task.isCancelled, turn.map(phases.isActive) != false, capturedOwnerCurrent,
+                  presenter.delegatesToolDecisions, accessLevel() == .askBeforeChanges else {
+                return .deny(reason: "cancelled")
+            }
+            if let refusal = capturedToolRefusal(call) { return .deny(reason: refusal) }
+            guard decision == true else {
+                return .deny(reason: decision == nil
+                    ? "Orchestrator assessment unavailable. Tool not run. Use a narrower, verifiable project operation."
+                    : "Orchestrator declined this operation as outside the safe scope of the task. Tool not run.")
+            }
+        }
+        delegated[DirectTurnEngineState.fingerprint(call)] = route
         return .allow
     }
 
@@ -247,6 +298,8 @@ package final class LocalTurnToolRuntime {
         if let refusal = capturedToolRefusal(call) {
             return TurnToolExecution(text: refusal, disposition: .denied)
         }
+        let key = DirectTurnEngineState.fingerprint(call)
+        let decision = delegated.removeValue(forKey: key)
         let presenter = presenter
         if advertisedTools != nil {
             if let outcome = await InteractiveQuestionRouter.routeCapturedQuestion(
@@ -315,8 +368,7 @@ package final class LocalTurnToolRuntime {
         case .stale: return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         case .execute(let admitted): ticket = admitted
         }
-        let key = DirectTurnEngineState.fingerprint(call)
-        let approved = state.approvedCalls.contains(key)
+        let approved = decision == nil && state.approvedCalls.contains(key)
         let destructive = state.destructiveApproved.contains(key)
         // Every actual dispatch has its own host-only observer. A tool result
         // (including untrusted text) cannot impersonate this observation.
@@ -327,6 +379,9 @@ package final class LocalTurnToolRuntime {
                 isCurrent: { self.capturedOwnerCurrent })
         }
         scopedExecutor.capturedExecutionFence = executionFence
+        if decision != nil {
+            scopedExecutor.delegatedCurrent = { self.delegatedAuthorityCurrent }
+        }
         let physical = Mutex<(success: [OrdinaryPhysicalLocalReadObservation],
                               failure: [OrdinaryPhysicalLocalReadFailureObservation])>(([], []))
         let physicalAccess = capturePhysicalReadEvidence ? accessLevel() : nil
@@ -349,7 +404,8 @@ package final class LocalTurnToolRuntime {
         if approved {
             result = await scopedExecutor.execute(call, userApproved: true, destructiveCardApproved: destructive)
         } else {
-            let outcome = await scopedExecutor.executeAutomatically(call, liveAccessLevel: {
+            let outcome = await scopedExecutor.executeAutomatically(call, decision: decision, liveAccessLevel: {
+                guard decision == nil || self.presenter.delegatesToolDecisions else { return nil }
                 guard !Task.isCancelled, self.turn.map(self.phases.isActive) != false,
                       self.capturedOwnerCurrent else { return nil }
                 if let denial = self.capturedToolRefusal(call) {
@@ -389,7 +445,8 @@ package final class LocalTurnToolRuntime {
         // The authorized operation may already have run. Recheck the exact
         // captured owner after all dispatch awaits before exposing output or
         // physical evidence, and never call this a pre-dispatch refusal.
-        if advertisedTools != nil, !capturedOwnerCurrent {
+        if (advertisedTools != nil && !capturedOwnerCurrent)
+            || (decision != nil && !delegatedAuthorityCurrent) {
             state.repeatCache.complete(ticket, evidence: nil, accessLevel: accessLevel(), backgroundRevision: nil)
             return TurnToolExecution(text: "Tool outcome withheld because the captured request is no longer current; the operation may already have completed.",
                                      disposition: .cancelled)

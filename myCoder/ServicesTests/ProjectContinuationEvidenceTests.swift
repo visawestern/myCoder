@@ -271,8 +271,15 @@ struct ProjectContinuationEvidenceTests {
     }
 
     @MainActor
-    private final class ScopePresenter: TurnApprovalPresenter {
+    final class ScopePresenter: TurnApprovalPresenter {
         var approvals = 0
+        var delegatesToolDecisions = false
+        var decision: Bool?
+        var assessments: [String] = []
+        func assessTool(_ approval: PendingToolApproval) async -> Bool? {
+            assessments.append(approval.message)
+            return decision
+        }
         func presentApprovals(_ approvals: [PendingToolApproval], assistantID: String) {
             self.approvals += approvals.count
         }
@@ -280,7 +287,7 @@ struct ProjectContinuationEvidenceTests {
         func presentQuestion(_ pending: PendingQuestionRequest?) {}
     }
 
-    private struct Fixture {
+    struct Fixture {
         let base: URL
         let project: URL
         let home: URL

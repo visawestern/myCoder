@@ -207,6 +207,20 @@ struct OrchestratorAutoAnswerTests {
         #expect(failed == nil)
     }
 
+    @Test("Delegated dispatch accepts exactly one JSON boolean, never quoted or numeric permission")
+    func exactDelegatedApproval() async {
+        let approval = PendingToolApproval(callID: "strict", tool: "run_command", message: "fixture")
+        for text in ["{\"approved\":1}", "{\"approved\":\"true\"}", "approved",
+                     "example: {\"approved\":true}", "{\"approved\":false,\"approved\":true}",
+                     "{\"approved\":true,\"extra\":false}", "{\"approved\":true}{\"approved\":false}"] {
+            #expect(OrchestratorAutoAnswerLogic.parseExactApprovalVerdict(text) == nil)
+            let service = OrchestratorAutoAnswerService { _, _ in text }
+            #expect(await service.decideApproval(approval, contextSummary: "fixture") == nil)
+        }
+        #expect(OrchestratorAutoAnswerLogic.parseExactApprovalVerdict(" { \"approved\" : true } ") == true)
+        #expect(OrchestratorAutoAnswerLogic.parseExactApprovalVerdict("{\"approved\":false}") == false)
+    }
+
     @Test("Сервис: одобрение инструмента по вердикту модели")
     func serviceDecidesApproval() async {
         let approval = PendingToolApproval(

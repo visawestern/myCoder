@@ -74,7 +74,8 @@ package enum LocalToolCallPreparation {
                         path: path,
                         projectRoot: projectRoot
                     ),
-                    accessGrant: OutOfProjectAccessLogic.grantRoot(forPath: path)
+                    accessGrant: OutOfProjectAccessLogic.grantRoot(forPath: path),
+                    requiresUserVerdict: true
                 )
             } else if validationError == nil,
                       denialReason == nil,

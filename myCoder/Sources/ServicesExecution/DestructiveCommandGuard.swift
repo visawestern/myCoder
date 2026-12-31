@@ -252,6 +252,28 @@ package enum DestructiveCommandGuard {
         return false
     }
 
+    /// - Input: executable name and argument slice of a normalized invocation.
+    /// - Output: disk wipe reason or nil for inspection and status operations.
+    /// - What: keep approval and hard-block classification consistent.
+    /// - Dependencies: normalizedTokens, ShellCommandScanner.
+    static func diskOperationReason(name: String, args: ArraySlice<String>) -> String? {
+        if name == "mkfs" || name.hasPrefix("mkfs.") || name == "newfs" || name.hasPrefix("newfs_") {
+            guard args.contains(where: { !$0.hasPrefix("-") }) else { return nil }
+            return "Formatting a disk is blocked (destructive command)."
+        }
+        guard name == "diskutil" else { return nil }
+        let verbs = args.lazy.filter { !$0.hasPrefix("-") }.prefix(2).map { $0.lowercased() }
+        guard let action = verbs.first else { return nil }
+        let erase = ["erasedisk", "erasevolume", "partitiondisk", "secureerase", "zerodisk",
+                     "randomdisk", "reformat", "mergepartitions", "splitpartition",
+                     "partition", "erase", "erasevol"]
+        if erase.contains(action) || (["apfs", "corestorage", "cs", "appleraid"].contains(action)
+            && verbs.dropFirst().first?.hasPrefix("delete") == true) {
+            return "Erasing or repartitioning a disk is blocked (destructive command)."
+        }
+        return nil
+    }
+
     /// Блокирует форматирование (mkfs/diskutil) и перезапись блочных устройств
     /// (dd … of=/dev/…).
     ///
@@ -262,12 +284,10 @@ package enum DestructiveCommandGuard {
     /// - What: Блокирует форматирование (mkfs/diskutil) и перезапись блочных устройств (dd … of=/dev/…).
     /// - Dependencies: `Formatting`, `Erasing`, `Overwriting`
     private static func deviceWipeReason(_ tokens: [String]) -> String? {
-        if tokens.contains(where: { commandBaseName($0).hasPrefix("mkfs") }) {
-            return "Formatting a disk is blocked (destructive command)."
-        }
-        if tokens.contains(where: { commandBaseName($0).hasPrefix("diskutil") }),
-           tokens.contains(where: { $0.lowercased().contains("erase") }) {
-            return "Erasing a disk is blocked (destructive command)."
+        for (index, token) in tokens.enumerated() {
+            if let reason = diskOperationReason(name: commandBaseName(token), args: tokens.dropFirst(index + 1)) {
+                return reason
+            }
         }
         if tokens.contains(where: { commandBaseName($0) == "dd" }),
            tokens.contains(where: { $0.hasPrefix("of=/dev/") }) {

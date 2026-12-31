@@ -29,7 +29,9 @@ extension ProjectWebToolExecutor {
         guard let source = untrustedSource(for: call) else {
             return result
         }
-        if untrustedSources.record(source) {
+        let reviewed = assessedCommand && source == "run_command"
+        let first = untrustedSources.record(source, assessedCommand: reviewed)
+        if first && !reviewed {
             await recordConsole(UntrustedToolOutput.consoleWarning(source: source))
         }
         return UntrustedToolOutput.wrap(result, source: source)
@@ -44,7 +46,9 @@ extension ProjectWebToolExecutor {
     ///   проекта распознаётся одинаково в `run` и в `TurnEngine`.
     /// - Dependencies: `UntrustedToolOutput.source`.
     package func untrustedSource(for call: WebToolCall) -> String? {
-        UntrustedToolOutput.source(for: call, projectRoot: projectRoot)
+        if ProjectContinuationEvidence.isScopedRead(call, scope: effectiveProjectSearchScope,
+                                                     workingDirectory: projectRoot) { return nil }
+        return UntrustedToolOutput.source(for: call, projectRoot: projectRoot)
     }
 
     /// Источник для `TurnEngine` (`TurnToolExecuting`).

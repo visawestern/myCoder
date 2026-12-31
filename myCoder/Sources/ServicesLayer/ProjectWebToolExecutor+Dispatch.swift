@@ -32,6 +32,7 @@ extension ProjectWebToolExecutor {
             arguments: WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
         )
         if let denial = workerBoundaryDenial(tool: tool, call: call) { return denial }
+        if let refusal = await delegatedDispatchRefusal() { return refusal }
         let ledger = services.evidence
         let windows = ledger.windows(sessionID: evidenceKey) + ledger.windows(sessionID: planEvidenceKey)
         var capturedImage = false
@@ -39,6 +40,12 @@ extension ProjectWebToolExecutor {
         if let search = ProjectContinuationEvidence.projectSearchInvocation(
             originalCall, scope: projectSearchScope, workingDirectory: projectRoot) {
             result = await runScopedProjectSearch(search)
+        } else if let probe = ProjectContinuationEvidence.runtimeProbe(
+            originalCall, scope: projectSearchScope, workingDirectory: projectRoot) {
+            guard effectiveProjectSearchScope != nil else { return "denied: stale runtime probe scope" }
+            // Runtime metadata is not evidence that a plan action, build or test
+            // was executed. Never feed it to the generic run_command ledger.
+            return await probe.run(projectRoot: projectRoot, metadata: runtimeProbeMetadata)
         } else {
             result = await performTool(tool, call: call) { capturedImage = true }
         }

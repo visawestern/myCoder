@@ -270,6 +270,7 @@ fi
 STAMP="$ARCH_BUILD_DIR/$(basename "$APP_BUNDLE").sha256"
 INPUTS=("$INTEL_BIN" "$INFO_PLIST")
 if [ "$UNIVERSAL" -eq 1 ]; then INPUTS+=("$ARM_BIN"); fi
+INPUTS+=("$SCRIPT_DIR/scripts/mycoder-ssh-rollback.sh")
 if [ -f "$RESOURCES_DIR/AppIcon.icns" ]; then INPUTS+=("$RESOURCES_DIR/AppIcon.icns"); fi
 shopt -s nullglob
 INPUTS+=("$ARCH_BUILD_DIR"/*.bundle)
@@ -428,6 +429,8 @@ fi
 if [ -f "$RESOURCES_DIR/AppIcon.icns" ]; then
     cp "$RESOURCES_DIR/AppIcon.icns" "$NEXT_BUNDLE/Contents/Resources/AppIcon.icns"
 fi
+
+cp "$SCRIPT_DIR/scripts/mycoder-ssh-rollback.sh" "$NEXT_BUNDLE/Contents/Resources/"
 
 echo "━━━ Copying resource bundles…"
 shopt -s nullglob

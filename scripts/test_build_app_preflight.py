@@ -121,7 +121,7 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
             # Use the production digest instead of stubbing away cache decisions.
             scripts = root / "scripts"
             scripts.mkdir()
-            for helper in ("bundle_digest.py", "publish_app_bundle.py"):
+            for helper in ("bundle_digest.py", "publish_app_bundle.py", "mycoder-ssh-rollback.sh"):
                 shutil.copy2(DRIVER.parent / "scripts" / helper, scripts)
             trace = root / "swift-trace"
             sign_trace = root / "sign-trace"
@@ -275,6 +275,8 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
             "Info.plist": "fixture plist",
             "Resources/AppIcon.icns": "fixture icon",
             "Resources/Fixture.bundle/probe.txt": "incremental:asset\n",
+            "Resources/mycoder-ssh-rollback.sh":
+                (DRIVER.parent / "scripts/mycoder-ssh-rollback.sh").read_text(),
         })
         self.assertFalse(result.stale_bundle_leaked)
         self.assertIn("Signature verified", result.stdout)
@@ -294,6 +296,8 @@ class ReleaseScriptPreflightTests(unittest.TestCase):
         self.assertFalse(result.opened)
 
     def assert_packaged_without_launching(self, result):
+        self.assertEqual(result.bundle["Resources/mycoder-ssh-rollback.sh"],
+                         (DRIVER.parent / "scripts/mycoder-ssh-rollback.sh").read_text())
         self.assertEqual(len(result.sign_calls), 2)
         sign, verify = result.sign_calls
         self.assertEqual(sign[:-1], ["--force", "--deep", "--sign", "Fixture identity"])

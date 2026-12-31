@@ -245,7 +245,12 @@ struct GitShimPolicyTests {
         let full = HarnessPromptQuality.safetyGuardrail
         #expect(full.contains("# Remote servers (SSH)"))
         #expect(full.contains("sshd -t"))
-        #expect(full.contains("at now + 5 minutes"))
+        #expect(full.contains("20 minutes"))
+        for prompt in [full, HarnessPromptQuality.compactSafetyGuardrail] {
+            #expect(prompt.contains("MYCODER_SSH_ROLLBACK_HELPER"))
+            #expect(prompt.contains("confirm ID --verified"))
+            #expect(prompt.contains("independent"))
+        }
         #expect(full.contains("reset --soft"))
         #expect(HarnessPromptQuality.compactSafetyGuardrail.contains("never cut your own connection"))
     }

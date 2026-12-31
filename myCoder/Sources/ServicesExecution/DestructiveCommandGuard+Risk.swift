@@ -125,6 +125,7 @@ extension DestructiveCommandGuard {
     private static func reasonForCommand(name: String, args: [String]) -> String? {
         // Owner 2026-12-12: команды, способные оборвать доступ к серверу.
         if let reason = accessReason(name: name, args: args) { return reason }
+        if let reason = diskOperationReason(name: name, args: args[...]) { return reason }
         switch name {
         case "rm": return deletionReason(args)
         case "find": return findDeletionReason(args)
@@ -475,23 +476,8 @@ extension DestructiveCommandGuard {
     /// Зависимости: `riskReason`.
     /// - What: рекурсивно классифицирует удалённую команду ssh.
     private static func sshReason(_ args: [String]) -> String? {
-        let valueFlags: Set<String> = [
-            "-p", "-i", "-l", "-o", "-F", "-J", "-L", "-R", "-D", "-W",
-            "-b", "-c", "-E", "-e", "-m", "-S", "-w",
-        ]
-        var index = 0
-        while index < args.count {
-            let token = args[index]
-            if valueFlags.contains(token) {
-                index += 2
-                continue
-            }
-            if token.hasPrefix("-") {
-                index += 1
-                continue
-            }
-            let remote = args[(index + 1)...].joined(separator: " ")
-            return remote.isEmpty ? nil : riskReason(remote)
+        for command in sshOperations(args).commands {
+            if let reason = riskReason(command) { return reason }
         }
         return nil
     }

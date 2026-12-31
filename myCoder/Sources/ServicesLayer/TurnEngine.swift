@@ -418,7 +418,8 @@ package actor TurnEngine {
                 let gatedBy = WebToolAccessGate.isMutating(toolCall) ? (externalSource ?? neighbour) : nil
                 let verdict: TurnApprovalVerdict
                 if let gatedBy {
-                    verdict = await approvals.approveAfterExternalRead(toolCall, source: gatedBy)
+                    verdict = await approvals.approveAfterExternalRead(toolCall, source: gatedBy,
+                        pendingExternalReadInBatch: neighbour != nil)
                 } else {
                     verdict = await approvals.approve(toolCall)
                 }

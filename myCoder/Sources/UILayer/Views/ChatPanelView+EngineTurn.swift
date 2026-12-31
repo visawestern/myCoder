@@ -11,6 +11,28 @@ package struct ChatApprovalPresenter: TurnApprovalPresenter {
     let view: ChatPanelView
     let turn: TurnPhaseCenter.Turn
 
+    private let delegation: CapturedOrchestratorToolAuthority?
+
+    /// - Input: exact turn and optional verified, original Orchestrator authority.
+    /// - Output: presenter whose ordinary/legacy default is always manual.
+    /// - What: never infer delegation from the currently selected visible chat.
+    /// - Dependencies: captured original human and turn.
+    init(view: ChatPanelView, turn: TurnPhaseCenter.Turn, delegation: CapturedOrchestratorToolAuthority? = nil) {
+        self.view = view
+        self.turn = turn
+        self.delegation = delegation
+    }
+
+    package var delegatesToolDecisions: Bool { delegation?.current() == true }
+
+    /// - Input: noncritical proposed operation.
+    /// - Output: verdict only for its exact original owner.
+    /// - What: original immutable user request and owned model route only.
+    /// - Dependencies: CapturedOrchestratorToolAuthority.
+    package func assessTool(_ approval: PendingToolApproval) async -> Bool? {
+        await delegation?.assess(approval)
+    }
+
     /// - Input: карточки и id сообщения.
     /// - Output: нет.
     /// - What: регистрирует карточки, уведомление и звук.

@@ -13,7 +13,8 @@ extension NativeMountedTaskGuidanceComposerTests {
                                       prepared: DirectSendPreparationResult, prompt: String,
                                       expectedProfile: TaskGuidanceProfile,
                                       languageScenario: CanonicalGuidanceLanguageScenario? = nil,
-                                      pointStackStale: Bool = false) async throws {
+                                      pointStackStale: Bool = false,
+                                      approvalAuthorityStopDuring: Bool? = nil) async throws {
         let primary = try #require(prepared.capturedRoute.primary)
         let predecessor = try #require(prepared.ordinaryPredecessorScope)
         let session = try #require(prepared.sendSessionID)
@@ -97,6 +98,12 @@ extension NativeMountedTaskGuidanceComposerTests {
             expectedStorage: predecessor.storage, expected: input.expected)
         #expect(preflight.provisional.authored.matchesPointStored(stored))
         #expect(input.assistantRowID == stored.assistantRowID && input.attemptID == turn.ordinaryWireAttemptID)
+        if let approvalAuthorityStopDuring {
+            try await verifyOwnedOrchestratorAuthority(panel: panel, state: state, store: store,
+                prepared: prepared, input: input, predecessor: predecessor, turn: turn,
+                stopDuringAssessment: approvalAuthorityStopDuring)
+            return
+        }
         let wire = ChatHistoryBuilder.messages(systemPrompt: actual.text, priorTurns: [],
             userText: context.modelText, parts: MessagePartsBuilder.build(text: context.modelText, files: [], images: []))
         #expect(wire.map(\.role) == ["system", "user"])

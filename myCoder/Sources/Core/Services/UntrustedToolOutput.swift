@@ -188,7 +188,7 @@ package enum UntrustedToolOutput {
 /// копии исполнителя внутри хода делят одну запись; новый ход — новый объект.
 /// Потокобезопасен через `Mutex`: параллельные чтения пишут сюда одновременно.
 package final class TurnUntrustedSources: Sendable {
-    private let sources = Mutex<[String]>([])
+    private let sources = Mutex<(labels: [String], allReviewed: Bool)>(([], true))
 
     package init() {}
 
@@ -197,16 +197,23 @@ package final class TurnUntrustedSources: Sendable {
     /// - What: запоминает источник.
     /// - Dependencies: `Mutex`.
     @discardableResult
-    package func record(_ source: String) -> Bool {
-        sources.withLock { list in
-            list.append(source)
-            return list.count == 1
+    package func record(_ source: String, assessedCommand: Bool = false) -> Bool {
+        sources.withLock { state in
+            state.labels.append(source)
+            state.allReviewed = state.allReviewed && assessedCommand && source == "run_command"
+            return state.labels.count == 1
         }
     }
 
+    /// Untrusted shell output is never authority. Only a fresh assessment
+    /// using the user's request alone may authorize a subsequent operation.
+    package var hasOnlyReviewedCommands: Bool {
+        sources.withLock { !$0.labels.isEmpty && $0.allReviewed }
+    }
+
     /// Прочитал ли ход хотя бы один внешний источник.
-    package var hasExternalRead: Bool { sources.withLock { !$0.isEmpty } }
+    package var hasExternalRead: Bool { sources.withLock { !$0.labels.isEmpty } }
 
     /// Первый внешний источник хода (для текста одобрения и консоли).
-    package var firstSource: String? { sources.withLock { $0.first } }
+    package var firstSource: String? { sources.withLock { $0.labels.first } }
 }

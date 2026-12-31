@@ -25,8 +25,8 @@ class BuildPackageTests(unittest.TestCase):
         self.stubs.mkdir()
         scripts = self.root / "scripts"
         scripts.mkdir()
-        for name in ("bundle_digest.py", "publish_app_bundle.py"):
-            shutil.copyfile(HERE / name, scripts / name)
+        for name in ("bundle_digest.py", "publish_app_bundle.py", "mycoder-ssh-rollback.sh"):
+            shutil.copy2(HERE / name, scripts / name)
         self.stub("PlistBuddy", """python3 - "$@" <<'PY'
 import plistlib, sys
 action, key, *values = sys.argv[2].split()
@@ -77,6 +77,7 @@ exec /bin/cp "$@"
 printf '%s\n' "$1" >> sign-calls
 if [ "$1" = --force ]; then
     [ -f "$bundle/Contents/Resources/Fixture.bundle/asset" ] || exit 44
+    [ -x "$bundle/Contents/Resources/mycoder-ssh-rollback.sh" ] || exit 45
     # Successful signing must see the old live package untouched.
     cat myCoder.app/Contents/MacOS/myCoder >> live-at-signing
     [ "$SIGN_RESULT" = 0 ] || exit "$SIGN_RESULT"
@@ -214,6 +215,8 @@ os.replace, shutil.rmtree = replace_fixture, rmtree_fixture
         self.assertEqual((self.app / "signed-marker").read_text(), "fixture-signature\n")
         self.assertEqual((self.app / "Contents/Resources/Fixture.bundle/asset").read_text(),
                          "fixture resource")
+        self.assertEqual((self.app / "Contents/Resources/mycoder-ssh-rollback.sh").read_bytes(),
+                         (self.root / "scripts/mycoder-ssh-rollback.sh").read_bytes())
         self.assertEqual(plistlib.loads(self.source.read_bytes()),
                          {"CFBundleShortVersionString": "1.2.4", "CFBundleVersion": "43"})
         self.assertEqual((self.app / "Contents/Info.plist").read_bytes(), self.source.read_bytes())

@@ -53,21 +53,12 @@ extension ChatPanelView {
         let sessionTitle = appState.sessions.first(where: { $0.id == sessionID })?.title
             ?? appState.selectedSession?.title
             ?? "myCoder"
-        var needsUserAttention = false
         for approval in approvals {
             appState.environment.approvals.register(
                 approval,
                 sessionID: sessionID,
                 assistantID: assistantID
             )
-            // Оркестратор решает сам (owner directive 2026-12-06): карточка
-            // мигнёт до вердикта, но уведомление/звук пользователю не нужны.
-            // Деструктивные здесь не оказываются (гейт в хелпере).
-            if orchestratorShouldAutoApprove(approval) {
-                scheduleOrchestratorApproval(approval, sessionID: sessionID)
-                continue
-            }
-            needsUserAttention = true
             appState.notificationService.add(AppNotification(
                 id: approval.id,
                 title: "Tool approval needed",
@@ -94,7 +85,7 @@ extension ChatPanelView {
         if let consoleSession {
             appState.environment.console.store.setStatus(sessionID: consoleSession, "⏸ " + L.t("Waiting for your approval: %@", names))
         }
-        if needsUserAttention { playLocalApprovalSound() }
+        playLocalApprovalSound()
     }
 
     /// Показывает интерактивный вопрос: карточка над композером, простое

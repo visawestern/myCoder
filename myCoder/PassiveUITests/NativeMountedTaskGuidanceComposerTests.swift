@@ -143,6 +143,14 @@ struct NativeMountedTaskGuidanceComposerTests {
         }
     }
 
+    @Test("Captured Orchestrator keeps original human and owner; newer user or Stop revokes approval",
+          arguments: [false, true])
+    func actualOwnedOrchestratorToolAuthority(stopDuringAssessment: Bool) async throws {
+        try await exercise(standalone: false, mutation: .none, verifyFinalHost: true,
+            contextMode: .orchestrator, guidedEngineering: .implementation,
+            approvalAuthorityStopDuring: stopDuringAssessment)
+    }
+
     @Test("Mounted editorial sends the exact reviewed user appendix or denies the stale first physical POST",
           arguments: [ContextMode.pointContext, .orchestrator], [false, true])
     func actualEditorialDispatch(mode: ContextMode, accepted: Bool) async throws {
@@ -224,7 +232,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                           editorialAccepted: Bool? = nil, lineageExercise: Bool = false,
                           ordinaryMetadataReview: Bool = false, ownedStackExercise: Bool = false,
                           pointStackStale: Bool = false, ordinaryStackStale: Bool = false,
-                          hostAutomaticOrigin: Bool = false) async throws {
+                          hostAutomaticOrigin: Bool = false,
+                          approvalAuthorityStopDuring: Bool? = nil) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         let oldLanguage = LocalizationRuntime.currentLanguage
@@ -325,7 +334,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                                      verifyFinalHost: verifyFinalHost, legacyEngineering: legacyEngineering,
                                      guidedEngineering: guidedEngineering, languageScenario: languageScenario,
                                      lineageExercise: lineageExercise, ownedStackExercise: ownedStackExercise, pointStackStale: pointStackStale,
-                                     ordinaryStackStale: ordinaryStackStale, hostAutomaticOrigin: hostAutomaticOrigin)
+                                     ordinaryStackStale: ordinaryStackStale, hostAutomaticOrigin: hostAutomaticOrigin,
+                                     approvalAuthorityStopDuring: approvalAuthorityStopDuring)
         }
         #expect(NSApp.keyWindow === previousKey && !window.isKeyWindow && !state.serverConnected)
     }
@@ -404,7 +414,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                                 guidedEngineering: GuidedEngineering?,
                                 languageScenario: CanonicalGuidanceLanguageScenario?, lineageExercise: Bool,
                                 ownedStackExercise: Bool, pointStackStale: Bool, ordinaryStackStale: Bool,
-                                hostAutomaticOrigin: Bool) async throws {
+                                hostAutomaticOrigin: Bool,
+                                approvalAuthorityStopDuring: Bool?) async throws {
         let prompt = languageScenario?.prompt ?? guidedEngineering?.prompt ?? legacyEngineering?.prompt ?? "Brainstorm possibilities e\u{0301}"
         let predecessorCandidate = try panel.captureSettledOrdinaryPredecessor(sessionID: chat.id)
         let predecessor = try #require(predecessorCandidate)
@@ -536,7 +547,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                 } else {
                     try await verifyPointBoundHost(panel: panel, state: state, store: store, prepared: prepared,
                                                    prompt: prompt, expectedProfile: expectedProfile, languageScenario: languageScenario,
-                                                   pointStackStale: pointStackStale)
+                                                   pointStackStale: pointStackStale,
+                                                   approvalAuthorityStopDuring: approvalAuthorityStopDuring)
                 }
             }
         } else {

@@ -190,6 +190,13 @@ extension ChatPanelView {
         // «bridge not available» даже при живом движке (живой прогон
         // 2026-11-04: mercury-3 ушёл на web_fetch).
         let backgroundCommands = appState.environment.toolServices.backgroundCommands
+        let delegation = CapturedOrchestratorToolAuthority.capture(view: self, turn: turn,
+            history: historyAdmission, point: pointGuidance, predecessor: ordinaryPredecessorScope,
+            projectRoot: projectRoot, mode: agentMode)
+        let toolAccess: () -> AccessLevel = {
+            if case .orchestrator = historyAdmission { return .askBeforeChanges }
+            return appState.effectiveAccessLevel
+        }
         var executor: ProjectWebToolExecutor
         if routedWriterSession != nil {
             // The offscreen native physical fixture is not a browser, external
@@ -200,12 +207,12 @@ extension ChatPanelView {
                   let capturedToolRoot, capturedToolRoot.utf8.elementsEqual(projectRoot.utf8),
                   projectRoot.hasPrefix("/"), projectRoot != "/" else { return }
             executor = .init(projectRoot: projectRoot, sessionId: sendSessionID, messageId: assistantID,
-                accessLevel: appState.effectiveAccessLevel, isProjectless: false,
+                accessLevel: toolAccess(), isProjectless: false,
                 homeDirectory: URL(fileURLWithPath: projectRoot, isDirectory: true),
                 console: appState.environment.console, services: appState.environment.toolServices)
             executor.planWorkspaceRedirect = agentMode == .plan
         } else {
-            executor = .bridged(projectRoot: projectRoot, accessLevel: appState.effectiveAccessLevel,
+            executor = .bridged(projectRoot: projectRoot, accessLevel: toolAccess(),
                 sessionId: sendSessionID, messageId: assistantID, isProjectless: isProjectlessTurn,
                 tabKey: browserToolTabKey(sessionID: sendSessionID), planWorkspaceRedirect: agentMode == .plan,
                 console: appState.environment.console, services: appState.environment.toolServices)
@@ -342,9 +349,10 @@ extension ChatPanelView {
             quotaGate: appState.environment.quotaGate,
             cooldowns: appState.environment.modelCooldowns)
         let tools = LocalTurnToolRuntime(
-            executor: executor, state: engineState, presenter: ChatApprovalPresenter(view: self, turn: turn),
+            executor: executor, state: engineState,
+            presenter: ChatApprovalPresenter(view: self, turn: turn, delegation: delegation),
             assistantID: assistantID, sessionID: sendSessionID, projectRoot: projectRoot,
-            agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
+            agentMode: agentMode, accessLevel: toolAccess,
             phases: appState.environment.turnPhases, turn: turn, advertisedTools: capturedAdmission,
             capturedScopeCurrent: {
                 guard routedWriterFence?.currentAfterDispatch() != false else { return false }

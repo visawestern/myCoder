@@ -62,8 +62,9 @@ class ReleaseBuildTests(unittest.TestCase):
         (self.root / "build-app.sh").write_text(
             driver.replace("/usr/libexec/PlistBuddy", shlex.quote(str(plist_buddy)))
         )
-        for helper in ("bundle_digest.py", "publish_app_bundle.py"):
+        for helper in ("bundle_digest.py", "publish_app_bundle.py", "mycoder-ssh-rollback.sh"):
             shutil.copy2(source / helper, scripts)
+        self.rollback_helper = scripts / "mycoder-ssh-rollback.sh"
         resources = self.root / "myCoder/Resources"
         resources.mkdir(parents=True)
         self.info = resources / "Info.plist"
@@ -247,6 +248,18 @@ else:
         self.build()
         self.assertEqual((self.app / "MacOS/myCoder").read_text(), "new executable")
         self.assertIn("record codesign --force", self.build(CODESIGN_IDENTITY="Another identity"))
+
+    def test_rollback_helper_copy_and_digest_invalidate_package(self):
+        self.build()
+        installed = self.app / "Resources/mycoder-ssh-rollback.sh"
+        self.assertEqual(installed.read_bytes(), self.rollback_helper.read_bytes())
+        # A private umask may remove group/other execute permission.
+        self.assertTrue(os.access(installed, os.X_OK))
+        self.assertNotIn("record codesign --force", self.build())
+        # Change only the helper. The binary, plist and all other inputs stay.
+        self.rollback_helper.write_bytes(self.rollback_helper.read_bytes() + b"\n# fixture change\n")
+        self.assertIn("record codesign --force", self.build())
+        self.assertEqual(installed.read_bytes(), self.rollback_helper.read_bytes())
 
     def test_verification_build_has_independent_destination_and_stamp(self):
         self.build()

@@ -10,7 +10,9 @@ import MyCoderStorage
 extension DestructiveCommandGuard {
     package static let accessReasonText =
         "This command can cut access to the server (SSH, keys, firewall, network, users). "
-        + "Back up every changed file and keep the current session open."
+        + "Keep the current session open. Before changing access, back up affected settings and verify "
+        + "that automatic rollback is scheduled on the server in 20 minutes. Cancel rollback only after "
+        + "a fresh, independent connection succeeds and you have checked the intended access."
     package static let githubReasonText =
         "This GitHub command deletes, merges or changes a repository, release, secret or workflow."
 
@@ -89,9 +91,7 @@ extension DestructiveCommandGuard {
              "visudo", "chage", "vipw", "vigr":
             hit = !(name == "passwd" && lowered.contains("-s"))
         case "ssh":
-            // `ssh -O exit|stop host` закрывает мастер-соединение и его туннели.
-            hit = zip(lowered, lowered.dropFirst()).contains { pair in pair.0 == "-o" && ["exit", "stop"].contains(pair.1) }
-                && args.contains("-O")
+            hit = sshOperations(args).interruptsAccess
         case "aws":
             // Правила security group: revoke/authorize/delete/modify.
             hit = lowered.contains { arg in
@@ -109,6 +109,47 @@ extension DestructiveCommandGuard {
             hit = writesAccessPath(name: name, args: lowered, positional: positional)
         }
         return hit ? accessReasonText : nil
+    }
+
+    /// - Input: SSH arguments after shell tokenization.
+    /// - Output: whether a tunnel can be closed, and the commands SSH will run.
+    /// - What: consume separate, attached and clustered options without treating
+    ///   an option value as the destination or a remote argument as a local flag.
+    /// - Dependencies: OpenSSH option syntax.
+    static func sshOperations(_ args: [String]) -> (interruptsAccess: Bool, commands: [String]) {
+        let valueFlags = Set("BbcDEeFIiJLlmOoPpQRSWw")
+        var words = args[...]
+        var commands: [String] = []
+        var hasDestination = false
+        while let word = words.first {
+            if word == "--" {
+                words.removeFirst()
+                if !hasDestination { _ = words.popFirst() }
+                break
+            }
+            guard word.hasPrefix("-"), word != "-" else {
+                if hasDestination { break }
+                words.removeFirst()
+                hasDestination = true
+                continue
+            }
+            words.removeFirst()
+            var flags = word.dropFirst()
+            while let flag = flags.popFirst() {
+                guard valueFlags.contains(flag) else { continue }
+                let value = flags.isEmpty ? words.popFirst() ?? "" : String(flags)
+                if flag == "O", ["exit", "stop", "cancel"].contains(value) { return (true, []) }
+                if flag == "o" {
+                    let pair = value.split(maxSplits: 1) { $0 == "=" || $0.isWhitespace }
+                    if pair.count == 2, ["remotecommand", "proxycommand", "localcommand"].contains(pair[0].lowercased()) {
+                        commands.append(String(pair[1]))
+                    }
+                }
+                break
+            }
+        }
+        if !words.isEmpty { commands.append(words.joined(separator: " ")) }
+        return (false, commands)
     }
 
     /// - Input: команда файрвола, аргументы (lowercase и как есть). - Output: true для изменения.

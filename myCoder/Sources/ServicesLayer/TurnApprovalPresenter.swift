@@ -6,6 +6,14 @@ import MyCoderCore
 /// вопросы и возвращает вердикт; исполнения инструментов в вью нет.
 @MainActor
 package protocol TurnApprovalPresenter {
+    var delegatesToolDecisions: Bool { get }
+
+    /// - Input: a noncritical operation in the active chat.
+    /// - Output: the internal decision, nil if unavailable.
+    /// - What: assess before creating a visible user request.
+    /// - Dependencies: the active session's orchestrator.
+    func assessTool(_ approval: PendingToolApproval) async -> Bool?
+
     /// - Input: карточки одобрения и id сообщения хода.
     /// - Output: нет.
     /// - What: регистрирует карточки в чате (уведомление, звук).
@@ -37,6 +45,14 @@ package protocol TurnApprovalPresenter {
 }
 
 extension TurnApprovalPresenter {
+    package var delegatesToolDecisions: Bool { false }
+
+    /// - Input: an operation without a decision provider.
+    /// - Output: nil.
+    /// - What: existing presenters never grant implicit authority.
+    /// - Dependencies: none.
+    package func assessTool(_ approval: PendingToolApproval) async -> Bool? { nil }
+
     /// - Input: exact captured request.
     /// - Output: false until the presenter supports the ownership contract.
     /// - What: no implicit legacy fallback or question creation.

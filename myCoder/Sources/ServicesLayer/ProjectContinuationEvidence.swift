@@ -212,11 +212,9 @@ package enum ProjectContinuationEvidence {
     /// - What: a changed symlink/root cannot turn relative find into a different tree.
     /// - Dependencies: path grammar and FileManager directory identity.
     private static func isCanonicalLocalDirectory(_ root: String) -> Bool {
-        guard root.hasPrefix("/"), root != "/", !root.contains(".."),
+        guard root.hasPrefix("/"), root != "/", root.rangeOfCharacter(from: .controlCharacters) == nil,
               root.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
-                .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
-              root.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
-                  || (97...122).contains($0) || [45, 46, 47, 95].contains($0) }) else { return false }
+                .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return false }
         let canonical = URL(fileURLWithPath: root, isDirectory: true).resolvingSymlinksInPath().path
         // The macOS registry may store /tmp or /var although the actual
         // directory resolves to /private/tmp or /private/var. This is only
@@ -277,6 +275,36 @@ package enum ProjectContinuationEvidence {
     /// - Dependencies: WebToolProtocolEmulator and ProjectSearchScope.
     static func projectSearchInvocation(_ call: WebToolCall, scope: ProjectSearchScope?,
                                         workingDirectory: String) -> ProjectSearchInvocation? {
+        guard let command = scopedCommand(call, scope: scope, workingDirectory: workingDirectory),
+              let scope else { return nil }
+        return literalFindInvocation(command, scope: scope)
+    }
+
+    /// - Input: original call and registered executor owner.
+    /// - Output: only literal host metadata operations, never a general shell.
+    /// - What: share exact command/alias admission with project search.
+    /// - Dependencies: scopedCommand, ProjectRuntimeProbe.
+    static func runtimeProbe(_ call: WebToolCall, scope: ProjectSearchScope?,
+                             workingDirectory: String) -> ProjectRuntimeProbe? {
+        scopedCommand(call, scope: scope, workingDirectory: workingDirectory).flatMap(ProjectRuntimeProbe.init)
+    }
+
+    /// - Input: original tool, project scope, actual root.
+    /// - Output: whether this executor will perform a typed local read.
+    /// - What: use one decision for approval, preflight and result provenance.
+    /// - Dependencies: isProjectSearch, runtimeProbe, isCanonicalLocalDirectory.
+    static func isScopedRead(_ call: WebToolCall, scope: ProjectSearchScope?, workingDirectory: String) -> Bool {
+        isProjectSearch(call, scope: scope, workingDirectory: workingDirectory)
+            || (runtimeProbe(call, scope: scope, workingDirectory: workingDirectory) != nil
+                && isCanonicalLocalDirectory(workingDirectory))
+    }
+
+    /// - Input: foreground tool and registered executor path.
+    /// - Output: a single command without cwd or background overrides.
+    /// - What: reject extra arguments and ambiguous aliases before parsing.
+    /// - Dependencies: WebToolProtocolEmulator.
+    private static func scopedCommand(_ call: WebToolCall, scope: ProjectSearchScope?,
+                                      workingDirectory: String) -> String? {
         let call = WebToolProtocolEmulator.canonicalized(call)
         guard call.name == WebEmulatedTool.runCommand.rawValue, let scope,
               workingDirectory.utf8.elementsEqual(scope.root.utf8) else { return nil }
@@ -296,7 +324,7 @@ package enum ProjectContinuationEvidence {
             }
         }
         guard commands.count == 1, let command = commands.first, backgroundCount <= 1 else { return nil }
-        return literalFindInvocation(command, scope: scope)
+        return command
     }
 
     /// - Input: literal command and its host-owned selected project.

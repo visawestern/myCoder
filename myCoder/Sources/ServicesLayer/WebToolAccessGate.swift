@@ -36,12 +36,12 @@ package enum WebToolAccessGate {
         projectSearchScope: ProjectContinuationEvidence.ProjectSearchScope? = nil,
         afterExternalRead: Bool = false
     ) -> WebToolPermission {
-        let scopedProjectSearch = ProjectContinuationEvidence.isProjectSearch(
+        let scopedProjectRead = ProjectContinuationEvidence.isScopedRead(
             call, scope: projectSearchScope, workingDirectory: projectRoot)
         let base = basePermission(for: call, accessLevel: accessLevel, projectRoot: projectRoot,
-                                  scopedProjectSearch: scopedProjectSearch)
+                                  scopedProjectRead: scopedProjectRead)
         guard afterExternalRead, base == .allow, isMutating(call) else { return base }
-        if scopedProjectSearch { return base }
+        if scopedProjectRead { return base }
         return .requireApproval
     }
 
@@ -71,7 +71,7 @@ package enum WebToolAccessGate {
         for call: WebToolCall,
         accessLevel: AccessLevel,
         projectRoot: String,
-        scopedProjectSearch: Bool = false
+        scopedProjectRead: Bool = false
     ) -> WebToolPermission {
         // Resolve aliases FIRST: an alias like "Bash" must face the
         // run_command gate, never slip through as unknown (.none → allow).
@@ -171,7 +171,7 @@ package enum WebToolAccessGate {
             if DestructiveCommandGuard.risk(for: command).isDestructive {
                 return .requireApproval
             }
-            if isReadOnlyCommand(command) || scopedProjectSearch {
+            if isReadOnlyCommand(command) || scopedProjectRead {
                 return .allow
             }
             return accessLevel == .fullAccess ? .allow : .requireApproval

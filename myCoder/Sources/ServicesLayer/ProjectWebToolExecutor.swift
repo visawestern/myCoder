@@ -41,6 +41,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// Scoped find shortcut requires the host's exact registered chat owner.
     /// Default nil for generic callers; rebinding invalidates any captured scope.
     package var projectSearchScope: ProjectContinuationEvidence.ProjectSearchScope?
+    /// Host implementation dependency; production uses fixed installed-runtime metadata.
+    var runtimeProbeMetadata: ProjectRuntimeProbe.Metadata = .installed
     var effectiveProjectSearchScope: ProjectContinuationEvidence.ProjectSearchScope? {
         guard !isProjectless, let scope = projectSearchScope,
               scope.matches(sessionID: sessionId, workingDirectory: projectRoot) else { return nil }
@@ -93,6 +95,11 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     private(set) var destructiveCardApproved = false
     /// Внешние источники этого хода (книга, п. 8.2); копии исполнителя делят одну запись.
     package var untrustedSources = TurnUntrustedSources()
+    /// True only on the private executor copy of a single assessed dispatch.
+    var assessedCommand = false
+    /// Only the originating runtime can install this short-lived physical admission check.
+    var delegatedCurrent: (@MainActor @Sendable () -> Bool)?
+    var delegatedDispatch: (call: WebToolCall, risk: OrchestratorToolRisk)?
 
     /// Whether this call needs an explicit approval card.
     ///
@@ -215,6 +222,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// - Dependencies: host git/project gates, WebToolAccessGate, run.
     func executeAutomatically(
         _ call: WebToolCall,
+        decision: OrchestratorToolRisk? = nil,
         liveAccessLevel: (@MainActor () -> AccessLevel?)?
     ) async -> AutomaticExecution {
         // Keep the original ordering of the host git, project rules,
@@ -228,6 +236,27 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
         if let refusal = await projectlessWriteRefusal(for: call) {
             return .admissionRefused(refusal)
         }
+        if let decision {
+            guard let liveAccessLevel, accessLevel == .askBeforeChanges, accessDecision == nil,
+                  await liveAccessLevel() == .askBeforeChanges, !Task.isCancelled else {
+                return .cancelled(ToolCallSkipReason.cancelled.text)
+            }
+            guard decision != .manual, OrchestratorToolRisk.route(call, executor: self) == decision else {
+                return .admissionRefused("denied: project, target or trust boundary changed before execution")
+            }
+            if case .blocked(let refusal) = WebToolAccessGate.permission(for: call,
+                accessLevel: accessLevel, projectRoot: projectRoot,
+                projectSearchScope: effectiveProjectSearchScope, afterExternalRead: untrustedSources.hasExternalRead) {
+                return .admissionRefused(refusal)
+            }
+            guard let delegatedCurrent, await delegatedCurrent(), !Task.isCancelled else {
+                return .cancelled(ToolCallSkipReason.cancelled.text)
+            }
+            var scoped = self
+            scoped.assessedCommand = decision == .assess
+            scoped.delegatedDispatch = (call, decision)
+            return .result(await scoped.run(call))
+        }
         if needsApproval(for: call) {
             return .admissionRefused(approvalMessage(for: call))
         }
@@ -237,22 +266,49 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
             guard let current = await liveAccessLevel(), !Task.isCancelled else {
                 return .cancelled(ToolCallSkipReason.cancelled.text)
             }
-            // The selected directory can become stale while awaiting the live gate.
-            // Revalidate any captured search scope even when the access level is unchanged.
-            if current != accessLevel || (projectSearchScope != nil
-                && WebToolProtocolEmulator.canonicalized(call).name == WebEmulatedTool.runCommand.rawValue) {
-                switch WebToolAccessGate.permission(
-                    for: call, accessLevel: current, projectRoot: projectRoot,
-                    projectSearchScope: effectiveProjectSearchScope,
-                    afterExternalRead: untrustedSources.hasExternalRead
-                ) {
-                case .allow: break
-                case .blocked(let reason): return .admissionRefused(reason)
-                case .requireApproval: return .admissionRefused(approvalMessage(for: call, accessLevel: current))
-                }
+            if let refusal = automaticAccessRefusal(for: call, current: current) {
+                return .admissionRefused(refusal)
             }
         }
         return .result(await run(call))
+    }
+
+    /// - Input: the exact tool call and live permission already read before dispatch.
+    /// - Output: the refusal text, or nil when the automatic access gate admits the call.
+    /// - What: synchronously rechecks changed permission and captured search scope.
+    /// - Dependencies: WebToolAccessGate, effectiveProjectSearchScope, approvalMessage.
+    private func automaticAccessRefusal(for call: WebToolCall, current: AccessLevel) -> String? {
+        // The selected directory can become stale while awaiting the live gate.
+        // Revalidate any captured search scope even when the access level is unchanged.
+        guard current != accessLevel || (projectSearchScope != nil
+            && WebToolProtocolEmulator.canonicalized(call).name == WebEmulatedTool.runCommand.rawValue) else {
+            return nil
+        }
+        switch WebToolAccessGate.permission(
+            for: call, accessLevel: current, projectRoot: projectRoot,
+            projectSearchScope: effectiveProjectSearchScope,
+            afterExternalRead: untrustedSources.hasExternalRead
+        ) {
+        case .allow: return nil
+        case .blocked(let reason): return reason
+        case .requireApproval: return approvalMessage(for: call, accessLevel: current)
+        }
+    }
+
+    /// - Input: the scoped executor copy of a single delegated invocation.
+    /// - Output: a late refusal or nil for an unchanged current route.
+    /// - What: rechecks owner and project policy after async dispatch preparation.
+    /// - Dependencies: capturedExecutionFence, OrchestratorToolRisk.
+    func delegatedDispatchRefusal() async -> String? {
+        guard let delegatedDispatch else { return nil }
+        guard let delegatedCurrent, await delegatedCurrent(), !Task.isCancelled else {
+            return capturedExecutionFence?.refuse(.cancelled) ?? ToolCallSkipReason.cancelled.text
+        }
+        guard OrchestratorToolRisk.route(delegatedDispatch.call, executor: self) == delegatedDispatch.risk else {
+            let reason = "denied: project, target or trust boundary changed before physical dispatch"
+            return capturedExecutionFence?.refuse(.denied(reason)) ?? reason
+        }
+        return nil
     }
 
     /// Исполнить вызов после ответа пользователя на карточку.
