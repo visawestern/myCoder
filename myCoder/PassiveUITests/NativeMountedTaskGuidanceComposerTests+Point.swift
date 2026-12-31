@@ -14,7 +14,7 @@ extension NativeMountedTaskGuidanceComposerTests {
                                       expectedProfile: TaskGuidanceProfile,
                                       languageScenario: CanonicalGuidanceLanguageScenario? = nil,
                                       pointStackStale: Bool = false,
-                                      approvalAuthorityStopDuring: Bool? = nil) async throws {
+                                      approvalAuthorityStopDuring: Bool? = nil, browserWire: BrowserApprovalFixture? = nil) async throws {
         let primary = try #require(prepared.capturedRoute.primary)
         let predecessor = try #require(prepared.ordinaryPredecessorScope)
         let session = try #require(prepared.sendSessionID)
@@ -39,7 +39,13 @@ extension NativeMountedTaskGuidanceComposerTests {
             #expect(preflight.provisional.authored.pending.scope.stackEvidence == prepared.composerGuidance?.authored.pending.scope.stackEvidence)
             #expect(actual.contract.matchesCapturedExecutionSnapshot(legacy.contract))
         }
-        if expectedProfile == .brainstorm { #expect(!actual.text.contains("TDD")) }
+        if browserWire != nil {
+            #expect(expectedProfile == .research)
+            #expect(actual.text.contains("Investigate the actual question. Prefer relevant authoritative evidence; "
+                + "distinguish verified facts, inference and gaps. Compare relevant alternatives."))
+            #expect(!actual.text.contains(TurnDelivery.projectWorkflow))
+            #expect(!actual.text.contains("TDD"))
+        } else if expectedProfile == .brainstorm { #expect(!actual.text.contains("TDD")) }
         else { #expect(actual.text.contains(TurnDelivery.projectWorkflow)) }
         if prepared.agentMode == .build && expectedProfile.isExecutionOriented {
             #expect(actual.text.contains("≥95% measured line coverage of each changed module"))
@@ -98,6 +104,11 @@ extension NativeMountedTaskGuidanceComposerTests {
             expectedStorage: predecessor.storage, expected: input.expected)
         #expect(preflight.provisional.authored.matchesPointStored(stored))
         #expect(input.assistantRowID == stored.assistantRowID && input.attemptID == turn.ordinaryWireAttemptID)
+        if let browserWire {
+            try await browserWire.run(panel: panel, state: state, store: store, prepared: prepared,
+                input: input, predecessor: predecessor, turn: turn, context: context)
+            return
+        }
         if let approvalAuthorityStopDuring {
             try await verifyOwnedOrchestratorAuthority(panel: panel, state: state, store: store,
                 prepared: prepared, input: input, predecessor: predecessor, turn: turn,

@@ -51,25 +51,15 @@ package struct AntiBrowserAPIFailure: Equatable, Sendable {
         "API \(status): \(message)"
     }
 
-    /// Вкладки с этим `tab_key` в движке нет: её закрыли или движок
-    /// перезапустился. Восстановимо — вкладку можно создать заново.
+    /// The REST API explicitly says this keyed tab is absent. A diagnostic
+    /// mentioning no_tab under a different error code cannot authorize recovery.
     package var isMissingTab: Bool {
-        guard status == 400 || status == 404 else { return false }
-        return Self.mentionsMissingTab(engineCode) || Self.mentionsMissingTab(message)
+        (status == 400 || status == 404) && engineCode == "no_tab"
     }
 
     /// Движок отверг токен: после перезапуска он мог записать в профиль
     /// новый. Восстановимо — токен перечитывается из `Local State`.
     package var isUnauthorized: Bool {
         status == 401 || status == 403
-    }
-
-    /// - Input: код или текст ошибки движка.
-    /// - Output: true, если это «нет вкладки».
-    /// - What: движок отвечает `no_tab`; текст сравнивается без регистра.
-    /// - Dependencies: нет.
-    private static func mentionsMissingTab(_ text: String?) -> Bool {
-        guard let text else { return false }
-        return text.lowercased().contains("no_tab")
     }
 }

@@ -29,10 +29,12 @@ extension ChatPanelView {
         ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil,
         ordinaryGuidance: OrdinaryTaskGuidanceHostInput? = nil, capturedToolRoot: String? = nil,
         pointGuidance: PointTaskGuidanceDispatchInput? = nil, editorialDispatch: PointEditorialDispatchInput? = nil,
+        capturedBrowserTab: CapturedBrowserTabKey? = nil,
         capturedRoutedRegistry: CapturedRoutedProjectRegistryWitness? = nil,
         capturedRoutedTargets: [RotationTarget]? = nil,
         routedWriterFence: RoutedWriterDispatchFence? = nil, routedWriterSession: URLSession? = nil,
-        routedWriterSubagentLauncher: (@MainActor @Sendable (String, String) async -> String)? = nil
+        routedWriterSubagentLauncher: (@MainActor @Sendable (String, String) async -> String)? = nil,
+        routedWriterRepairer: CapturedRoutedToolRepairer? = nil
     ) async {
         let model = primary.model
         let phases = appState.environment.turnPhases
@@ -214,7 +216,7 @@ extension ChatPanelView {
         } else {
             executor = .bridged(projectRoot: projectRoot, accessLevel: toolAccess(),
                 sessionId: sendSessionID, messageId: assistantID, isProjectless: isProjectlessTurn,
-                tabKey: browserToolTabKey(sessionID: sendSessionID), planWorkspaceRedirect: agentMode == .plan,
+                tabKey: capturedBrowserTab?.wireKey(forSession: sendSessionID), planWorkspaceRedirect: agentMode == .plan,
                 console: appState.environment.console, services: appState.environment.toolServices)
         }
         let searchOwner = appState.sessions.first(where: {
@@ -362,10 +364,13 @@ extension ChatPanelView {
                     knownNotice: projectContinuationNotice, capturedRoutedRegistry: capturedRoutedRegistry)
             })
         let planWorkspaceRedirect = executor.planWorkspaceRedirect
-        // The native writer fixture supplies only a scoped synthetic HTTP
-        // transport. Do not let a malformed fake response call a live repair model.
+        // A captured routed writer has only its originally authorized repair role.
+        // A missing scope must not call the process's mutable internal model, or use
+        // the engine's generated correction message as the original human request.
         let repairer: (any TurnToolCallRepairing)?
-        if routedWriterSession == nil {
+        if case .routed = historyAdmission, capturedAdmission != nil || routedWriterFence != nil {
+            repairer = routedWriterRepairer
+        } else if routedWriterSession == nil {
             repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
         } else {
             repairer = nil

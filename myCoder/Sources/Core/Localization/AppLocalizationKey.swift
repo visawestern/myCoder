@@ -199,7 +199,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locTerminal, locCopyChat, locPickElement, locNotConfigured
     case locBrowser, locBrowserShow, locBrowserHide
     case locChromecast, locChromecastHint, locChromecastNoPicture, locChromecastBadFrame
-    case locBrowserOpenFileFailed
+    case locBrowserOpenFileFailed, locBrowserInputWrongActiveTab
     case locBrowserTabs, locBrowserTabLimit, locBrowserOpenLocalFile, locBrowserChooseOrStart
     case locPanelCollapseSection, locPanelExpandSection, locPlanOpenFull, locBackgroundFinished
     case locConnectionFailed, locRequiresAPIKey, locEnableToolCalling, locEnableACP

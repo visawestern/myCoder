@@ -47,7 +47,8 @@ extension ChatPanelView {
             isProjectlessTurn: prepared.capturedProjectRoot.isEmpty, ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
             capturedWriterAuthorization: prepared.capturedRoutedWriterAuthorization,
             capturedReaderRegistry: prepared.capturedRoutedReaderRegistry, capturedRoleRoutes: prepared.capturedRoutedRoleRoutes,
-            roleGuidance: roleGuidance, guidanceOwner: guidanceOwner),
+            roleGuidance: roleGuidance, guidanceOwner: guidanceOwner,
+            capturedBrowserTab: prepared.capturedBrowserTab),
             turn: turn)
     }
 
@@ -133,11 +134,14 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
     let view: ChatPanelView
     private var turn: TurnPhaseCenter.Turn
     private let physicalWriterSession: URLSession?
+    private let physicalRepairPost: CapturedToolCallRoleScope.Post?
 
-    init(view: ChatPanelView, turn: TurnPhaseCenter.Turn, physicalWriterSession: URLSession? = nil) {
+    init(view: ChatPanelView, turn: TurnPhaseCenter.Turn, physicalWriterSession: URLSession? = nil,
+         physicalRepairPost: CapturedToolCallRoleScope.Post? = nil) {
         self.view = view
         self.turn = turn
         self.physicalWriterSession = physicalWriterSession
+        self.physicalRepairPost = physicalRepairPost
     }
 
     /// - Input: роль, модель, id ответа (nil — не трогать текст ответа).
@@ -231,6 +235,7 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             guard targets != nil else { return RoutedToolTurnInput.capturedRouteRefusal }
         }
         let subagent = guidanceFence.flatMap { writerSubagentLauncher(input, fence: $0) }
+        let repairer = guidanceFence.flatMap { writerRepairer(input, fence: $0, model: target.model) }
         await view.runOpenAICompatibleDirectTurn(
             primary: RotationTarget(providerID: target.providerID, baseURL: target.baseURL,
                                     apiKey: target.apiKey, model: target.model),
@@ -239,10 +244,10 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             preparation: input.preparation, instruction: input.instruction,
             agentMode: input.agentMode, isProjectlessTurn: input.isProjectlessTurn,
             historyAdmission: .routed, ordinaryPredecessorScope: input.ordinaryPredecessorScope,
-            capturedToolRoot: capturedRoot,
+            capturedToolRoot: capturedRoot, capturedBrowserTab: input.capturedBrowserTab,
             capturedRoutedRegistry: registry, capturedRoutedTargets: targets,
             routedWriterFence: guidanceFence, routedWriterSession: physicalWriterSession,
-            routedWriterSubagentLauncher: subagent)
+            routedWriterSubagentLauncher: subagent, routedWriterRepairer: repairer)
         if let guidanceFence, !Task.isCancelled {
             if let refusal = guidanceFence.refusal { return refusal }
             if !guidanceFence.ownerCurrent() { return RoutedToolTurnInput.capturedOwnerRefusal }
@@ -353,6 +358,44 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
         }, currentRoute: { target in
             self.guidedDirectRouteCurrent(target, agentMode: mode)
         })
+    }
+
+    /// - Input: retained actual writer, same-discovery tool contract and original saved human.
+    /// - Output: an isolated explicit repair role, or nil when its original authority cannot be proved.
+    /// - What: use the originally saved parent configuration, not a current visible chat or internal model.
+    /// - Dependencies: exact captured registry, human observation and physical writer fence.
+    private func writerRepairer(_ input: RoutedToolTurnInput, fence: RoutedWriterDispatchFence,
+                                model: String) -> CapturedRoutedToolRepairer? {
+        guard let owner = input.guidanceOwner, let human = owner.originalHuman,
+              let guidance = input.roleGuidance, let registry = input.capturedWriterAuthorization?.registry,
+              let route = input.capturedRoleRoutes?.toolCallRepairRoute, human.owner == registry.owner,
+              human.storage == registry.storage, human.record.role == "user",
+              human.record.content.utf8.elementsEqual(guidance.originalHumanPrompt.utf8),
+              owner.sessionID.utf8.elementsEqual(registry.owner.sessionID.utf8) else { return nil }
+        let state = view.appState, bridge = state.databaseBridge, mode = input.agentMode
+        let repairFence = CapturedRoutedToolRepairFence(route: route, observe: {
+            guard fence.currentAfterDispatch(), state.databaseBridge === bridge,
+                  (try? bridge.db.isRoutedProjectRegistryCurrent(registry)) == true, // best-effort: deny a changed registered owner
+                  let configuration = state.modelRoutingStore.configuration(
+                    projectRoot: registry.owner.storedDirectory, sessionID: registry.owner.sessionID)
+            else { return nil }
+            return (configuration, state.roleTransportContext(agentMode: mode))
+        })
+        let post: CapturedToolCallRoleScope.Post
+        if physicalWriterSession != nil {
+            guard TestRunDetector.isRunningTests, let injected = physicalRepairPost else { return nil }
+            post = injected
+        } else {
+            guard physicalRepairPost == nil else { return nil }
+            post = { try await CapturedRoutedRepairHTTP.post($0) }
+        }
+        let sessionID = registry.owner.sessionID, console = state.environment.console
+        let context = ToolCallRepairContext(sessionID: sessionID, model: model, turnID: turn.assistantID ?? input.assistantID,
+            language: state.appLanguage, stats: state.environment.toolCallRepairStats,
+            log: { line in await console.record(sessionID, line) })
+        return .init(fence: repairFence, contract: input.instruction.contract,
+            originalHuman: guidance.originalHumanPrompt, context: context, post: post,
+            journal: { state.recordRouteJournalEntry($0) })
     }
 
     /// - Input: original routed human, retained role settings and this writer's physical fence.

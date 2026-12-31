@@ -412,7 +412,8 @@ extension ChatPanelView {
                     projectContinuationNotice: currentNotice,
                     ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
                     ordinaryGuidance: ordinaryGuidance, capturedToolRoot: capturedToolRoot,
-                    pointGuidance: pointDispatch, editorialDispatch: editorialDispatch
+                    pointGuidance: pointDispatch, editorialDispatch: editorialDispatch,
+                    capturedBrowserTab: prepared.capturedBrowserTab
                 )
                 // Stop or supersession before dispatch leaves preparation open.
                 // A normal or handled failure already consumed its receipt.
@@ -464,7 +465,8 @@ extension ChatPanelView {
                 let loopResult = try await runSessionToolLoop(
                     firstText: firstText, sessionID: sessionID, assistantID: assistantID, turn: turn,
                     projectRoot: capturedToolRoot, isProjectless: prepared.capturedProjectRoot.isEmpty,
-                    agentMode: agentMode, userTimeline: directTimeline, send: send
+                    agentMode: agentMode, capturedBrowserTab: prepared.capturedBrowserTab,
+                    userTimeline: directTimeline, send: send
                 )
                 directTimeline.beginDelivery()
                 let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"

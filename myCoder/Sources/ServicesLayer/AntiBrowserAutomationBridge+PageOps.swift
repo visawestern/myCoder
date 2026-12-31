@@ -2,6 +2,13 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 
+/// Fractional wheel motion for one immutable bridge key and configuration.
+struct BrowserScrollRemainder {
+    let generation = UUID()
+    var x = 0.0
+    var y = 0.0
+}
+
 /// Страничные операции и прямые действия моста AntiBrowser: проверки
 /// элементов, текст и адрес страницы, cookies, снимки, остановка генерации и
 /// управление кастом. Вынесено из основного файла моста (потолок 600 строк);
@@ -140,13 +147,15 @@ extension AntiBrowserAutomationBridge {
           return null;
         })()
         """
-        if let point = try await evaluate(script) as? [String: Any],
-           let x = point["x"] as? Double,
-           let y = point["y"] as? Double {
-            _ = try await post("/act/click", ["x": x, "y": y])
-            try await Task.sleep(nanoseconds: 150_000_000)
+        try await withBrowserInput { input in
+            if let point = try await input.evaluate(script) as? [String: Any],
+               let x = point["x"] as? Double,
+               let y = point["y"] as? Double {
+                try await input.send("/act/click", ["x": x, "y": y])
+                try await Task.sleep(nanoseconds: 150_000_000)
+            }
+            try await input.send("/act/key", ["key": "Escape"])
         }
-        _ = try await post("/act/key", ["key": "Escape"])
     }
 
     /// - Input: пауза в миллисекундах.
@@ -196,15 +205,70 @@ extension AntiBrowserAutomationBridge {
     /// - What: клик каста в точку через `/act/click`.
     /// - Dependencies: `post`.
     package func clickAt(x: Double, y: Double) async throws {
-        _ = try await post("/act/click", ["x": x, "y": y])
+        try await activeInput("/act/click", ["x": x, "y": y])
     }
 
-    /// - Input: смещения прокрутки по осям.
-    /// - Output: нет.
-    /// - What: прокрутка каста через `/act/scroll`.
-    /// - Dependencies: `post`.
+    /// - Input: CSS-pixel deltas, possibly fractional from a trackpad.
+    /// - Output: sends whole signed pixels only, or rejects invalid values.
+    /// - What: retains subpixel motion for this bridge without a REST call.
+    /// - Dependencies: activeInput, scrollRemainder.
     package func scrollBy(dx: Double, dy: Double) async throws {
-        _ = try await post("/act/scroll", ["dx": dx, "dy": dy])
+        try Task.checkCancellation()
+        guard dx != 0 || dy != 0 else { return }
+        let connection = browserConnection
+        try await withBrowserInput(connection: connection) { input in
+            let (wholeX, wholeY, generation) = try withBrowserConnection { current in
+                try Task.checkCancellation()
+                guard current == connection, !isRetiredForScroll else { throw CancellationError() }
+                return try scrollRemainder.withLock { remainder in
+                    let x = try scrollAxis(remainder.x + dx)
+                    let y = try scrollAxis(remainder.y + dy)
+                    remainder.x = x.remaining
+                    remainder.y = y.remaining
+                    return (x.whole, y.whole, remainder.generation)
+                }
+            }
+            guard wholeX != 0 || wholeY != 0 else { return }
+            do {
+                try await input.send("/act/scroll", ["dx": wholeX, "dy": wholeY]) {
+                    guard self.scrollRemainder.withLock({ $0.generation == generation }) else {
+                        throw CancellationError()
+                    }
+                }
+            } catch {
+                // A failed or retired action is not replayed, nor can it
+                // discard the next connection's wheel state.
+                resetScrollRemainder(ifCurrent: generation)
+                throw error
+            }
+        }
+    }
+
+    /// - Input: optional generation of the failed action.
+    /// - Output: resets the matching bridge's wheel residue only.
+    /// - What: old failed requests cannot clear a new configuration's motion.
+    /// - Dependencies: scrollRemainder.
+    func resetScrollRemainder(ifCurrent generation: UUID? = nil) {
+        scrollRemainder.withLock { remainder in
+            if let generation, generation != remainder.generation { return }
+            remainder = BrowserScrollRemainder()
+        }
+    }
+
+    /// - Input: signed total wheel motion for an axis.
+    /// - Output: a JSON integer within Int32 and the unspent fraction.
+    /// - What: truncates toward zero; corrects only floating-point noise
+    ///   within four ULPs of a nonzero integer.
+    /// - Dependencies: Double, Int32.
+    private func scrollAxis(_ total: Double) throws -> (whole: Int, remaining: Double) {
+        guard total.isFinite else { throw error(23, "Browser scroll delta must be finite") }
+        let nearest = total.rounded(.toNearestOrAwayFromZero)
+        let isIntegral = abs(nearest) >= 1 && abs(nearest - total) <= 4 * total.ulp
+        let value = isIntegral ? nearest : total.rounded(.towardZero)
+        guard let whole = Int32(exactly: value) else {
+            throw error(23, "Browser scroll delta exceeds the supported integer range")
+        }
+        return (Int(whole), isIntegral ? 0 : total - value)
     }
 
     /// - Input: текст и координаты поля.
@@ -212,8 +276,10 @@ extension AntiBrowserAutomationBridge {
     /// - What: клик в точку, пауза 200 мс и ввод текста.
     /// - Dependencies: `post`.
     package func typeTextAt(_ text: String, x: Double, y: Double) async throws {
-        _ = try await post("/act/click", ["x": x, "y": y])
-        try await Task.sleep(nanoseconds: 200_000_000)
-        _ = try await post("/act/type", ["text": text])
+        try await withBrowserInput { input in
+            try await input.send("/act/click", ["x": x, "y": y])
+            try await Task.sleep(nanoseconds: 200_000_000)
+            try await input.send("/act/type", ["text": text])
+        }
     }
 }

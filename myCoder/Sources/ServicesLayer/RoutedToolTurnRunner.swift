@@ -22,6 +22,7 @@ package struct RoutedToolTurnInput {
     package let capturedRoleRoutes: CapturedRoutedWriterRoutes?
     package let roleGuidance: RoutedRolePromptGuidance?
     package let guidanceOwner: RoutedGuidanceDispatchOwner?
+    package let capturedBrowserTab: CapturedBrowserTabKey?
 
     var writerModelText: String { roleGuidance?.writerText(evidence: modelText) ?? modelText }
 
@@ -70,7 +71,8 @@ package struct RoutedToolTurnInput {
                  capturedReaderRegistry: CapturedRoutedProjectRegistryWitness? = nil,
                  capturedRoleRoutes: CapturedRoutedWriterRoutes? = nil,
                  roleGuidance: RoutedRolePromptGuidance? = nil,
-                 guidanceOwner: RoutedGuidanceDispatchOwner? = nil) {
+                 guidanceOwner: RoutedGuidanceDispatchOwner? = nil,
+                 capturedBrowserTab: CapturedBrowserTabKey? = nil) {
         self.assistantID = assistantID
         self.sendSessionID = sendSessionID
         self.request = request
@@ -87,6 +89,7 @@ package struct RoutedToolTurnInput {
         self.capturedRoleRoutes = capturedRoleRoutes
         self.roleGuidance = roleGuidance
         self.guidanceOwner = guidanceOwner
+        self.capturedBrowserTab = capturedBrowserTab
     }
 }
 

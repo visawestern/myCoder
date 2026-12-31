@@ -36,8 +36,8 @@ struct ChromecastRecoveryTests {
         let directory: URL
     }
 
-    /// Сервер помнит вкладки, как настоящий движок: страничная ручка для
-    /// неизвестного `tab_key` отвечает `400 no_tab`. `POST /admin/drop`
+    /// Навигация сама открывает вкладку; снимок без вкладки моделирует
+    /// явный ответ совместимого API для неизвестного `tab_key` отвечает `400 no_tab`. `POST /admin/drop`
     /// стирает вкладки (перезапуск движка), `GET /calls` отдаёт журнал.
     private let serverScript = """
     import json, sys
@@ -87,11 +87,11 @@ struct ChromecastRecoveryTests {
             if path.startswith("/page/"):
                 if MODE == "bad-request":
                     return self._s(400, {"error": "bad_request"})
-                if key not in TABS:
-                    return self._s(400, {"error": "no_tab"})
                 if path == "/page/navigate":
                     TABS[key] = body.get("url")
                     return self._s(200, {"ok": True})
+                if key not in TABS:
+                    return self._s(400, {"error": "no_tab"})
                 if path == "/page/state":
                     return self._s(200, {"url": TABS[key], "ready": "complete"})
                 if path == "/page/screenshot":
@@ -218,8 +218,10 @@ struct ChromecastRecoveryTests {
 
         let log = try await calls(server)
         let tabCalls = log.filter { ($0["path"] as? String) == "/tabs" }
-        #expect(tabCalls.count == 2)
-        #expect(tabCalls.last?["url"] as? String == file)
+        #expect(tabCalls.count == 1)
+        #expect(tabCalls.first?["url"] as? String == file)
+        #expect(log.compactMap { $0["path"] as? String } ==
+                ["/page/navigate", "/page/state", "/page/screenshot", "/tabs", "/page/screenshot"])
     }
 
     @Test("Отказ 400 без no_tab не повторяется и не создаёт вкладку")

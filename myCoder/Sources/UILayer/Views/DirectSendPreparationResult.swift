@@ -34,6 +34,7 @@ package struct DirectSendPreparationResult {
     /// Exact directory captured for the selected ordinary direct chat (not today's workspace).
     package var ordinaryHistoryDirectory: String?
     package var ordinaryPredecessorScope: OrdinaryStoredHistoryScope?
+    package var capturedBrowserTab: CapturedBrowserTabKey?
     package var collectionRecordingOwner: ContextCollectionRecordingOwner? = nil
     /// Provisional saved composer proof. Not an active prompt/route/phase grant.
     package var composerGuidance: ComposerTaskGuidanceCapture.Prepared? = nil

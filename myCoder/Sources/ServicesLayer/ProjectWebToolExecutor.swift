@@ -169,7 +169,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
                         sessionId: String? = nil,
                         messageId: String? = nil,
                         isProjectless: Bool = false,
-                        tabKey: String = "tools",
+                        tabKey: String? = "tools",
                         planWorkspaceRedirect: Bool = false,
                         console: ChatConsole? = nil,
                         services: ToolRuntimeServices) -> ProjectWebToolExecutor {
@@ -183,7 +183,10 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
             console: console,
             services: services
         )
-        executor.bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
+        if let tabKey, !tabKey.isEmpty {
+            let bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
+            if bridge.tabKey.utf8.elementsEqual(tabKey.utf8) { executor.bridge = bridge }
+        }
         executor.automaticDiagnostics = true
         executor.planWorkspaceRedirect = planWorkspaceRedirect
         return executor

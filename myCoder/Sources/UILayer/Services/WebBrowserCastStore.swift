@@ -83,6 +83,42 @@ package enum WebBrowserCastLogic {
                                              projectID: projectID, chatID: chatID)
     }
 
+    /// - Input: original panel, exact persisted owner and optional unsaved-chat admission roots.
+    /// - Output: its browser key, or nil if ownership or newly saved scope changed.
+    /// - What: a newly created remote chat cannot transfer browser ownership after suspension.
+    /// - Dependencies: OrdinaryStoredHistoryOwner, CapturedBrowserTabKey.
+    package static func capturedToolKey(
+        panel: WebBrowserPanelConfig?, owner: OrdinaryStoredHistoryOwner?, sessionID: String?,
+        newChatProject: (projectID: String, contextRoot: String, toolRoot: String)? = nil
+    ) -> CapturedBrowserTabKey? {
+        guard let owner, let sessionID, sessionID.utf8.elementsEqual(owner.sessionID.utf8) else { return nil }
+        let project = owner.storedProjectID
+        let standalone = ChatSession.standaloneProjectKey
+        if let newChatProject {
+            guard project.utf8.elementsEqual(newChatProject.projectID.utf8) else { return nil }
+            if project.utf8.elementsEqual(standalone.utf8) {
+                guard newChatProject.contextRoot.isEmpty
+                        || newChatProject.contextRoot.utf8.elementsEqual(standalone.utf8) else { return nil }
+            } else {
+                guard project.utf8.elementsEqual(newChatProject.contextRoot.utf8),
+                      project.utf8.elementsEqual(newChatProject.toolRoot.utf8) else { return nil }
+            }
+        }
+        if project.utf8.elementsEqual(standalone.utf8) {
+            guard owner.storedDirectory.isEmpty || owner.storedDirectory.utf8.elementsEqual(standalone.utf8)
+            else { return nil }
+        } else {
+            guard project.hasPrefix("/"), project != "/", project.utf8.elementsEqual(owner.storedDirectory.utf8)
+            else { return nil }
+        }
+        if let panel, panel.projectID.utf8.elementsEqual(project.utf8),
+           panel.chatID.utf8.elementsEqual(sessionID.utf8),
+           panel.providerID == AntiBrowserSessionProvider.id || panel.providerID == "local-file" {
+            return .init(providerID: panel.providerID, projectID: project, chatID: sessionID, tabID: panel.tabID)
+        }
+        return .init(providerID: AntiBrowserSessionProvider.id, projectID: project, chatID: sessionID, tabID: nil)
+    }
+
     /// - Input: panel configuration of one tab.
     /// - Output: exact key of its browser bridge.
     /// - What: keeps existing default links compatible without merging explicit sibling tabs.

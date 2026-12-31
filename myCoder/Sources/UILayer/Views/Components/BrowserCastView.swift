@@ -32,19 +32,32 @@ package struct BrowserCastView: NSViewRepresentable {
         // и параллельные задачи могли бы переставить буквы местами.
         let inputQueue = SerialInputQueue()
         view.onClick = { point in
-            inputQueue.run { try? await bridge.clickAt(x: point.x, y: point.y) }
+            guard let receipt = screencast.inputReceipt else { return }
+            inputQueue.run {
+                await screencast.performInput(receipt: receipt) { try await bridge.clickAt(x: point.x, y: point.y) }
+            }
         }
         view.onScroll = { dx, dy in
-            Task { try? await bridge.scrollBy(dx: dx, dy: dy) }
+            guard let receipt = screencast.inputReceipt else { return }
+            inputQueue.run {
+                // A fractional scroll may finish without any engine action.
+                await screencast.performInput(receipt: receipt, clearOnSuccess: false) { try await bridge.scrollBy(dx: dx, dy: dy) }
+            }
         }
         // Ввод с клавиатуры: печать идёт в сфокусированное поле страницы,
         // спецклавиши — отдельными нажатиями. Без этого вход в аккаунт
         // через каст был невозможен (поддерживалась только мышь).
         view.onType = { text in
-            inputQueue.run { try? await bridge.typeTextGlobal(text) }
+            guard let receipt = screencast.inputReceipt else { return }
+            inputQueue.run {
+                await screencast.performInput(receipt: receipt) { try await bridge.typeTextGlobal(text) }
+            }
         }
         view.onKey = { key in
-            inputQueue.run { try? await bridge.pressKey(key) }
+            guard let receipt = screencast.inputReceipt else { return }
+            inputQueue.run {
+                await screencast.performInput(receipt: receipt) { try await bridge.pressKey(key) }
+            }
         }
         return view
     }
@@ -270,7 +283,8 @@ package struct ObservedBrowserCastView: View {
             CastStatusOverlay(
                 hasFrame: screencast.frame != nil,
                 isActive: screencast.isActive,
-                problem: navigationError ?? screencast.failure,
+                problem: navigationError ?? screencast.failure
+                    ?? (screencast.inputBlocked ? L.t(AppLocalizationKey.locBrowserInputWrongActiveTab) : nil),
                 compact: compact
             )
         }

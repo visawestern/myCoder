@@ -11,6 +11,7 @@ package struct CapturedRoutedWriterRoutes: Sendable {
     private let targets: [ModelRole: RotationTarget]
     private let readerTargets: [ModelRole: RotationTarget]
     private let rotation: [RotationTarget]
+    package let toolCallRepairRoute: CapturedRoutedToolRepairRoute?
 
     /// - Input: actual original routing configuration, assignment and provider context.
     /// - Output: frozen writer and direct backup targets only.
@@ -41,6 +42,7 @@ package struct CapturedRoutedWriterRoutes: Sendable {
             readers[role] = Self.target(direct)
         }
         self.readerTargets = readers
+        toolCallRepairRoute = targets[.execution] == nil ? nil : .init(configuration: configuration, context: context)
         rotation = configuration.rotation.compactMap { assignment in
             guard let writer = RoutedToolTurnLogic.writerTarget(
                 for: RoleTransportResolver.kind(for: assignment, context: context), providerID: assignment.providerID)

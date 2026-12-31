@@ -10,7 +10,7 @@ import MyCoderTestSupport
 
 /// One ephemeral, session-local deny-by-default URLProtocol. Only our exact
 /// nil-auth fixture endpoint and original request sequence receive fake SSE.
-private final class MountedRoutedWriterWire: Sendable {
+final class MountedRoutedWriterWire: Sendable {
     private struct State: Sendable {
         var requests: [Data] = []
         var refusals = 0
@@ -74,7 +74,7 @@ private final class MountedRoutedWriterWire: Sendable {
     }
 }
 
-private final class MountedRoutedWriterProtocol: URLProtocol {
+final class MountedRoutedWriterProtocol: URLProtocol {
     private static let active = SendableBox<MountedRoutedWriterWire?>(nil)
 
     static func session(for wire: MountedRoutedWriterWire) -> URLSession {

@@ -17,6 +17,7 @@ struct LegacyServeRetrySource {
     let parameters: ModelCallParameters
     let selectionEpoch: UInt64
     let workspaceVisit: UUID
+    let browserPanelAtAdmission: WebBrowserPanelConfig?
 
     /// - Input: original captured options and current mounted panel.
     /// - Output: true if the legacy route could be reused without borrowing selected settings.

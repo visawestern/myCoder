@@ -1,5 +1,7 @@
 import AppKit
+import Darwin
 import Foundation
+import Observation
 import SwiftUI
 import Testing
 import MyCoderCore
@@ -65,9 +67,91 @@ private final class OrdinaryFocusFixtureWindow: NSWindow {
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct OrdinaryChatMountedFocusTests {
+    @MainActor
     private final class Geometry {
         var frames: [String: CGRect] = [:]
         var focusFrame: ChatFocusGeometryFrame?
+        weak var fixtureWindow: NSWindow?
+        let started = Date()
+        var events: [String] = []
+        var seenFeed: Bool?
+        var clearStack: [String]?
+        var clearAddresses: [String] = []
+        var samplesAtClear: [ChatScrollSample] = []
+
+        /// Observe only this mounted test's local bridge and final selected feed.
+        /// The diagnostics do not admit or move a reader, publish UI state, or
+        /// change the original acceptance deadline.
+        func record(_ event: String) {
+            guard events.count < 100 else { return }
+            events.append(String(format: "%.6f ", Date().timeIntervalSince(started)) + event)
+        }
+
+        func native(_ bridge: ChatScrollBridge) -> String {
+            guard let window = fixtureWindow, let scroll = bridge.scrollView, scroll.window === window,
+                  let document = scroll.documentView, document.window === window else { return "unbound" }
+            let sample = bridge.snapshot(for: scroll)
+            return "doc=\(ObjectIdentifier(document)) scroll=\(ObjectIdentifier(scroll)) "
+                + "clip=\(scroll.contentView.bounds) offset=\(sample.offsetY) max=\(sample.maxOffsetY) "
+                + "document=\(document.frame.size) input=\(bridge.userScrollInputVersion) "
+                + "wheel=\(bridge.wheelEventsObserved) live=\(bridge.isLiveScrolling)"
+        }
+
+        func sawFeed(_ ids: [String], target: String) {
+            let rendered = ids.contains(where: { $0.utf8.elementsEqual(target.utf8) })
+            guard seenFeed != rendered else { return }
+            seenFeed = rendered
+            record("feed: targetRendered=\(rendered) count=\(ids.count)")
+        }
+
+        func sawFocusPackets(_ packets: [ChatFocusGeometryFrame], target: String,
+                             pending: Bool, bridge: ChatScrollBridge) {
+            let matches = packets.filter { $0.target.messageID.utf8.elementsEqual(target.utf8) }
+            let details = matches.prefix(4).map {
+                "nonce=\($0.target.nonce) measurement=\($0.target.measurement) "
+                    + "revision=\($0.target.sourceRevision) rect=\($0.rect)"
+            }.joined(separator: " | ")
+            record("focus preference: all=\(packets.count) target=\(matches.count) "
+                + "pending=\(pending) " + details + " " + native(bridge))
+        }
+
+        /// The observation callback fires synchronously at the exact mutation,
+        /// before the outer preference or the polling loop can miss that edge.
+        /// The raw image-relative return PCs preserve the precise retire path
+        /// even if the private Swift function cannot be symbolized in-process.
+        func recordClear(_ bridge: ChatScrollBridge) {
+            guard clearStack == nil else { return }
+            record("focus request will change; feed=\(String(describing: seenFeed)) "
+                + "previous outer packet=\(String(describing: focusFrame?.rect)) " + native(bridge))
+            samplesAtClear = bridge.samples
+            clearStack = Thread.callStackSymbols
+            clearAddresses = Thread.callStackReturnAddresses.prefix(56).compactMap { item in
+                let pc = UInt(truncatingIfNeeded: item.uint64Value)
+                guard let address = UnsafeRawPointer(bitPattern: pc) else { return nil }
+                var image = Dl_info()
+                guard dladdr(address, &image) != 0, let base = image.dli_fbase,
+                      let path = image.dli_fname else { return "pc=0x" + String(pc, radix: 16) }
+                let load = UInt(bitPattern: UnsafeRawPointer(base))
+                guard pc >= load else { return nil }
+                let name = URL(fileURLWithPath: String(cString: path)).lastPathComponent
+                return "\(name) pc=0x" + String(pc, radix: 16) + " load=0x" + String(load, radix: 16)
+                    + " relative=0x" + String(pc - load, radix: 16)
+            }
+        }
+
+        func report(_ bridge: ChatScrollBridge) {
+            print("P01 focus diagnostic: retirementObserved=\(clearStack != nil)")
+            for event in events { print("P01 focus event " + event) }
+            for (label, samples) in [("at retirement", samplesAtClear), ("at final", bridge.samples)] {
+                for sample in samples.suffix(80) {
+                    print("P01 native sample \(label): "
+                        + String(format: "%.6f", sample.at.timeIntervalSince(started))
+                        + " y=\(sample.offsetY) max=\(sample.maxOffsetY)")
+                }
+            }
+            for line in clearStack?.prefix(56) ?? [] { print("P01 retire stack " + line) }
+            for line in clearAddresses { print("P01 retire image " + line) }
+        }
     }
 
     @Test("A focus request received before native attachment remains pending until its ordinary reader can reach the stored row",
@@ -104,9 +188,15 @@ struct OrdinaryChatMountedFocusTests {
         try #require(state.messageFocusRequest?.messageID == target)
         let geometry = Geometry()
         let store = MessageStore(bridge: database)
-        let panel = ChatPanelView(messageStore: store) { _ in }
+        var reader = ChatPanelView(messageStore: store) { _ in }
+        #if DEBUG
+        reader.didPresentFeed = { ids in geometry.sawFeed(ids, target: target) }
+        #endif
+        let panel = reader
             .onPreferenceChange(ChatRowFrameKey.self) { geometry.frames = $0 }
             .onPreferenceChange(ChatFocusGeometryFrameKey.self) { frames in
+                geometry.sawFocusPackets(frames, target: target,
+                                         pending: state.messageFocusRequest?.messageID == target, bridge: bridge)
                 if frames.count == 1, let receipt = frames.first, receipt.target.messageID == target {
                     geometry.focusFrame = receipt
                 }
@@ -121,6 +211,15 @@ struct OrdinaryChatMountedFocusTests {
                                                 backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
+        geometry.fixtureWindow = window
+        withObservationTracking {
+            _ = state.presentation.messageFocusRequest
+        } onChange: { [weak geometry, weak bridge] in
+            MainActor.assumeIsolated {
+                guard let geometry, let bridge else { return }
+                geometry.recordClear(bridge)
+            }
+        }
         window.contentView = NSHostingView(rootView: panel)
         window.setFrameOrigin(frame.origin)
         window.orderBack(nil)
@@ -146,7 +245,9 @@ struct OrdinaryChatMountedFocusTests {
         let row = geometry.frames[target] ?? geometry.focusFrame?.rect
         print("P01 ordinary focus final: offset=\(sample.offsetY), max=\(sample.maxOffsetY), "
               + "viewport=\(sample.viewportHeight), targetFrame=\(String(describing: row)), frames=\(geometry.frames.count)")
+        geometry.report(bridge)
         try #require(reached(target, assistantTarget: assistantTarget, geometry: geometry, bridge: bridge, window: window, state: state))
+        #expect(geometry.clearStack != nil, "A consumed request must produce an exact retirement witness")
         #expect(store.loadedSessionID == chat.id && store.messages.count == ChatWindowLogic.initialTail)
         #expect(geometry.focusFrame?.target.messageID == target)
         if assistantTarget { #expect(geometry.frames[target] == nil) }

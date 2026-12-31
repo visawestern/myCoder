@@ -468,11 +468,20 @@ struct NativeMountedOrdinaryQualityReviewTests {
         let text = "Synthetic exact original user"
         let captured = try f.panel.captureSettledOrdinaryPredecessor(sessionID: f.chat.id)
         let scope = try #require(captured)
+        let browser = f.state.webBrowserCast
+        let priorPanel = browser.config
+        defer { browser.activate(priorPanel) }
+        let original = WebBrowserPanelConfig(providerID: AntiBrowserSessionProvider.id,
+            providerName: "Fixture browser", projectID: scope.owner.storedProjectID, chatID: f.chat.id, tabID: UUID())
+        try #require(browser.activate(original))
+        let sibling = try #require(browser.newTab(for: original))
         let result = await f.panel.prepareDirectSendTurn(text: text, files: [], images: [], agentModeOverride: nil,
             retryPlan: nil, existingUserMessageID: nil, explicitSessionID: f.chat.id, capturedPredecessor: scope)
         let prepared = try #require(result)
         try #require(prepared.capturedRoute.route == .mimoServe)
         let source = try #require(prepared.legacyServeSource)
+        let originalBrowserTab = try #require(prepared.capturedBrowserTab)
+        #expect(originalBrowserTab.tabID == original.tabID)
         let turn = f.state.beginGeneration(sessionID: f.chat.id, assistantID: prepared.assistantID)
         f.panel.beginAssistantMessage(turn: turn, retry: false, phase: .requesting, contextAssemblyReport: nil)
         let owner = LegacyServeRetryOwner(source: source, scope: scope, turn: turn)
@@ -489,6 +498,8 @@ struct NativeMountedOrdinaryQualityReviewTests {
             aborts += 1
         }, wait: {
             waits += 1
+            #expect(browser.activate(sibling))
+            #expect(browser.config?.tabID == sibling.tabID)
             if changed {
                 f.state.selectedSession = f.foreign
                 f.store.currentSessionID = f.foreign.id
@@ -509,6 +520,9 @@ struct NativeMountedOrdinaryQualityReviewTests {
             #expect(retry.capturedRoute.route == .mimoServe && retry.appendedUserMessageID == nil)
             #expect(retry.assistantID == prepared.assistantID && retry.messageID == prepared.messageID)
             #expect(retry.sendOptions == prepared.sendOptions && retry.capturedParameters == prepared.capturedParameters)
+            #expect(retry.capturedBrowserTab == originalBrowserTab)
+            #expect(retry.capturedBrowserTab?.tabID != browser.config?.tabID)
+            #expect(browser.bridge == nil && !browser.isCasting)
             let successor = f.state.beginGeneration(sessionID: f.chat.id, assistantID: retry.assistantID, continuing: turn)
             f.panel.beginAssistantMessage(turn: successor, retry: true, phase: .requesting, contextAssemblyReport: nil)
             let delivered = f.panel.commitOpenAIDirectReply(for: successor, terminal: .finished) {

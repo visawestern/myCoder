@@ -34,6 +34,30 @@ struct ExecutorBridgeWiringTests {
         #expect(executor.bridge is AntiBrowserAutomationBridge)
     }
 
+
+    @Test("Without a captured tab, no fallback bridge is created")
+    func missingBrowserKeyDoesNotAcquireBridge() {
+        let registry = AntiBrowserTabManager.shared
+        let keysBefore = registry.allBridges().map { Data($0.key.utf8) }
+        let executor = ProjectWebToolExecutor.bridged(projectRoot: "", tabKey: nil, services: ToolRuntimeServices())
+        #expect(executor.bridge == nil)
+        #expect(registry.allBridges().map { Data($0.key.utf8) } == keysBefore)
+    }
+
+    @Test("An exact route cannot reuse a normalization-equivalent bridge key")
+    func bridgeRejectsUnicodeAlias() {
+        let prefix = UUID().uuidString
+        let composed = prefix + "é"
+        let decomposed = prefix + "é"
+        let registry = AntiBrowserTabManager.shared
+        let first = registry.bridge(tabKey: composed)
+        defer { registry.release(key: composed) }
+        let executor = ProjectWebToolExecutor.bridged(projectRoot: "", tabKey: decomposed, services: ToolRuntimeServices())
+        #expect(executor.bridge == nil)
+        let exact = ProjectWebToolExecutor.bridged(projectRoot: "", tabKey: composed, services: ToolRuntimeServices())
+        #expect(exact.bridge as? AntiBrowserAutomationBridge === first)
+    }
+
     @Test("Корень проекта и уровень доступа не теряются")
     func wiringKeepsExecutorSettings() {
         let executor = ProjectWebToolExecutor.bridged(

@@ -23,15 +23,16 @@ struct AntiBrowserBridgeServerTests {
         func start() async { startCalls += 1 }
     }
 
-    private struct Server {
+    struct Server {
         let process: Process
         let port: Int
         let directory: URL
     }
 
     private let serverScript = """
-    import json, sys
-    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import json, sys, time
+    from pathlib import Path
+    from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
     MODE = "ok"
     if len(sys.argv) > 2:
@@ -49,6 +50,17 @@ struct AntiBrowserBridgeServerTests {
             self.end_headers()
             self.wfile.write(b)
 
+        recovered = set()
+    \(AntiBrowserBridgeServerTests.inputWirePython)
+
+        def record(self, body):
+            if MODE in ("wire", "wire-drain") or MODE.startswith(("nav-", "action-")):
+                entry = {"method": self.command, "path": self.path, "body": body,
+                         "token": self.headers.get("X-AntiBrowser-Token", ""),
+                         "released": Path(sys.argv[1] + ".release").exists()}
+                with open(sys.argv[1] + ".calls", "a") as handle:
+                    handle.write(json.dumps(entry) + chr(10))
+
         def do_POST(self):
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length) or b"{}"
@@ -57,13 +69,21 @@ struct AntiBrowserBridgeServerTests {
             except Exception:
                 body = {}
             path = self.path
+            self.record(body)
+            handled = self.wire_post(path, body)
+            if handled is not None:
+                return self._s(*handled)
             if path == "/tabs/close":
                 return self._s(200, {"ok": body.get("tab_key") == "close-me"})
             if path == "/tabs":
                 if body.get("tab_key") == "bad-tab":
                     return self._s(200, {"ok": False})
+                self.recovered.add(body.get("tab_key"))
                 return self._s(200, {"ok": True})
             if path == "/page/navigate":
+                key = body.get("tab_key")
+                if key == "bad-tab" or (MODE == "nav-recover" and key not in self.recovered):
+                    return self._s(400, {"error": {"code": "no_tab"}})
                 if body.get("url", "").startswith("http://broken"):
                     return self._s(200, {"ok": False})
                 return self._s(200, {"ok": True})
@@ -137,16 +157,20 @@ struct AntiBrowserBridgeServerTests {
             return self._s(404, {"error": {"message": "not found"}})
 
         def do_GET(self):
+            self.record({})
+            if self.path == "/tabs":
+                return self._s(*self.wire_tabs())
             self._s(200, {"ok": True})
 
-    server = HTTPServer(("127.0.0.1", 0), H)
+    server_type = ThreadingHTTPServer if MODE == "wire-drain" or MODE.startswith("action-") else HTTPServer
+    server = server_type(("127.0.0.1", 0), H)
     with open(sys.argv[1], "w") as handle:
         handle.write(str(server.server_address[1]))
     server.serve_forever()
 
     """
 
-    private func startServer(mode: String = "ok") throws -> Server {
+    func startServer(mode: String = "ok") throws -> Server {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-antibridge-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -186,7 +210,7 @@ struct AntiBrowserBridgeServerTests {
 
     private enum BridgeTestError: Error { case portNotAnnounced }
 
-    private func stop(_ server: Server) {
+    func stop(_ server: Server) {
         server.process.terminate()
         server.process.waitUntilExit()
         try? FileManager.default.removeItem(at: server.directory)
@@ -219,32 +243,6 @@ struct AntiBrowserBridgeServerTests {
         let sibling = AntiBrowserAutomationBridge(tabKey: "keep", apiPort: server.port, profileDir: nil)
         await #expect(throws: NSError.self) { try await sibling.closeTab() }
         try await sibling.navigate(to: "https://example.com/")
-    }
-
-    @Test("navigate/to: успешная вкладка и навигация")
-    func navigate() async throws {
-        let server = try startServer()
-        defer { stop(server) }
-        let bridge = AntiBrowserAutomationBridge(
-            tabKey: "chat-1", apiPort: server.port, profileDir: nil)
-        try await bridge.navigate(to: "https://kimi.moonshot.cn/")
-        #expect(Bool(true))
-    }
-
-    @Test("navigate/to: неудачная навигация — ошибка")
-    func navigateFailure() async throws {
-        let server = try startServer()
-        defer { stop(server) }
-        let bridge = AntiBrowserAutomationBridge(
-            tabKey: "chat-1", apiPort: server.port, profileDir: nil)
-        do {
-            try await bridge.navigate(to: "http://broken.example")
-            Issue.record("broken navigation unexpectedly succeeded")
-        } catch {
-            let nsError = error as NSError
-            #expect(nsError.domain == "AntiBrowserBridge")
-            #expect(nsError.code == 13)
-        }
     }
 
     @Test("ensureTab: вкладка с плохим ключом отклоняется")

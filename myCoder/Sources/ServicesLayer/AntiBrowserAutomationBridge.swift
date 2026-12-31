@@ -1,3 +1,4 @@
+import CoreFoundation
 import Synchronization
 import Foundation
 import MyCoderCore
@@ -15,10 +16,14 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     package let tabKey: String
     private struct Lifetime {
         var closing = false
-        var creating = 0
+        var creationRequests = 0
         var drained: CheckedContinuation<Void, Never>?
     }
     private let lifetime = Mutex(Lifetime())
+    let scrollRemainder = Mutex(BrowserScrollRemainder())
+
+    /// True once close has excluded new requests for this bridge instance.
+    var isRetiredForScroll: Bool { lifetime.withLock { $0.closing } }
 
     /// - Input: none.
     /// - Output: successful retirement or an engine error.
@@ -31,9 +36,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
             return true
         }
         guard acquired else { throw CancellationError() }
+        resetScrollRemainder()
         await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
             let ready = lifetime.withLock { state in
-                guard state.creating > 0 else { return true }
+                guard state.creationRequests > 0 else { return true }
                 state.drained = waiter
                 return false
             }
@@ -41,7 +47,7 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
         do {
             let result = try await post("/tabs/close", ["tab_key": tabKey])
-            guard result["ok"] as? Bool == true else { throw error(14, "Tab close failed") }
+            guard acknowledged(result["ok"]) else { throw error(14, "Tab close failed") }
         } catch {
             if Self.apiFailure(of: error)?.isMissingTab == true { return }
             lifetime.withLock { $0.closing = false }
@@ -49,9 +55,17 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
     }
 
-    private var apiPort: Int
-    private var profileDir: URL?
-    private var apiToken: String
+    private struct EndpointConfiguration {
+        let port: Int
+        let profileDir: URL?
+        var token: String
+        var epoch = UUID()
+
+        var connection: BrowserInputConnection {
+            BrowserInputConnection(baseURL: "http://127.0.0.1:\(port)", token: token, epoch: epoch)
+        }
+    }
+    private let endpoint: Mutex<EndpointConfiguration>
     /// Последний адрес, на который вкладка успешно ушла. Если движок
     /// перезапустился и вкладка пропала, она создаётся заново сразу на нём —
     /// каст и чат продолжают показывать ту же страницу, а не пустую.
@@ -68,9 +82,8 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
          apiPort: Int = 5390,
          profileDir: URL? = nil) {
         self.tabKey = tabKey
-        self.apiPort = apiPort
-        self.profileDir = profileDir
-        self.apiToken = Self.readToken(profileDir: profileDir)
+        self.endpoint = Mutex(EndpointConfiguration(port: apiPort, profileDir: profileDir,
+                                                    token: Self.readToken(profileDir: profileDir)))
     }
 
     /// Обновляет адрес/профиль после старта движка: мост мог быть создан
@@ -81,9 +94,12 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// - What: переконфигурация адреса/профиля живого моста.
     /// - Dependencies: none.
     package func configure(apiPort: Int, profileDir: URL) {
-        self.apiPort = apiPort
-        self.profileDir = profileDir
-        self.apiToken = Self.readToken(profileDir: profileDir)
+        let updated = EndpointConfiguration(port: apiPort, profileDir: profileDir,
+                                            token: Self.readToken(profileDir: profileDir))
+        endpoint.withLock { current in
+            current = updated
+            resetScrollRemainder()
+        }
     }
 
     // MARK: - Ошибки
@@ -95,6 +111,16 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     func error(_ code: Int, _ message: String) -> NSError {
         NSError(domain: "AntiBrowserBridge", code: code,
                 userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    /// - Input: the JSON value of a REST acknowledgement's ok field.
+    /// - Output: true only for the JSON boolean true, not a number or string.
+    /// - What: validates acknowledgements without Swift NSNumber coercion.
+    /// - Dependencies: CoreFoundation, NSNumber.
+    private func acknowledged(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) == CFBooleanGetTypeID() else { return false }
+        return number.boolValue
     }
 
     // MARK: - Токен
@@ -118,29 +144,50 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
 
     // MARK: - REST
 
-    private var apiBase: String {
-        "http://127.0.0.1:\(apiPort)"
+    var browserConnection: BrowserInputConnection {
+        withBrowserConnection { $0 }
+    }
+
+    /// - Input: one synchronous connection observation.
+    /// - Output: its result paired with the exact configuration epoch.
+    /// - What: permits wheel accumulation to bracket its own state with the configuration.
+    /// - Dependencies: endpoint.
+    func withBrowserConnection<T>(_ operation: (BrowserInputConnection) throws -> T) rethrows -> T {
+        try endpoint.withLock { current in try operation(current.connection) }
+    }
+
+    /// - Input: none.
+    /// - Output: cancellation if the task or exact bridge was retired.
+    /// - What: prevents stale input from reaching a tab after its owner closes it.
+    /// - Dependencies: lifetime, Task.
+    func checkBrowserInputLifetime() throws {
+        try Task.checkCancellation()
+        guard !lifetime.withLock({ $0.closing }) else { throw CancellationError() }
     }
 
     /// - Input: путь ручки, тело JSON и метод HTTP.
     /// - Output: ответ движка словарём; бросает ошибку 10 без ответа и отказ API на статус не 200.
     /// - What: один HTTP-запрос к локальному API с токеном в заголовке.
     /// - Dependencies: `URLSession`, `apiBase`, `apiToken`, `apiError`.
-    private func request(_ path: String,
-                         body: [String: Any]?,
-                         method: String = "POST") async throws -> [String: Any] {
-        var request = URLRequest(url: URL(string: "\(apiBase)\(path)")!)
+    func request(_ path: String, body: [String: Any]?, method: String = "POST",
+                 connection: BrowserInputConnection? = nil,
+                 session: URLSession = .shared) async throws -> [String: Any] {
+        let endpoint = connection ?? browserConnection
+        guard let url = URL(string: "\(endpoint.baseURL)\(path)") else {
+            throw error(10, "Invalid local browser API URL")
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !apiToken.isEmpty {
-            request.setValue(apiToken, forHTTPHeaderField: "X-AntiBrowser-Token")
+        if !endpoint.token.isEmpty {
+            request.setValue(endpoint.token, forHTTPHeaderField: "X-AntiBrowser-Token")
         }
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            throw error(10, "API без ответа: \(apiBase)\(path)")
+            throw error(10, "API без ответа: \(endpoint.baseURL)\(path)")
         }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard http.statusCode == 200, let json else {
@@ -176,33 +223,68 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     ///   State` новый, а живой мост держал старый и получал отказ вечно.
     /// - Dependencies: `ensureEngineStartedIfNeeded`, `request`, `readToken`.
     func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
-        await ensureEngineStartedIfNeeded()
-        if usesDefaultBootstrap, profileDir != nil, !TestRunDetector.isRunningTests {
-            guard await EngineStatusCenter.shared.acceptsRequests, !apiToken.isEmpty else {
-                throw error(15, "Browser session is not ready")
-            }
+        if path.hasPrefix("/act/") {
+            try await activeInput(path, body)
+            return ["ok": true]
         }
-        do {
-            return try await request(path, body: body)
-        } catch let caught {
-            guard Self.apiFailure(of: caught)?.isUnauthorized == true,
-                  reloadTokenFromProfile() else {
-                throw caught
+        try Task.checkCancellation()
+        await ensureEngineStartedIfNeeded()
+        return try await withBrowserRequestPermit {
+            try await requireConfiguredBrowserEndpoint()
+            let connection = browserConnection
+            do {
+                return try await request(path, body: body, connection: connection)
+            } catch let caught {
+                guard Self.apiFailure(of: caught)?.isUnauthorized == true,
+                      let refreshed = reloadTokenFromProfile(after: connection) else {
+                    throw caught
+                }
+                try Task.checkCancellation()
+                guard browserConnection == refreshed else { throw CancellationError() }
+                return try await request(path, body: body, connection: refreshed)
             }
-            return try await request(path, body: body)
         }
     }
 
-    /// - Input: нет.
-    /// - Output: true, если в профиле лежит другой непустой токен.
-    /// - What: перечитывает токен `Local State`; повтор запроса имеет смысл
-    ///   только при смене токена.
-    /// - Dependencies: `readToken`.
-    private func reloadTokenFromProfile() -> Bool {
+    /// - Input: none.
+    /// - Output: throws if a configured production endpoint is not ready.
+    /// - What: checks readiness without launching or retargeting the browser.
+    /// - Dependencies: EngineStatusCenter, TestRunDetector.
+    func requireConfiguredBrowserEndpoint() async throws {
+        if usesDefaultBootstrap, endpoint.withLock({ $0.profileDir != nil }), !TestRunDetector.isRunningTests {
+            guard await EngineStatusCenter.shared.acceptsRequests, !browserConnection.token.isEmpty else {
+                throw error(15, "Browser session is not ready")
+            }
+        }
+    }
+
+    /// - Input: the exact connection that received an authorization failure.
+    /// - Output: a replacement connection only if a different token is present.
+    /// - What: invalidates queued input even if reading the rotated token fails.
+    /// - Dependencies: endpoint, readToken, resetScrollRemainder.
+    private func reloadTokenFromProfile(after rejected: BrowserInputConnection) -> BrowserInputConnection? {
+        let profileDir = endpoint.withLock { $0.profileDir }
         let fresh = Self.readToken(profileDir: profileDir)
-        guard !fresh.isEmpty, fresh != apiToken else { return false }
-        apiToken = fresh
-        return true
+        return endpoint.withLock { current in
+            guard current.connection == rejected else { return nil }
+            current.epoch = UUID()
+            resetScrollRemainder()
+            guard !fresh.isEmpty, fresh != current.token else { return nil }
+            current.token = fresh
+            return current.connection
+        }
+    }
+
+    /// - Input: the exact unauthorized input connection.
+    /// - Output: none.
+    /// - What: rejects queued input without refreshing or replaying physical input.
+    /// - Dependencies: endpoint, resetScrollRemainder.
+    func invalidateBrowserInputConnection(_ rejected: BrowserInputConnection) {
+        endpoint.withLock { current in
+            guard current.connection == rejected else { return }
+            current.epoch = UUID()
+            resetScrollRemainder()
+        }
     }
 
     /// Ленивый старт движка: первый реальный REST-запрос через мост сам
@@ -213,7 +295,7 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// - What: Ленивый старт движка: первый реальный REST-запрос через мост сам поднимает браузер (веб-чат, вход в провайдер, спецпоиск). В юнит-тестах без профиля (profileDir == nil) ничего не запускаем.
     /// - Dependencies: `EngineBootstrapping`, `TestRunDetector.isRunningTests`, `EngineStatusCenter.shared`
     package func ensureEngineStartedIfNeeded() async {
-        guard profileDir != nil else { return }
+        guard endpoint.withLock({ $0.profileDir != nil }) else { return }
         let bootstrap: EngineBootstrapping?
         if usesDefaultBootstrap {
             // Под тест-раннером глобальный движок поднимает только harness:
@@ -229,38 +311,67 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
         guard let bootstrap else { return }
         let isReady = await MainActor.run { bootstrap.isReady }
-        if apiToken.isEmpty || !isReady {
+        if browserConnection.token.isEmpty || !isReady {
             await bootstrap.start()
-            if let profileDir {
-                apiToken = Self.readToken(profileDir: profileDir)
+            let profile = endpoint.withLock { ($0.connection, $0.profileDir) }
+            let fresh = Self.readToken(profileDir: profile.1)
+            endpoint.withLock { current in
+                guard current.connection == profile.0, current.token != fresh else { return }
+                current.token = fresh
+                current.epoch = UUID()
+                resetScrollRemainder()
             }
         }
     }
 
-    /// - Input: необязательный стартовый адрес вкладки.
-    /// - Output: нет; бросает, если движок не подготовил вкладку.
-    /// - What: убеждается, что вкладка чата существует (создаёт при необходимости).
-    /// - Dependencies: `post`.
-    private func ensureTab(url: String? = nil) async throws {
+    /// - Input: none.
+    /// - Output: one in-flight reservation, or cancellation for a retired bridge.
+    /// - What: accounts for every REST request that may create the keyed tab.
+    /// - Dependencies: lifetime, closeTab.
+    private func beginTabCreationRequest() throws {
+        try Task.checkCancellation()
         try lifetime.withLock { state in
             guard !state.closing else { throw CancellationError() }
-            state.creating += 1
+            state.creationRequests += 1
         }
-        defer {
-            let waiter = lifetime.withLock { state -> CheckedContinuation<Void, Never>? in
-                state.creating -= 1
-                guard state.creating == 0 else { return nil }
-                defer { state.drained = nil }
-                return state.drained
-            }
-            waiter?.resume()
+    }
+
+    /// - Input: none.
+    /// - Output: cancellation if the task or this bridge has been retired.
+    /// - What: rechecks after suspension before recovery or readiness success.
+    /// - Dependencies: lifetime, Task.
+    private func requireOpenTabRequest() throws {
+        try Task.checkCancellation()
+        guard !lifetime.withLock({ $0.closing }) else { throw CancellationError() }
+    }
+
+    /// - Input: one previously acquired request reservation.
+    /// - Output: wakes the pending close after the last request drains.
+    /// - What: ends tracking before the engine is asked to close the key.
+    /// - Dependencies: lifetime, closeTab.
+    private func finishTabCreationRequest() {
+        let waiter = lifetime.withLock { state -> CheckedContinuation<Void, Never>? in
+            state.creationRequests -= 1
+            guard state.creationRequests == 0 else { return nil }
+            defer { state.drained = nil }
+            return state.drained
         }
+        waiter?.resume()
+    }
+
+    /// - Input: optional start URL for explicit recovery after no_tab.
+    /// - Output: success, or an error when the engine could not open the tab.
+    /// - What: POST /tabs only for bounded recovery, not before normal navigation.
+    /// - Dependencies: post, lifetime.
+    private func ensureTab(url: String? = nil) async throws {
+        try beginTabCreationRequest()
+        defer { finishTabCreationRequest() }
         var body: [String: Any] = ["tab_key": tabKey]
         if let url {
             body["url"] = url
         }
         let result = try await post("/tabs", body)
-        guard (result["ok"] as? Bool) == true else {
+        guard acknowledged(result["ok"]) else {
             throw error(2, "Не удалось подготовить вкладку браузера")
         }
     }
@@ -273,14 +384,21 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     ///   перезапуска движка получал `no_tab` на каждый кадр и оставался пустым.
     /// - Dependencies: `post`, `ensureTab`.
     func page(_ name: String, _ extra: [String: Any] = [:]) async throws -> [String: Any] {
-        var body: [String: Any] = ["tab_key": tabKey]
-        guard !lifetime.withLock({ $0.closing }) else { throw CancellationError() }
-        for (k, v) in extra { body[k] = v }
+        // These endpoints can create a tab in the existing engine even
+        // without a separate POST /tabs. Drain them before closing the key.
+        let canCreateTab = name == "navigate" || name == "state" || name == "screenshot"
+        if canCreateTab { try beginTabCreationRequest() }
+        defer { if canCreateTab { finishTabCreationRequest() } }
+        try requireOpenTabRequest()
+        var body = extra
+        body["tab_key"] = tabKey
         do {
             return try await post("/page/\(name)", body)
         } catch let caught {
             guard Self.apiFailure(of: caught)?.isMissingTab == true else { throw caught }
+            try requireOpenTabRequest()
             try await ensureTab(url: name == "navigate" ? nil : lastNavigatedURL ?? "about:blank")
+            try requireOpenTabRequest()
             return try await post("/page/\(name)", body)
         }
     }
@@ -302,206 +420,37 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         return result["result"]
     }
 
-    /// Центр видимого элемента по селектору (viewport-координаты).
-    /// - Input: `selector` — String
-    /// - Output: (x: Double, y: Double)
-    /// - What: Центр видимого элемента по селектору (viewport-координаты).
-    /// - Dependencies: `WebJSString.encode`
-    private func rect(of selector: String) async throws -> (x: Double, y: Double) {
-        let script = """
-        (() => {
-          const el = document.querySelector(\(WebJSString.encode(selector)));
-          if (!el) return null;
-          const r = el.getBoundingClientRect();
-          if (r.width <= 0 || r.height <= 0) return null;
-          return {x: r.left + r.width / 2, y: r.top + r.height / 2};
-        })()
-        """
-        guard let value = try await evaluate(script) as? [String: Any],
-              let x = value["x"] as? Double,
-              let y = value["y"] as? Double else {
-            throw error(12, "Элемент не найден: \(selector)")
-        }
-        return (x, y)
-    }
-
     // MARK: - BrowserAutomationBridge
 
     /// - Input: адрес страницы.
     /// - Output: нет; бросает ошибку 13, если переход не удался или документ не готов за 15 с.
     /// - What: переходит во вкладке, запоминает адрес и ждёт `readyState == complete`.
-    /// - Dependencies: `ensureTab`, `page`.
+    /// - Dependencies: `page`.
     package func navigate(to url: String) async throws {
-        try await ensureTab(url: url)
+        // The engine's /page/navigate already creates and loads this key.
+        // POST /tabs with the same URL first would load it twice.
         let result = try await page("navigate", ["url": url])
-        guard (result["ok"] as? Bool) == true else {
+        try requireOpenTabRequest()
+        guard acknowledged(result["ok"]) else {
             throw error(13, "Навигация не удалась на \(url)")
         }
         lastNavigatedURL = url
         // Ждём готовности документа (до 15 с).
         let deadline = Date().addingTimeInterval(15)
         while Date() < deadline {
-            if let state = try? await page("state"),
-               (state["ready"] as? String) == "complete" {
-                return
+            try requireOpenTabRequest()
+            let state: [String: Any]?
+            do {
+                state = try await page("state")
+            } catch {
+                // A transient readiness failure is retried only until the deadline.
+                state = nil
             }
+            try requireOpenTabRequest()
+            if state?["ready"] as? String == "complete" { return }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
         throw error(13, "Таймаут навигации на \(url)")
     }
 
-    /// Ввод текста в СФОКУСИРОВАННЫЙ элемент страницы (каст: клавиатура).
-    /// - Input: `text` — String
-    /// - Output: нет
-    /// - What: Ввод текста в СФОКУСИРОВАННЫЙ элемент страницы (каст: клавиатура).
-    /// - Dependencies: нет
-    package func typeTextGlobal(_ text: String) async throws {
-        _ = try await post("/act/type", ["text": text])
-    }
-
-    /// Одно нажатие клавиши (каст: спецклавиши и Enter).
-    /// - Input: `key` — String
-    /// - Output: нет
-    /// - What: Одно нажатие клавиши (каст: спецклавиши и Enter).
-    /// - Dependencies: нет
-    package func pressKey(_ key: String) async throws {
-        _ = try await post("/act/key", ["key": key])
-    }
-
-    /// - Input: текст, селектор поля, флаг человеко-подобного ввода и флаг Enter.
-    /// - Output: нет; бросает ошибку 14, если текст не дошёл до поля за три попытки.
-    /// - What: кликает в центр поля, печатает и сверяет текст, при нужде жмёт Enter.
-    /// - Dependencies: `rect(of:)`, `post`, `verifyText`.
-    package func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws {
-        let point = try await rect(of: selector)
-        _ = try await post("/act/click", ["x": point.x, "y": point.y])
-        try await Task.sleep(nanoseconds: 200_000_000)
-
-        var succeeded = false
-        for attempt in 0..<3 {
-            _ = try await post("/act/type", ["text": text])
-            if (try? await verifyText(text, in: selector)) == true {
-                succeeded = true
-                break
-            }
-            if attempt < 2 {
-                try await Task.sleep(nanoseconds: 500_000_000)
-            }
-        }
-        guard succeeded else {
-            throw error(14, "Текст не дошёл до поля \(selector)")
-        }
-
-        if pressEnter {
-            _ = try await post("/act/key", ["key": "Enter"])
-        }
-    }
-
-    /// - Input: ожидаемый текст и селектор поля.
-    /// - Output: true, если значение поля содержит текст.
-    /// - What: читает `value` у textarea и `innerText` у остальных элементов.
-    /// - Dependencies: `evaluate`, `WebJSString`.
-    private func verifyText(_ text: String, in selector: String) async throws -> Bool {
-        let script = """
-        (() => {
-          const el = document.querySelector(\(WebJSString.encode(selector)));
-          if (!el) return false;
-          const value = el.tagName === 'TEXTAREA' ? el.value : el.innerText;
-          return (value || '').includes(\(WebJSString.encode(text)));
-        })()
-        """
-        return (try await evaluate(script) as? Bool) ?? false
-    }
-
-    /// - Input: CSS-селектор.
-    /// - Output: нет; бросает ошибку 12 для отсутствующего и 16 для отключённого элемента.
-    /// - What: клик в центр видимого элемента через `/act/click`.
-    /// - Dependencies: `evaluate`, `post`.
-    package func click(selector: String) async throws {
-        let script = """
-        (() => {
-          const el = document.querySelector(\(WebJSString.encode(selector)));
-          if (!el) return {kind: 'missing'};
-          const r = el.getBoundingClientRect();
-          if (r.width <= 0 || r.height <= 0) return {kind: 'missing'};
-          const disabled = el.disabled || el.getAttribute('aria-disabled') === 'true';
-          if (disabled) return {kind: 'disabled'};
-          return {kind: 'ok', x: r.left + r.width / 2, y: r.top + r.height / 2};
-        })()
-        """
-        guard let value = try await evaluate(script) as? [String: Any] else {
-            throw error(12, "Элемент не найден: \(selector)")
-        }
-        switch value["kind"] as? String {
-        case "ok":
-            guard let x = value["x"] as? Double, let y = value["y"] as? Double else {
-                throw error(12, "Элемент не найден: \(selector)")
-            }
-            _ = try await post("/act/click", ["x": x, "y": y])
-        case "disabled":
-            throw error(16, "Кнопка присутствует, но отключена: \(selector)")
-        default:
-            throw error(12, "Элемент не найден: \(selector)")
-        }
-    }
-
-    /// - Input: селектор и текст.
-    /// - Output: true, если элемент нашёлся и клик отправлен.
-    /// - What: ищет точное совпадение текста, затем вхождение, и кликает в центр.
-    /// - Dependencies: `evaluate`, `post`.
-    @discardableResult
-    package func clickByText(selector: String, text: String) async throws -> Bool {
-        let script = """
-        (() => {
-          const els = [...document.querySelectorAll(\(WebJSString.encode(selector)))];
-          const target = els.find(e => (e.innerText || '').trim() === \(WebJSString.encode(text)))
-                       || els.find(e => (e.innerText || '').includes(\(WebJSString.encode(text))));
-          if (!target) return null;
-          const r = target.getBoundingClientRect();
-          return {x: r.left + r.width / 2, y: r.top + r.height / 2};
-        })()
-        """
-        guard let value = try await evaluate(script) as? [String: Any],
-              let x = value["x"] as? Double,
-              let y = value["y"] as? Double else {
-            return false
-        }
-        _ = try await post("/act/click", ["x": x, "y": y])
-        return true
-    }
-
-    /// - Input: селектор и текст.
-    /// - Output: true, если элемент нашёлся и клик отправлен.
-    /// - What: среди видимых элементов берёт точное совпадение текста или самый короткий
-    ///   текст с этим началом; пробелы нормализуются.
-    /// - Dependencies: `evaluate`, `post`.
-    @discardableResult
-    package func clickVisibleTextExact(selector: String, text: String) async throws -> Bool {
-        let script = """
-        (() => {
-          const norm = s => (s || '').replace(/\\s+/g, ' ').trim();
-          const want = norm(\(WebJSString.encode(text)));
-          if (!want) return null;
-          const els = [...document.querySelectorAll(\(WebJSString.encode(selector)))]
-            .filter(e => e.getClientRects().length > 0);
-          let best = null, bestLen = Infinity;
-          for (const e of els) {
-            const t = norm(e.innerText);
-            if (!t) continue;
-            if (t === want) { best = e; break; }
-            if (t.startsWith(want) && t.length < bestLen) { best = e; bestLen = t.length; }
-          }
-          if (!best) return null;
-          const r = best.getBoundingClientRect();
-          return {x: r.left + r.width / 2, y: r.top + r.height / 2};
-        })()
-        """
-        guard let value = try await evaluate(script) as? [String: Any],
-              let x = value["x"] as? Double,
-              let y = value["y"] as? Double else {
-            return false
-        }
-        _ = try await post("/act/click", ["x": x, "y": y])
-        return true
-    }
 }

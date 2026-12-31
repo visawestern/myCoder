@@ -27,6 +27,12 @@ extension ChatPanelView {
                   retryOwner.admits(retryPlan, panel: self, agentModeOverride: agentModeOverride) else { return nil }
         }
         let collectionMode = appState.effectiveContextMode
+        let browserPanelAtAdmission = retryPlan == nil
+            ? appState.webBrowserCast.config : LegacyServeRetryOwner.current?.source.browserPanelAtAdmission
+        // An unsaved send has no persisted project witness yet. Do not grant
+        // its later browser key if remote session creation switched projects.
+        let unsavedBrowserProjectAtAdmission: String? = explicitSessionID == nil
+            ? (appState.selectedWorkspace?.id ?? ChatSession.standaloneProjectKey) : nil
         let capturedRouting = appState.modelRoutingConfiguration
         let capturedRoutingMode = capturedRouting.mode
         let capturedProviderID = appState.selectedProviderID
@@ -112,7 +118,8 @@ extension ChatPanelView {
                 provider: capturedProviderID, model: capturedModelID, contextMode: collectionMode,
                 agentMode: agentMode, routing: capturedRouting, options: sendOptions, parameters: capturedParameters,
                 selectionEpoch: appState.sessionRecords.selectionEpoch,
-                workspaceVisit: appState.tabs.workspaceSelectionGeneration) : nil
+                workspaceVisit: appState.tabs.workspaceSelectionGeneration,
+                browserPanelAtAdmission: browserPanelAtAdmission) : nil
         let routedRoleRoutes = capturePerRoleRoutes(capturedRouting, agentMode: agentMode)
         // A turn belongs to the chat it was started in. Every `await` below
         // can span a chat switch (background generation), so the turn must
@@ -365,6 +372,11 @@ extension ChatPanelView {
         result.collectionMode = collectionMode
         result.projectContinuationHandoff = handoff
         result.ordinaryPredecessorScope = predecessorScope
+        result.capturedBrowserTab = WebBrowserCastLogic.capturedToolKey(
+            panel: browserPanelAtAdmission, owner: predecessorScope?.owner, sessionID: sendSessionID,
+            newChatProject: unsavedBrowserProjectAtAdmission.map {
+                (projectID: $0, contextRoot: capturedProjectRoot, toolRoot: capturedToolRoot)
+            })
         result.capturedRoutingMode = capturedRoutingMode
         result.legacyServeSource = legacyServeSource
         result.capturedRoutedReaderRegistry = routedRegistry

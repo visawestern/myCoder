@@ -27,6 +27,7 @@ extension ChatPanelView {
                                     projectRoot: String,
                                     isProjectless: Bool,
                                     agentMode: AgentMode,
+                                    capturedBrowserTab: CapturedBrowserTabKey?,
                                     userTimeline: TurnTimeline? = nil,
                                     send: @escaping (String) async throws -> String)
         async throws -> (finalText: String, iterationLimitReached: Bool) {
@@ -36,7 +37,7 @@ extension ChatPanelView {
             sessionId: sessionID,
             messageId: assistantID,
             isProjectless: isProjectless,
-            tabKey: browserToolTabKey(sessionID: sessionID),
+            tabKey: capturedBrowserTab?.wireKey(forSession: sessionID),
             planWorkspaceRedirect: agentMode == .plan,
             services: appState.environment.toolServices
         )

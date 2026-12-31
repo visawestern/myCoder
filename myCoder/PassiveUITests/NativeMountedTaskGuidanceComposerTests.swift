@@ -225,6 +225,10 @@ struct NativeMountedTaskGuidanceComposerTests {
     /// - Output: exact saved capture and one real human row, or no stale advisory receipt.
     /// - What: use production capture, handoff and direct preparation, never performDirectSend.
     /// - Dependencies: existing mounted probe, ComposerTurnHandoff, bounded human SQL.
+    func exerciseBrowserApproval(mode: ContextMode, fixture: BrowserApprovalFixture) async throws {
+        try await exercise(standalone: false, mutation: .none, verifyFinalHost: true, contextMode: mode, browserWire: fixture)
+    }
+
     private func exercise(standalone: Bool, mutation: Mutation, verifyFinalHost: Bool = false,
                           contextMode: ContextMode = .normal, legacyEngineering: LegacyEngineering? = nil,
                           guidedEngineering: GuidedEngineering? = nil,
@@ -233,7 +237,7 @@ struct NativeMountedTaskGuidanceComposerTests {
                           ordinaryMetadataReview: Bool = false, ownedStackExercise: Bool = false,
                           pointStackStale: Bool = false, ordinaryStackStale: Bool = false,
                           hostAutomaticOrigin: Bool = false,
-                          approvalAuthorityStopDuring: Bool? = nil) async throws {
+                          approvalAuthorityStopDuring: Bool? = nil, browserWire: BrowserApprovalFixture? = nil) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         let oldLanguage = LocalizationRuntime.currentLanguage
@@ -247,7 +251,8 @@ struct NativeMountedTaskGuidanceComposerTests {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: home) }
-        let state = try await makeState(standalone: standalone, home: home, defaults: defaults, contextMode: contextMode)
+        let state = try await makeState(standalone: standalone, home: home, defaults: defaults, contextMode: contextMode, browserWire: browserWire)
+        if let browserWire { try browserWire.install(state: state, home: home) }
         if let languageScenario {
             // Only this mounted synthetic AppState uses the chosen UI locale.
             state.updateSettings { $0.language = languageScenario.uiLanguage.rawValue }
@@ -335,7 +340,7 @@ struct NativeMountedTaskGuidanceComposerTests {
                                      guidedEngineering: guidedEngineering, languageScenario: languageScenario,
                                      lineageExercise: lineageExercise, ownedStackExercise: ownedStackExercise, pointStackStale: pointStackStale,
                                      ordinaryStackStale: ordinaryStackStale, hostAutomaticOrigin: hostAutomaticOrigin,
-                                     approvalAuthorityStopDuring: approvalAuthorityStopDuring)
+                                     approvalAuthorityStopDuring: approvalAuthorityStopDuring, browserWire: browserWire)
         }
         #expect(NSApp.keyWindow === previousKey && !window.isKeyWindow && !state.serverConnected)
     }
@@ -344,7 +349,8 @@ struct NativeMountedTaskGuidanceComposerTests {
     /// - Output: actual saved project or actual reserved standalone selection and empty synthetic foreign chat.
     /// - What: use only local synthetic provider metadata and deny all network from the fixture's MiMo client.
     /// - Dependencies: AppState, local provider defaults, in-memory SQLite, actual project registry.
-    private func makeState(standalone: Bool, home: URL, defaults: TestDefaults, contextMode: ContextMode) async throws -> AppState {
+    private func makeState(standalone: Bool, home: URL, defaults: TestDefaults, contextMode: ContextMode,
+                           browserWire: BrowserApprovalFixture? = nil) async throws -> AppState {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
@@ -375,17 +381,18 @@ struct NativeMountedTaskGuidanceComposerTests {
             state.selectedWorkspace = workspace
             directory = path
         }
+        let foreignDirectory = try browserWire?.makeForeignWorkspace(state: state, home: home) ?? directory
         let sessions = ["A", "B"].map { label in
             ChatSession(id: "guidance-" + label + "-" + UUID().uuidString, title: "Synthetic " + label,
-                        directory: directory, contextModeRaw: contextMode.rawValue)
+                        directory: label == "A" ? directory : foreignDirectory, contextModeRaw: contextMode.rawValue)
         }
         for session in sessions {
-            try db.insertSession(id: session.id, projectId: directory, title: session.title, directory: directory)
+            try db.insertSession(id: session.id, projectId: session.directory, title: session.title, directory: session.directory)
         }
         state.sessions = sessions
         state.selectedSession = sessions[0]
         let provider = LocalProviderConfig(id: "guidance-synthetic-local-" + UUID().uuidString,
-            kind: .strata, host: "127.0.0.1", port: 1, models: ["guidance-synthetic-first", "guidance-synthetic-second"])
+            kind: .strata, host: "127.0.0.1", port: browserWire?.modelPort ?? 1, models: ["guidance-synthetic-first", "guidance-synthetic-second"])
         defaults.set(try JSONEncoder().encode([provider]), forKey: LocalProviderLogic.storageKey)
         state.selectedProviderID = provider.id
         state.selectedModel = provider.models[0]
@@ -415,8 +422,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                                 languageScenario: CanonicalGuidanceLanguageScenario?, lineageExercise: Bool,
                                 ownedStackExercise: Bool, pointStackStale: Bool, ordinaryStackStale: Bool,
                                 hostAutomaticOrigin: Bool,
-                                approvalAuthorityStopDuring: Bool?) async throws {
-        let prompt = languageScenario?.prompt ?? guidedEngineering?.prompt ?? legacyEngineering?.prompt ?? "Brainstorm possibilities e\u{0301}"
+                                approvalAuthorityStopDuring: Bool?, browserWire: BrowserApprovalFixture?) async throws {
+        let prompt = browserWire?.prompt ?? languageScenario?.prompt ?? guidedEngineering?.prompt ?? legacyEngineering?.prompt ?? "Brainstorm possibilities e\u{0301}"
         let predecessorCandidate = try panel.captureSettledOrdinaryPredecessor(sessionID: chat.id)
         let predecessor = try #require(predecessorCandidate)
         let origin: ComposerSendProvenance = hostAutomaticOrigin ? .hostAutomatic : .composerHuman
@@ -488,7 +495,7 @@ struct NativeMountedTaskGuidanceComposerTests {
         #expect(store.messages(in: chat.id).map(\.id) == [savedID])
         #expect((try bridge.db.getMessagesBySession(sessionId: foreign.id)).isEmpty)
         #expect(!store.hasUnsavedHistoryChanges && state.environment.turnPhases.turn(for: chat.id) == nil)
-        #expect(prepared.capturedRoute.primary?.baseURL == "http://127.0.0.1:1/v1")
+        #expect(prepared.capturedRoute.primary?.baseURL == "http://127.0.0.1:\(browserWire?.modelPort ?? 1)/v1")
         #expect(prepared.capturedMCPBindingsForDirectTurn([]) == [])
         var perRole = prepared
         perRole.capturedRoutingMode = .perRole
@@ -517,7 +524,8 @@ struct NativeMountedTaskGuidanceComposerTests {
                 #expect(receipt.authored.pending.scope.stackEvidence == capture.pending.scope.stackEvidence)
                 #expect(receipt.plan.receipt.recommendation.catalogHint?.verifiedStack == "Swift")
             }
-            let expectedProfile = languageScenario?.expectedProfile ?? guidedEngineering?.profile ?? legacyEngineering?.profile ?? .brainstorm
+            let expectedProfile: TaskGuidanceProfile = browserWire != nil ? .research
+                : languageScenario?.expectedProfile ?? guidedEngineering?.profile ?? legacyEngineering?.profile ?? .brainstorm
             #expect(receipt.plan.receipt.recommendation.recommendedProfile == expectedProfile)
             if let guidedEngineering, [.architecture, .architectureRussian, .architectureThai].contains(guidedEngineering) {
                 #expect(receipt.plan.receipt.stageContext.scope == .newProduct)
@@ -525,7 +533,9 @@ struct NativeMountedTaskGuidanceComposerTests {
                 #expect(receipt.plan.receipt.selectedCards == [.requirements])
             }
             if legacyEngineering == .neutral { #expect(receipt.plan.receipt.recommendation.source == .neutralFallback) }
-            if let languageScenario {
+            if browserWire != nil {
+                #expect(prepared.capturedBrowserTab?.tabID == browserWire?.originalTab)
+            } else if let languageScenario {
                 #expect(receipt.plan.receipt.selectedCards == languageScenario.expectedCards)
             } else if guidedEngineering == nil || guidedEngineering == .implementation || guidedEngineering == .repair {
                 #expect(receipt.plan.receipt.selectedCards.isEmpty)
@@ -548,7 +558,7 @@ struct NativeMountedTaskGuidanceComposerTests {
                     try await verifyPointBoundHost(panel: panel, state: state, store: store, prepared: prepared,
                                                    prompt: prompt, expectedProfile: expectedProfile, languageScenario: languageScenario,
                                                    pointStackStale: pointStackStale,
-                                                   approvalAuthorityStopDuring: approvalAuthorityStopDuring)
+                                                   approvalAuthorityStopDuring: approvalAuthorityStopDuring, browserWire: browserWire)
                 }
             }
         } else {

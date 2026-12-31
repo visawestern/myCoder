@@ -21,6 +21,11 @@ package final class ScreencastController: ObservableObject {
     @Published package private(set) var isActive = false
     /// Почему последний снимок не удался; nil, пока кадры приходят.
     @Published package private(set) var failure: String?
+    /// Input admission is independent of screenshot recovery.
+    @Published package private(set) var inputBlocked = false
+    private var inputFeedbackGeneration: UUID? = UUID()
+    /// Capture this before enqueueing input; a stopped cast has no receipt.
+    package var inputReceipt: UUID? { inputFeedbackGeneration }
 
     private let bridge: AntiBrowserAutomationBridge
     private var task: Task<Void, Never>?
@@ -42,6 +47,7 @@ package final class ScreencastController: ObservableObject {
     ///   `WebBrowserCastLogic`.
     package func start() {
         guard task == nil else { return }
+        if inputFeedbackGeneration == nil { inputFeedbackGeneration = UUID() }
         isActive = true
         let bridge = bridge
         // `self` is looked up weakly on every frame: holding it for the whole
@@ -65,11 +71,33 @@ package final class ScreencastController: ObservableObject {
     /// - What: отмена задачи опроса; последний кадр остаётся на экране.
     /// - Dependencies: нет.
     package func stop() {
+        inputFeedbackGeneration = nil
+        if inputBlocked { inputBlocked = false }
         task?.cancel()
         task = nil
         isActive = false
         failure = nil
         consecutiveFailures = 0
+    }
+
+    /// - Input: receipt captured before enqueue, operation and whether success proves an actual action.
+    /// - Output: a scoped status for checked active-tab refusal only.
+    /// - What: reports the bridge's specific refusal without clearing it on frame recovery
+    ///   or subpixel-only scroll; ignores feedback after the controller is stopped.
+    /// - Dependencies: active input bridge error (AntiBrowserBridge, 21).
+    package func performInput(receipt: UUID, clearOnSuccess: Bool = true,
+        _ operation: @MainActor () async throws -> Void) async {
+        guard receipt == inputFeedbackGeneration, !Task.isCancelled else { return }
+        do {
+            try await operation()
+            guard receipt == inputFeedbackGeneration, !Task.isCancelled else { return }
+            if clearOnSuccess, inputBlocked { inputBlocked = false }
+        } catch {
+            guard receipt == inputFeedbackGeneration, !Task.isCancelled else { return }
+            let failure = error as NSError
+            guard failure.domain == "AntiBrowserBridge", failure.code == 21 else { return }
+            if !inputBlocked { inputBlocked = true }
+        }
     }
 
     /// - Input: мост вкладки.

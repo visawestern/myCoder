@@ -5,16 +5,6 @@ import MyCoderCore
 /// отправлять провайдеру и как вернуть результаты в историю сообщений.
 extension ChatPanelView {
 
-    /// - Input: owning session captured when sending, before any chat switch.
-    /// - Output: browser key for this turn, including the selected sibling if owned.
-    /// - What: never borrow another chat's visible tab for background work.
-    /// - Dependencies: WebBrowserCastLogic.
-    package func browserToolTabKey(sessionID: String?) -> String {
-        WebBrowserCastLogic.toolKey(current: appState.webBrowserCast.config,
-            projectID: appState.selectedWorkspace?.id ?? "global",
-            chatID: sessionID ?? appState.selectedSession?.id ?? "provider-default")
-    }
-
     /// Дописывает в историю реплику ассистента и результаты вызовов.
     ///
     /// - Input: текст ответа, результат стрима, число нативных вызовов,

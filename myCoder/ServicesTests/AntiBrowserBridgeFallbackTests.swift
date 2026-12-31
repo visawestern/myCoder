@@ -127,6 +127,8 @@ struct AntiBrowserBridgeFallbackTests {
             return self._s(404, {"error": {"message": "not found"}})
 
         def do_GET(self):
+            if self.path == "/tabs":
+                return self._s(200, {"tabs": [{"key": "chat-1", "active": True}]})
             self._s(200, {"ok": True})
 
     server = HTTPServer(("127.0.0.1", 0), H)
