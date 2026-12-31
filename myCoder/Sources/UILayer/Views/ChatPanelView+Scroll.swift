@@ -447,6 +447,9 @@ extension ChatPanelView {
         currentUserMessageID = nil
         stageInitialTailPlacement(proxy: proxy)
         loadDraft(for: newID)
+        // The already-owned native snapshot may not change again after
+        // activation. Reconsider the exact pending focus after the reset.
+        if hasPendingFocusInCurrentChat { applyPendingMessageFocus(proxy: proxy) }
     }
 
     /// - Input: proxy ленты.

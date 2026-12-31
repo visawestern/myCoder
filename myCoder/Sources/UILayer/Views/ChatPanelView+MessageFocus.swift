@@ -33,7 +33,11 @@ extension ChatPanelView {
             retirePendingMessageFocus(request.id, cancelRead: true)
             return
         }
-        guard !messageStore.isLoadingMessages else { return }
+        // The native document may become ready before the deferred session
+        // observer cancels the old reader's jump. Retain the original input
+        // receipt above, but do not start a landing until that reset ran.
+        guard !messageStore.isLoadingMessages,
+              scrolledSessionID?.utf8.elementsEqual(request.sessionID.utf8) == true else { return }
         if let active = scrollTracking.focusReveal {
             if active.request == request.id {
                 if !stillOwnsReadingJump(active.jump) { retirePendingMessageFocus(request.id, cancelRead: true) }
