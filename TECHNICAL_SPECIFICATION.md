@@ -96,7 +96,7 @@ myCoder/
 | `MyCoderPassiveServicesTests` | `testTarget` | `myCoder/PassiveServicesTests` | `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderTestSupport` |
 | `MyCoderServicesTests` | `testTarget` | `myCoder/ServicesTests` | `SQLite (SQLite.swift)`, `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderServicesExecution`, `MyCoderServicesLogging`, `MyCoderTestSupport`, `MyCoderStorageTestSupport` |
 | `MyCoderLintTests` | `testTarget` | `myCoder/LintTests` | `MyCoderLint` |
-| `MyCoderPassiveUITests` | `testTarget` | `myCoder/PassiveUITests` | `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderUI` |
+| `MyCoderPassiveUITests` | `testTarget` | `myCoder/PassiveUITests` | `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderUI`, `MyCoderTestSupport` |
 | `myCoderTests` | `testTarget` | `myCoder/Tests` | `myCoder`, `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderServicesExecution`, `MyCoderServicesLogging`, `MyCoderUI`, `MyCoderTestSupport`, `MyCoderStorageTestSupport` |
 | `myCoderManualTests` | `testTarget` | `myCoder/ManualTests` | `myCoder`, `MyCoderCore`, `MyCoderStorage`, `MyCoderServices`, `MyCoderUI` |
 <!-- project-architecture:end -->

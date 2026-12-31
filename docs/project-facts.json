@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26",
+  "generatedAt": "2026-12-31",
   "modules": [
     "MyCoderCore",
     "MyCoderCoreTests",
@@ -198,7 +198,8 @@
         "MyCoderCore",
         "MyCoderStorage",
         "MyCoderServices",
-        "MyCoderUI"
+        "MyCoderUI",
+        "MyCoderTestSupport"
       ]
     },
     {
@@ -260,8 +261,8 @@
     "myCoder",
     "myCoderManualTests"
   ],
-  "sourceFiles": 1280,
-  "sourceLines": 212640,
-  "testAttributes": 9550,
-  "testSuites": 1490
+  "sourceFiles": 1554,
+  "sourceLines": 266033,
+  "testAttributes": 10568,
+  "testSuites": 1718
 }
