@@ -206,11 +206,23 @@ package struct RoleRequestExecutor {
             modelID: assignment.modelID,
             providerID: assignment.providerID
         )
+        // An explicitly captured request domain owns diagnostics as well as
+        // credentials and quota. Legacy nil-domain callers retain their prior
+        // live metadata trace; the injected sink never reads global defaults.
+        let recordRequestTrace: @Sendable (String) -> Void
+        if let diagnostics = context.requestDomain?.diagnostics {
+            recordRequestTrace = { line in
+                if diagnostics.isEnabled() { diagnostics.log(line) }
+            }
+        } else {
+            recordRequestTrace = { StreamDiagnostics.log($0) }
+        }
         let responses = try await client.sendMessage(
             sessionID: session.id,
             parts: parts,
             options: options,
-            parameters: assignment.parameters
+            parameters: assignment.parameters,
+            recordRequestTrace: recordRequestTrace
         )
         guard let text = SessionSendLogic.assistantResponse(from: responses)?.textContent,
               ProviderResponseValidationLogic.hasVisibleContent(text) else {
