@@ -72,6 +72,20 @@ struct NativeMountedRoutedTaskGuidanceTests {
     @Test("Actual offscreen routed composer, captured profile and physical role requests in three human languages",
           arguments: Scenario.allCases)
     private func mountedRoutedOwner(scenario: Scenario) async throws {
+        try await withMountedRoutedFixture(language: scenario.uiLanguage, agentMode: .plan, rolesUseTools: false) {
+            panel, state, store, defaults, provider, chat, foreign in
+            try await exercise(panel: panel, state: state, store: store, defaults: defaults, provider: provider,
+                chat: chat, foreign: foreign, scenario: scenario)
+        }
+    }
+
+    /// - Input: isolated language/mode and requested role tool toggle.
+    /// - Output: installed native panel and exact synthetic owner, never a visible window.
+    /// - What: shares the proven native mount with reader and writer fixtures.
+    /// - Dependencies: private test DB/settings, offscreen AppKit and deny-only navigation.
+    func withMountedRoutedFixture(language: AppLanguage, agentMode: AgentMode, rolesUseTools: Bool,
+        body: @MainActor (ChatPanelView, AppState, MessageStore, TestDefaults, LocalProviderConfig, ChatSession,
+                         ChatSession) async throws -> Void) async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         let oldLanguage = LocalizationRuntime.currentLanguage
@@ -93,7 +107,7 @@ struct NativeMountedRoutedTaskGuidanceTests {
         let uiServices = AppUIServices(ceo: CEOModeController(ports: .init(restore: { nil })))
         let state = AppState(defaults: defaults, databaseBridge: bridge, environment: environment, uiServices: uiServices)
         try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)
-        state.updateSettings { $0.indexRepositories = false; $0.indexNewFolders = false; $0.language = scenario.uiLanguage.rawValue }
+        state.updateSettings { $0.indexRepositories = false; $0.indexNewFolders = false; $0.language = language.rawValue }
         let registryHome = state.registryHomeDirectory
         try #require(registryHome.lastPathComponent.hasPrefix("mycoder-test-home-")
             && registryHome.deletingLastPathComponent().standardizedFileURL == temporaryRoot)
@@ -118,9 +132,10 @@ struct NativeMountedRoutedTaskGuidanceTests {
         state.sessions = chats
         state.selectedSession = chats[0]
         state.contextMode = .normal
-        state.agentMode = .plan
+        state.agentMode = agentMode
         let provider = LocalProviderConfig(id: "native-routed-fixture-" + UUID().uuidString,
-            kind: .strata, host: "127.0.0.1", port: 1, models: ["synthetic-routed-model"])
+            kind: .strata, host: "127.0.0.1", port: 1,
+            models: rolesUseTools ? ["synthetic-routed-model", "synthetic-correction-model"] : ["synthetic-routed-model"])
         defaults.set(try JSONEncoder().encode([provider]), forKey: LocalProviderLogic.storageKey)
         state.selectedProviderID = provider.id
         state.selectedModel = provider.models[0]
@@ -172,9 +187,10 @@ struct NativeMountedRoutedTaskGuidanceTests {
         try #require(!window.isKeyWindow && !window.isMainWindow && window.alphaValue == 0 && NSApp.keyWindow === previousKey)
         let panel = try #require(probe.takeOnce())
         try #require(panel.commandPresentationOwner() != nil)
-        state.modelRoutingConfiguration = .init(mode: .perRole, rolesUseTools: false)
-        try await exercise(panel: panel, state: state, store: store, defaults: defaults, provider: provider,
-                           chat: chats[0], foreign: chats[1], scenario: scenario)
+        let assignments: [ModelRole: ModelAssignment] = rolesUseTools
+            ? [.correction: .init(providerID: provider.id, modelID: provider.models[1])] : [:]
+        state.modelRoutingConfiguration = .init(mode: .perRole, assignments: assignments, rolesUseTools: rolesUseTools)
+        try await body(panel, state, store, defaults, provider, chats[0], chats[1])
         #expect(NSApp.keyWindow === previousKey)
     }
 
@@ -218,7 +234,8 @@ struct NativeMountedRoutedTaskGuidanceTests {
         #expect(rows[0].id == humanID && rows[0].role == "user" && rows[0].content.utf8.elementsEqual(prompt.utf8))
         #expect((try state.databaseBridge.db.getMessagesBySession(sessionId: foreign.id)).isEmpty)
         let legacy = panel.directSendInstruction(prepared: prepared, message: prompt, localPlan: nil, fullWindowTokens: 8192,
-            mcpTools: [], mcpUnavailable: [], capturedMCPBindings: prepared.capturedMCPBindingsForDirectTurn([]))
+            mcpTools: [], mcpUnavailable: [], capturedMCPBindings: prepared.capturedMCPBindingsForDirectTurn([]),
+            homeDirectory: URL(fileURLWithPath: chat.directory, isDirectory: true))
         let composition = try #require(panel.makeRoutedGuidedInstruction(admission, prepared: prepared, existing: legacy))
         #expect(composition.roleGuidance.plan?.receipt == plan.receipt)
         let turn = state.beginGeneration(sessionID: chat.id, assistantID: prepared.assistantID, awaitingDispatch: false)

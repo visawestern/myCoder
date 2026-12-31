@@ -132,10 +132,12 @@ extension ChatPanelView {
 package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
     let view: ChatPanelView
     private var turn: TurnPhaseCenter.Turn
+    private let physicalWriterSession: URLSession?
 
-    init(view: ChatPanelView, turn: TurnPhaseCenter.Turn) {
+    init(view: ChatPanelView, turn: TurnPhaseCenter.Turn, physicalWriterSession: URLSession? = nil) {
         self.view = view
         self.turn = turn
+        self.physicalWriterSession = physicalWriterSession
     }
 
     /// - Input: роль, модель, id ответа (nil — не трогать текст ответа).
@@ -215,8 +217,9 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
         let registry = authorization?.registry
         let targets = authorization?.routes.directTargets(for: target)
             ?? (input.guidanceOwner == nil ? nil : input.capturedRoleRoutes?.directTargets(for: target))
-        let guidanceAuthorization = writerGuidanceAuthorization(input, targets: targets)
-        if input.roleGuidance?.plan != nil, guidanceAuthorization == nil { return RoutedToolTurnInput.capturedOwnerRefusal }
+        let guidanceFence = writerGuidanceFence(input, targets: targets)
+        if input.roleGuidance?.plan != nil, guidanceFence == nil { return RoutedToolTurnInput.capturedOwnerRefusal }
+        if let guidanceFence, !guidanceFence.ownerCurrent() { return RoutedToolTurnInput.capturedOwnerRefusal }
         if input.instruction.contract.capturedAdmission != nil {
             // No mutable root/registry or provider fallback on the first writer
             // or a correction. The runner carries the exact refusal to terminal delivery.
@@ -236,7 +239,12 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
             agentMode: input.agentMode, isProjectlessTurn: input.isProjectlessTurn,
             historyAdmission: .routed, ordinaryPredecessorScope: input.ordinaryPredecessorScope,
             capturedToolRoot: capturedRoot,
-            capturedRoutedRegistry: registry, capturedRoutedTargets: targets, routedGuidanceAuthorize: guidanceAuthorization)
+            capturedRoutedRegistry: registry, capturedRoutedTargets: targets,
+            routedWriterFence: guidanceFence, routedWriterSession: physicalWriterSession)
+        if let guidanceFence, !Task.isCancelled {
+            if let refusal = guidanceFence.refusal { return refusal }
+            if !guidanceFence.ownerCurrent() { return RoutedToolTurnInput.capturedOwnerRefusal }
+        }
         let answer = view.messageStore.messages(in: input.sendSessionID).first {
             $0.role == .assistant && $0.id.utf8.elementsEqual(messageID.utf8)
         }?.content
@@ -251,9 +259,19 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
     /// - Output: нет.
     /// - What: журнал пишется всегда, в том числе при ошибке и остановке.
     /// - Dependencies: `AppState.recordRouteJournalEntry`, `MessageStore.deliverRoutedToolReply`.
-    package func finish(_: RoutedToolTurnInput, messageID: String, entries: [TurnRouteJournalEntry],
+    package func finish(_ input: RoutedToolTurnInput, messageID: String, entries: [TurnRouteJournalEntry],
                         text: String?, writerAnswered: Bool) {
         let settledTurn = turn
+        // A different physical human/owner is not a place to write a stale
+        // provider answer (or even a generic failure). Retire only the old phase.
+        if let owner = input.guidanceOwner, !owner.current() {
+            _ = view.messageStore.retireStaleRoutedAssistantPresentation(
+                for: settledTurn, phases: view.appState.environment.turnPhases)
+            _ = view.appState.endGeneration(settledTurn, phase: Task.isCancelled
+                ? .cancelled : .failed(reason: RoutedToolTurnInput.capturedOwnerRefusal))
+            view.clearOpenAIDirectPresentation(for: settledTurn)
+            return
+        }
         if let sid = settledTurn.sessionID {
             view.appState.environment.console.store.log(
                 sessionID: sid, "routed tool turn finish entries=\(entries.count) text=\(text?.count ?? 0) chars")
@@ -323,16 +341,16 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
     /// - Output: physical authorization for the same active writer/correction and saved human.
     /// - What: do not use a later visible rotation or mutable account.
     /// - Dependencies: captured route bytes, current presenter and existing direct authorization hook.
-    private func writerGuidanceAuthorization(_ input: RoutedToolTurnInput, targets: [RotationTarget]?)
-        -> (@MainActor @Sendable (RotationTarget) throws -> Void)? {
+    private func writerGuidanceFence(_ input: RoutedToolTurnInput, targets: [RotationTarget]?)
+        -> RoutedWriterDispatchFence? {
         guard let owner = input.guidanceOwner, let targets, !targets.isEmpty else { return nil }
         let mode = input.agentMode
         let writerTurn = turn
-        return { target in
-            guard self.turn == writerTurn, self.guidanceOwnerCurrent(owner),
-                  targets.contains(where: { CapturedRoutedWriterRoutes.same($0, target) }),
-                  self.guidedDirectRouteCurrent(target, agentMode: mode) else { throw DirectRouteInvalidated() }
-        }
+        return .init(targets: targets, owner: {
+            self.turn == writerTurn && self.guidanceOwnerCurrent(owner)
+        }, currentRoute: { target in
+            self.guidedDirectRouteCurrent(target, agentMode: mode)
+        })
     }
 
     /// - Input: exact captured provider/model/endpoint/key and actual agent mode.
@@ -357,5 +375,62 @@ package final class ChatRoutedTurnPresenter: RoutedTurnPresenter {
                 local: LocalProviderLogic.load(defaults: view.appState.defaults))
             return true
         } catch { return false }
+    }
+}
+
+/// Captures the same authorized last physical writer route until its tools and
+/// final delivery settle. A late role reply cannot revive an invalidated human.
+@MainActor
+package final class RoutedWriterDispatchFence {
+    private let targets: [RotationTarget]
+    private let owner: @MainActor () -> Bool
+    private let currentRoute: @MainActor (RotationTarget) -> Bool
+    private var authorizedTarget: RotationTarget?
+    private(set) var refusal: String?
+
+    init(targets: [RotationTarget], owner: @escaping @MainActor () -> Bool,
+         currentRoute: @escaping @MainActor (RotationTarget) -> Bool) {
+        self.targets = targets
+        self.owner = owner
+        self.currentRoute = currentRoute
+    }
+
+    /// - Input: original writer/correction phase and persisted human witness.
+    /// - Output: a sticky refusal once that exact owner is lost.
+    /// - What: a later restored route cannot resurrect a rejected reply.
+    /// - Dependencies: the presenter-owned exact human observation.
+    func ownerCurrent() -> Bool {
+        guard refusal == nil, !Task.isCancelled else { return false }
+        guard owner() else {
+            refusal = RoutedToolTurnInput.capturedOwnerRefusal
+            return false
+        }
+        return true
+    }
+
+    /// - Input: actual target about to POST, including existing configured rotation.
+    /// - Output: same captured target, or a local refusal without physical dispatch.
+    /// - What: retain the most recent admitted target for subsequent tool decisions.
+    /// - Dependencies: original target identity (including key) and live provider catalog.
+    func authorize(_ target: RotationTarget) throws {
+        guard ownerCurrent() else { throw DirectRouteInvalidated() }
+        guard targets.contains(where: { CapturedRoutedWriterRoutes.same($0, target) }), currentRoute(target) else {
+            refusal = RoutedToolTurnInput.capturedRouteRefusal
+            throw DirectRouteInvalidated()
+        }
+        authorizedTarget = target
+    }
+
+    /// - Input: last physically authorized target, before a tool or final reply.
+    /// - Output: exact owner and still-valid route, with no substitution.
+    /// - What: a provider response alone never grants access after owner/route change.
+    /// - Dependencies: authorize and the same retained presenter witness.
+    func currentAfterDispatch() -> Bool {
+        guard ownerCurrent() else { return false }
+        guard let authorizedTarget, currentRoute(authorizedTarget) else {
+            refusal = RoutedToolTurnInput.capturedRouteRefusal
+            return false
+        }
+        return true
     }
 }

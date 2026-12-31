@@ -69,7 +69,8 @@ extension ChatPanelView {
     @MainActor func directSendInstruction(prepared: DirectSendPreparationResult, message: String,
                                            localPlan: LocalQueryPlanResult?, fullWindowTokens: Int,
                                            mcpTools: [MCPToolDescriptor], mcpUnavailable: [String],
-                                           capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil) -> TurnDelivery.Instruction {
+                                           capturedMCPBindings: [CapturedTurnToolAdmission.MCPBinding]? = nil,
+                                           homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> TurnDelivery.Instruction {
         ChatPanelView.turnInstruction(
             route: prepared.capturedRoute.route,
             userRules: prepared.capturedParameters.systemPrompt ?? "",
@@ -87,6 +88,7 @@ extension ChatPanelView {
             mcpTools: mcpTools,
             mcpUnavailable: mcpUnavailable,
             contextMode: prepared.collectionMode,
+            homeDirectory: homeDirectory,
             capturedMCPBindings: capturedMCPBindings,
             verifiedContinuationSubject: prepared.composerGuidance?.continuationLegacySubject,
             verifiedStageTransition: prepared.composerGuidance?.plan.receipt.explicitStageTransition

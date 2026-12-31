@@ -91,6 +91,36 @@ extension MessageStore {
         return true
     }
 
+    /// - Input: the exact routed writer whose original human/owner became stale.
+    /// - Output: a retired in-memory reply only; no persistence or new authority.
+    /// - What: cancel that row's pending writer and preserve all previously read text/parts.
+    /// - Dependencies: phase and physical feed origin; ordinary ledger rows are excluded.
+    @MainActor @discardableResult
+    package func retireStaleRoutedAssistantPresentation(for turn: TurnPhaseCenter.Turn, phases: TurnPhaseCenter) -> Bool {
+        guard phases.isActive(turn), let id = turn.assistantID, let session = turn.sessionID,
+              let origin = uniqueMessageUpdate(id: id, in: session), origin.role == .assistant, origin.wasStreaming,
+              ordinaryWireBinding(sessionID: session, assistantID: id) == nil else { return false }
+        if session.utf8.elementsEqual(visibleKey.utf8) { objectWillChange.send() }
+        guard phases.isActive(turn), let slot = findCurrentMessageUpdate(origin),
+              ordinaryWireBinding(sessionID: session, assistantID: id) == nil,
+              let feed = feeds[session] else { return false }
+        var row: Message
+        switch slot {
+        case .rendered(let index): row = feed.messages[index]
+        case .detached(let index): row = feed.detachedStreaming[index]
+        }
+        guard row.isStreaming, !row.isFinished else { return false }
+        streamingWriter.cancel(id: id, sessionID: session)
+        row.pendingApprovals.removeAll()
+        row.finishInterrupted()
+        switch slot {
+        case .rendered(let index): feeds[session]?.messages[index] = row
+        case .detached(let index): feeds[session]?.detachedStreaming[index] = row
+        }
+        refreshStreamingSessions()
+        return true
+    }
+
     /// - Input: the requested message ID and its mutation.
     /// - Output: no result; only the same row in the original chat is updated or queued.
     /// - What: keeps the original publication schedule, but discards offsets invalidated by synchronous observers.

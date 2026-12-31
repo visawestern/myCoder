@@ -226,7 +226,7 @@ struct DirectTransportAttempt {
                     quotaProviders: ordinaryQuotaProviders, quotaDefaults: ordinaryQuotaDefaults ?? .standard,
                     onQuotaWait: { message in continuation.yield(.notice(message)) },
                     authorizeDispatch: authorizeDispatch,
-                    usageRecorder: usageRecorder,
+                    usageRecorder: usageRecorder, diagnostics: diagnostics,
                     diagnosticDispatchReason: dispatchReason, onDispatchStarted: onDispatchStarted)
             }
             var textOnly = rejectedTools.withLock { $0 }

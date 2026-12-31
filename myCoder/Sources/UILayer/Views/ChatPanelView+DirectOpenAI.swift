@@ -31,7 +31,7 @@ extension ChatPanelView {
         pointGuidance: PointTaskGuidanceDispatchInput? = nil, editorialDispatch: PointEditorialDispatchInput? = nil,
         capturedRoutedRegistry: CapturedRoutedProjectRegistryWitness? = nil,
         capturedRoutedTargets: [RotationTarget]? = nil,
-        routedGuidanceAuthorize: (@MainActor @Sendable (RotationTarget) throws -> Void)? = nil
+        routedWriterFence: RoutedWriterDispatchFence? = nil, routedWriterSession: URLSession? = nil
     ) async {
         let model = primary.model
         let phases = appState.environment.turnPhases
@@ -189,17 +189,26 @@ extension ChatPanelView {
         // «bridge not available» даже при живом движке (живой прогон
         // 2026-11-04: mercury-3 ушёл на web_fetch).
         let backgroundCommands = appState.environment.toolServices.backgroundCommands
-        var executor = ProjectWebToolExecutor.bridged(
-            projectRoot: projectRoot,
-            accessLevel: appState.effectiveAccessLevel,
-            sessionId: sendSessionID,
-            messageId: assistantID,
-            isProjectless: isProjectlessTurn,
-            tabKey: browserToolTabKey(sessionID: sendSessionID),
-            planWorkspaceRedirect: agentMode == .plan,
-            console: appState.environment.console,
-            services: appState.environment.toolServices
-        )
+        var executor: ProjectWebToolExecutor
+        if routedWriterSession != nil {
+            // The offscreen native physical fixture is not a browser, external
+            // project-memory or undo-profile test. Never open those shared
+            // stores for a fake HTTP request; local tools still use the real gate.
+            guard TestRunDetector.isRunningTests, !finishesTurn, !isProjectlessTurn,
+                  capturedRoutedRegistry != nil, routedWriterFence != nil,
+                  let capturedToolRoot, capturedToolRoot.utf8.elementsEqual(projectRoot.utf8),
+                  projectRoot.hasPrefix("/"), projectRoot != "/" else { return }
+            executor = .init(projectRoot: projectRoot, sessionId: sendSessionID, messageId: assistantID,
+                accessLevel: appState.effectiveAccessLevel, isProjectless: false,
+                homeDirectory: URL(fileURLWithPath: projectRoot, isDirectory: true),
+                console: appState.environment.console, services: appState.environment.toolServices)
+            executor.planWorkspaceRedirect = agentMode == .plan
+        } else {
+            executor = .bridged(projectRoot: projectRoot, accessLevel: appState.effectiveAccessLevel,
+                sessionId: sendSessionID, messageId: assistantID, isProjectless: isProjectlessTurn,
+                tabKey: browserToolTabKey(sessionID: sendSessionID), planWorkspaceRedirect: agentMode == .plan,
+                console: appState.environment.console, services: appState.environment.toolServices)
+        }
         let searchOwner = appState.sessions.first(where: {
             $0.id.utf8.elementsEqual((sendSessionID ?? "").utf8)
         })
@@ -212,11 +221,14 @@ extension ChatPanelView {
                 sessionID: sendSessionID
             )
         }
-        executor.subagentLauncher = taskToolSubagentLauncher(primary: primary, turn: turn, projectRoot: projectRoot,
-            instruction: instruction, preparedOrdinary: preparedOrdinary, ordinaryGuidance: ordinaryGuidance,
-            pointGuidance: pointGuidance, predecessor: ordinaryPredecessorScope)
+        if routedWriterSession == nil {
+            executor.subagentLauncher = taskToolSubagentLauncher(primary: primary, turn: turn, projectRoot: projectRoot,
+                instruction: instruction, preparedOrdinary: preparedOrdinary, ordinaryGuidance: ordinaryGuidance,
+                pointGuidance: pointGuidance, predecessor: ordinaryPredecessorScope)
+        }
+        let expectedTaskBridge = appState.databaseBridge
         executor.expectedTaskGate = {
-            DatabaseBridge.shared.allExpectedTasks().filter { $0.sessionID == sendSessionID }
+            expectedTaskBridge.allExpectedTasks().filter { $0.sessionID == sendSessionID }
         }
         let fixedGuidedRoute = ordinaryGuidance != nil || pointGuidance != nil
         let rotationTargets = capturedRoutedTargets ?? (fixedGuidedRoute ? [primary] : appState.directRotationTargets(primary: primary))
@@ -238,6 +250,12 @@ extension ChatPanelView {
         let pointFence = pointGuidance == nil ? nil : PointTaskGuidanceDispatchFence()
         let editorialFence = editorialDispatch.map { PointEditorialDispatchFence(input: $0) }
         let guidanceReviewCandidate = ChatCompletionCandidate.current
+        let fallbackTransport: any DirectChatTransport
+        if routedWriterSession == nil {
+            fallbackTransport = URLSessionDirectChatTransport()
+        } else {
+            fallbackTransport = RoutedWriterSyntheticNoFallback()
+        }
         let transport = RotatingChatTransport(
             targets: rotationTargets,
             currentTargets: {
@@ -254,7 +272,7 @@ extension ChatPanelView {
                 try DirectRequestDispatch.validate(target, custom: custom, local: local)
                 try authorizeCapturedRoutedDispatch(target, registry: capturedRoutedRegistry, targets: capturedRoutedTargets,
                     turn: turn, toolRoot: capturedToolRoot, predecessor: ordinaryPredecessorScope)
-                try routedGuidanceAuthorize?(target)
+                try routedWriterFence?.authorize(target)
                 if let preparedOrdinary {
                     try preparedOrdinary.admitDispatch(store: messageStore, phases: phases)
                     if let ordinaryGuidance, let guidanceDispatchFence {
@@ -275,6 +293,9 @@ extension ChatPanelView {
             },
             usageRecorder: usageRecorder,
             ordinaryCompaction: ordinaryCompaction,
+            session: routedWriterSession,
+            requestSettings: .init(defaults: appState.defaults, providers: appState.customProviders),
+            diagnostics: routedWriterSession == nil ? .live : .init(isEnabled: { false }, log: { _ in }),
             retryNow: phases.retrySignal(for: turn),
             consoleSessionID: sendSessionID,
             console: appState.environment.console,
@@ -308,6 +329,7 @@ extension ChatPanelView {
                     result: (reason == .recovered || reason == .priority) ? note : nil, usage: nil, rawResponses: nil,
                     error: (reason == .recovered || reason == .priority) ? nil : reason == .limit ? "limit: \(note)" : note))
             },
+            fallbackTransport: fallbackTransport,
             quotaGate: appState.environment.quotaGate,
             cooldowns: appState.environment.modelCooldowns)
         let tools = LocalTurnToolRuntime(
@@ -316,13 +338,21 @@ extension ChatPanelView {
             agentMode: agentMode, accessLevel: { self.appState.effectiveAccessLevel },
             phases: appState.environment.turnPhases, turn: turn, advertisedTools: capturedAdmission,
             capturedScopeCurrent: {
-                self.capturedDirectToolScopeIsCurrent(turn: turn, capturedToolRoot: capturedToolRoot,
+                guard routedWriterFence?.currentAfterDispatch() != false else { return false }
+                return self.capturedDirectToolScopeIsCurrent(turn: turn, capturedToolRoot: capturedToolRoot,
                     isProjectless: isProjectlessTurn, predecessor: ordinaryPredecessorScope,
                     preparedOrdinary: preparedOrdinary, handoff: projectContinuationHandoff,
                     knownNotice: projectContinuationNotice, capturedRoutedRegistry: capturedRoutedRegistry)
             })
         let planWorkspaceRedirect = executor.planWorkspaceRedirect
-        let repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
+        // The native writer fixture supplies only a scoped synthetic HTTP
+        // transport. Do not let a malformed fake response call a live repair model.
+        let repairer: (any TurnToolCallRepairing)?
+        if routedWriterSession == nil {
+            repairer = toolCallRepairService(sessionID: sendSessionID, model: model, turnID: assistantID).engineRepairer()
+        } else {
+            repairer = nil
+        }
         do {
             let completion = try await DirectTurnService.run(
                 messages: msgs, model: model, nativeTools: nativeTools,
@@ -330,6 +360,16 @@ extension ChatPanelView {
                 sessionID: sendSessionID, phases: phases, turn: turn, backgroundCommands: backgroundCommands,
                 userTimeline: userTimeline, historyCapture: preparedOrdinary?.capture
             ) { event in
+                // Host retry/status notices can precede authorization. Actual
+                // provider payloads require the same still-current admitted route.
+                let mayPublish = await MainActor.run {
+                    guard let routedWriterFence else { return true }
+                    switch event {
+                    case .retryWaiting, .notice, .console: return routedWriterFence.ownerCurrent()
+                    default: return routedWriterFence.currentAfterDispatch()
+                    }
+                }
+                guard mayPublish else { return }
                 // At requestStarted the ordinary H05 capture already started.
                 // The report now describes the actual frozen system, not the
                 // preliminary legacy contract used during context preparation.
@@ -366,7 +406,8 @@ extension ChatPanelView {
             userTimeline?.beginDelivery()
             let settled = await MainActor.run {
                 let durableTerminal = phases.committedOrdinaryTerminalState(for: turn)
-                guard phases.isActive(turn), !Task.isCancelled || durableTerminal != nil else { return false }
+                guard phases.isActive(turn), !Task.isCancelled || durableTerminal != nil,
+                      routedWriterFence?.currentAfterDispatch() != false else { return false }
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
                 let terminal: TurnPhase? = finishesTurn
                     ? (preparedOrdinary != nil && completion != .finalAnswer
@@ -398,6 +439,12 @@ extension ChatPanelView {
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: settled) }
         } catch {
             userTimeline?.beginDelivery()
+            if !Task.isCancelled, routedWriterFence?.ownerCurrent() == false {
+                // The presenter retires its own stale graph. Do not save a late
+                // provider payload or a new generic failure into another owner.
+                if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
+                return
+            }
             if pointFence?.physicallyStarted == false || editorialFence?.physicallyStarted == false {
                 ordinaryPreparationRefused = true
                 if let pointFence, !pointFence.physicallyStarted { retireUnsentPointGuidance(turn, input: pointGuidance) }
@@ -442,4 +489,20 @@ extension ChatPanelView {
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: false) }
         }
     }
+}
+
+/// The native writer fixture serves an explicitly scoped SSE script only.
+/// Never fall back through a global proxy/credential settings resolver.
+private struct RoutedWriterSyntheticNoFallback: DirectChatTransport {
+    /// - Input: requested fixture URL, headers and body.
+    /// - Output: nil; no fallback response.
+    /// - What: deny the synthetic writer fallback POST without performing I/O.
+    /// - Dependencies: DirectChatTransport contract only.
+    func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? { nil }
+
+    /// - Input: requested fixture URL and headers.
+    /// - Output: nil; no fallback response.
+    /// - What: deny the synthetic writer fallback GET without performing I/O.
+    /// - Dependencies: DirectChatTransport contract only.
+    func get(url: String, headers: [String: String]) async -> (Int, Data)? { nil }
 }
