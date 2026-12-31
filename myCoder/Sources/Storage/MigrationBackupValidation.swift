@@ -95,20 +95,29 @@ package enum MigrationBackupValidation {
         verifyStandalone(url, deadline: deadline, maximumBytes: nil, requireOrdinaryV16: true)
     }
 
+    /// - Input: canonical first pre-v18 backup and cooperative monotonic deadline.
+    /// - Output: true only for a structurally verified stamped v17 predecessor, without the new namespace.
+    /// - What: retain the no-follow read-only and quick-check guarantees; no repairs.
+    /// - Dependencies: verified ordinary and remote-target schema definitions.
+    static func canReuseRoutedV17Predecessor(_ url: URL, deadline: UInt64) -> Bool {
+        verifyStandalone(url, deadline: deadline, maximumBytes: nil, requireRoutedV17: true)
+    }
+
     /// - Input: candidate URL, monotonic deadline, optional size limit and numbered predecessor requirement.
     /// - Output: true if a complete structural check succeeds on the original file.
     /// - What: checks rollback mode, absence of sidecars and a read-only SQLite connection.
     /// - Dependencies: regularStamp, hasNoSidecars, verifySQLite.
     private static func verifyStandalone(_ url: URL, deadline: UInt64, maximumBytes: UInt64?,
                                          requireOrdinaryV14: Bool = false, requireOrdinaryV15: Bool = false,
-                                         requireOrdinaryV16: Bool = false) -> Bool {
+                                         requireOrdinaryV16: Bool = false, requireRoutedV17: Bool = false) -> Bool {
         guard DispatchTime.now().uptimeNanoseconds < deadline,
               isCanonicalFilePath(url), let before = regularStamp(url),
               before.bytes >= 100, maximumBytes.map({ before.bytes <= $0 }) ?? true,
               hasNoSidecars(url), readJournalHeader(url, expecting: before),
               verifySQLite(url, deadline: deadline, requireOrdinaryV14: requireOrdinaryV14,
                            requireOrdinaryV15: requireOrdinaryV15,
-                           requireOrdinaryV16: requireOrdinaryV16) else { return false }
+                           requireOrdinaryV16: requireOrdinaryV16,
+                           requireRoutedV17: requireRoutedV17) else { return false }
         return isCanonicalFilePath(url) && regularStamp(url) == before && hasNoSidecars(url)
             && DispatchTime.now().uptimeNanoseconds < deadline
     }
@@ -199,7 +208,8 @@ package enum MigrationBackupValidation {
     /// - What: uses a no-follow read-only connection; never checkpoints, repairs or migrates.
     /// - Dependencies: SQLite C API, DispatchTime, readScalar.
     private static func verifySQLite(_ url: URL, deadline: UInt64, requireOrdinaryV14: Bool,
-                                     requireOrdinaryV15: Bool, requireOrdinaryV16: Bool) -> Bool {
+                                     requireOrdinaryV15: Bool, requireOrdinaryV16: Bool,
+                                     requireRoutedV17: Bool) -> Bool {
         #if canImport(SQLite3) || canImport(SQLiteSwiftCSQLite)
         guard DispatchTime.now().uptimeNanoseconds < deadline else { return false }
         var db: OpaquePointer?
@@ -233,6 +243,7 @@ package enum MigrationBackupValidation {
                 } catch { return false }
             }
             if requireOrdinaryV16, !matchesOrdinaryV16Predecessor(db) { return false }
+            if requireRoutedV17, !matchesRoutedV17Predecessor(db) { return false }
             return readScalar(db, "PRAGMA quick_check(1)") == "ok"
         }
         #else
@@ -253,6 +264,25 @@ package enum MigrationBackupValidation {
             let wireSQL = try OrdinaryWireLedgerSchema.verifiedBackupSchemaSQL()
             let archiveSQL = try OrdinaryCompactionArchiveSchema.verifiedBackupSchemaSQL()
             return readScalar(db, wireSQL) == "1" && readScalar(db, archiveSQL) == "1"
+        } catch { return false }
+    }
+
+    /// - Input: same no-follow read-only SQLite backup connection.
+    /// - Output: true only when the exact v17 owner registry exists and v18 identity is absent.
+    /// - What: reject a wrong stamp, weakened owner definitions, or preinstalled new identity namespace.
+    /// - Dependencies: existing authoritative wire/archive/remote schema validators.
+    private static func matchesRoutedV17Predecessor(_ db: OpaquePointer) -> Bool {
+        guard readScalar(db, "SELECT COALESCE(MAX(version),0) FROM schema_version") == "17",
+              readScalar(db, "SELECT COUNT(*) FROM main.sqlite_schema WHERE name='routed_session_incarnation' OR name GLOB 'routed_session_incarnation_*'") == "0"
+        else { return false }
+        do {
+            let wireSQL = try OrdinaryWireLedgerSchema.verifiedBackupSchemaSQL()
+            let archiveSQL = try OrdinaryCompactionArchiveSchema.verifiedBackupSchemaSQL()
+            return readScalar(db, wireSQL) == "1" && readScalar(db, archiveSQL) == "1"
+                && readScalar(db, ProjectRemoteTargetSchema.verifiedBackupSchemaSQL()) == "1"
+                && readScalar(db, VersionedSkillCatalogSchema.verifiedBackupStructureSQL()) == "1"
+                && readScalar(db, VersionedSkillReferenceSchema.verifiedBackupStructureSQL()) == "1"
+                && readScalar(db, RoutedV17LibraryBackupSQL.ancillarySQL) == "1"
         } catch { return false }
     }
 

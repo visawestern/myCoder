@@ -38,11 +38,11 @@ extension DatabaseManager {
                 sessionUpdatedAt <- now
             ))
             guard updated == 1 else { throw SessionProjectBindingError.sessionNotSaved }
-            try connection.run(sessionRoutes.insert(or: .replace,
-                sessionRouteSessionId <- id,
-                sessionRouteProjectPath <- projectId,
-                sessionRouteUpdatedAt <- now
-            ))
+            // Preserve the original route identity when only revisiting it.
+            try connection.run("""
+                INSERT INTO main.session_routes(session_id,project_path,updated_at) VALUES(?,?,?)
+                ON CONFLICT(session_id) DO UPDATE SET project_path=excluded.project_path,updated_at=excluded.updated_at
+                """, id, projectId, now)
             guard connection.changes == 1 else { throw SessionProjectBindingError.routeNotSaved }
             binding = registered ? .registeredAndBound : .bound
         }

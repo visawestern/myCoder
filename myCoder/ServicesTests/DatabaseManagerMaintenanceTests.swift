@@ -109,12 +109,13 @@ struct DatabaseManagerMaintenanceTests {
     /// stamps/session_routes — эмулирует файл базы от старой сборки.
     private func makeOldShape(_ db: DatabaseManager, stamp: Int?) throws {
         let conn = try #require(db.db)
+        try RoutedSessionIncarnationSchema.dropForExplicitReset(on: conn)
         try conn.execute("DROP TABLE IF EXISTS sessions")
         try conn.execute("""
             CREATE TABLE sessions (
                 id TEXT PRIMARY KEY, project_id TEXT, title TEXT,
                 created_at INTEGER, updated_at INTEGER, directory TEXT,
-                agent_mode TEXT, is_archived INTEGER)
+                agent_mode TEXT, is_archived INTEGER, parent_session_id TEXT)
             """)
         try conn.execute("DROP TABLE IF EXISTS session_routes")
         try ProjectRemoteTargetSchema.dropForExplicitReset(on: conn)

@@ -56,7 +56,12 @@ struct RoutedGuidanceHumanOwnerTests {
         #expect(!(try db.isRoutedProjectRegistryCurrent(registry)))
         try sql.run("UPDATE sessions SET subagent_status=NULL WHERE id=?", session)
         #expect(try db.isRoutedGuidanceHumanCurrent(proof, rawPrompt: raw, allowsCompiledContext: true))
-        #expect(try db.isRoutedProjectRegistryCurrent(registry))
+        // Returning to the same visible owner cannot revive the retired routed
+        // authorization after route/archive/child ownership changes.
+        #expect(try !db.isRoutedProjectRegistryCurrent(registry))
+        let freshRegistry = try #require(try db.captureRoutedProjectRegistry(scope))
+        #expect(freshRegistry != registry)
+        #expect(try db.isRoutedProjectRegistryCurrent(freshRegistry))
         try db.insertMessage(id: "fixture-newer", sessionId: session, role: "user", content: "A newer human")
         try sql.run("UPDATE messages SET created_at=? WHERE id=?", proof.createdAtSeconds + 1, "fixture-newer")
         #expect(!((try db.isRoutedGuidanceHumanCurrent(proof, rawPrompt: raw, allowsCompiledContext: true))))

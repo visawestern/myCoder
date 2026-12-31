@@ -42,5 +42,6 @@ enum DatabaseStartupReadVerification {
         if schemaVersion >= 15 { try OrdinaryWireLedgerSchema.verify(on: db) }
         if schemaVersion >= 16 { try OrdinaryCompactionArchiveSchema.verify(on: db) }
         if schemaVersion >= 17 { try ProjectRemoteTargetSchema.verify(on: db) }
+        if schemaVersion >= 18 { try RoutedSessionIncarnationSchema.verify(on: db) }
     }
 }

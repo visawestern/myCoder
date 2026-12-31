@@ -83,6 +83,21 @@ enum VersionedSkillReferenceSchema {
               revision >= 0 else { throw Failure.invalidStructure("versioned_skill_catalog_revision") }
     }
 
+    /// - Input: fixed reference-table structure, trigger and index metadata.
+    /// - Output: one read-only scalar for the no-follow backup verifier.
+    /// - What: reuses startup's exact column and ownership expectations without reading note bodies.
+    /// - Dependencies: authoritative reference metadata and SQLite scalar queries.
+    static func verifiedBackupStructureSQL() -> String {
+        let tables = columns.map { table, expected in
+            RoutedV17LibraryBackupSQL.table(table, columns: expected)
+        }
+        let indexes = [("versioned_skill_reference_note_history", "versioned_skill_reference_note")]
+        return RoutedV17LibraryBackupSQL.scalar(tables
+            + RoutedV17LibraryBackupSQL.objects(triggerOwners, type: "trigger")
+            + RoutedV17LibraryBackupSQL.objects(indexes, type: "index")
+            + [RoutedV17LibraryBackupSQL.catalogRevision])
+    }
+
     /// - Input: the existing explicit test reset connection.
     /// - Output: new tables removed in dependency order.
     /// - What: never called by cache-only clearing or a note selection.

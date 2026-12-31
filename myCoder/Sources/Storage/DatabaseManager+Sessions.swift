@@ -381,11 +381,11 @@ extension DatabaseManager {
     package func setSessionRoute(sessionId: String, projectPath: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         let now = Int64(Date().timeIntervalSince1970)
-        try db.run(sessionRoutes.insert(or: .replace,
-            sessionRouteSessionId <- sessionId,
-            sessionRouteProjectPath <- projectPath,
-            sessionRouteUpdatedAt <- now
-        ))
+        // A same-path timestamp update is not a new route owner.
+        try db.run("""
+            INSERT INTO main.session_routes(session_id,project_path,updated_at) VALUES(?,?,?)
+            ON CONFLICT(session_id) DO UPDATE SET project_path=excluded.project_path,updated_at=excluded.updated_at
+            """, sessionId, projectPath, now)
     }
     
     /// Stored route for a session, or nil when the session was never routed

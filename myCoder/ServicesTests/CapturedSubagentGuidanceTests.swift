@@ -248,16 +248,30 @@ struct CapturedSubagentGuidanceTests {
         let fixture = try Fixture(root: root, prompt: "Research the project")
         let db = fixture.db, parent = fixture.registry, human = fixture.capture.parentHuman
         let sql = try #require(db.db)
-        let (child, witness) = try db.createCapturedGuidedSubagent(parent: parent, human: human,
+        let (routeChild, routeWitness) = try db.createCapturedGuidedSubagent(parent: parent, human: human,
             title: "synthetic", assignment: "Actual parent model task")
+        try db.appendCapturedGuidedSubagentReply("First real round", to: routeWitness)
+        let routeOriginal = fixture.bridge.loadMessages(sessionId: routeChild.id).map(\.content)
+        try db.setSessionRoute(sessionId: parent.owner.sessionID, projectPath: root.appendingPathComponent("foreign").path)
+        #expect(!(try db.isCapturedGuidedSubagentCurrent(routeWitness)))
+        #expect(throws: OrdinaryStoredHistoryReadError.self) { try db.appendCapturedGuidedSubagentReply("Wrong route", to: routeWitness) }
+        #expect(throws: OrdinaryStoredHistoryReadError.self) { try db.settleCapturedGuidedSubagent(routeWitness, failed: false) }
+        #expect(fixture.bridge.loadMessages(sessionId: routeChild.id).map(\.content) == routeOriginal)
+        try db.setSessionRoute(sessionId: parent.owner.sessionID, projectPath: root.path)
+        #expect(try !db.isCapturedGuidedSubagentCurrent(routeWitness))
+        #expect(throws: OrdinaryStoredHistoryReadError.self) { try db.appendCapturedGuidedSubagentReply("Restored stale route", to: routeWitness) }
+        #expect(fixture.bridge.loadMessages(sessionId: routeChild.id).map(\.content) == routeOriginal)
+        let freshScope = try db.readOrdinaryHistoryScope(sessionID: parent.owner.sessionID,
+            expectedDirectory: root.path, expectedGeneration: parent.storage.generation)
+        let freshParent = try #require(try db.captureRoutedProjectRegistry(freshScope))
+        #expect(freshParent != parent)
+        #expect(try db.isRoutedProjectRegistryCurrent(freshParent))
+        // Independently exercise the existing human/lineage/child guards using
+        // a newly admitted parent instead of resurrecting the retired route.
+        let (child, witness) = try db.createCapturedGuidedSubagent(parent: freshParent, human: human,
+            title: "Fresh synthetic child", assignment: "Actual parent model task")
         try db.appendCapturedGuidedSubagentReply("First real round", to: witness)
         let original = fixture.bridge.loadMessages(sessionId: child.id).map(\.content)
-        try db.setSessionRoute(sessionId: parent.owner.sessionID, projectPath: root.appendingPathComponent("foreign").path)
-        #expect(!(try db.isCapturedGuidedSubagentCurrent(witness)))
-        #expect(throws: OrdinaryStoredHistoryReadError.self) { try db.appendCapturedGuidedSubagentReply("Wrong route", to: witness) }
-        #expect(throws: OrdinaryStoredHistoryReadError.self) { try db.settleCapturedGuidedSubagent(witness, failed: false) }
-        #expect(fixture.bridge.loadMessages(sessionId: child.id).map(\.content) == original)
-        try db.setSessionRoute(sessionId: parent.owner.sessionID, projectPath: root.path)
         try sql.run("UPDATE message_parts SET content=? WHERE message_id=? AND type='text'", "Changed display",
             fixture.scope.owner.taskID.uuidString)
         #expect(!(try db.isCapturedGuidedSubagentCurrent(witness)))
@@ -284,8 +298,8 @@ struct CapturedSubagentGuidanceTests {
         #expect(throws: OrdinaryStoredHistoryReadError.self) { try db.settleCapturedGuidedSubagent(witness, failed: false) }
         #expect(fixture.bridge.loadMessages(sessionId: child.id).isEmpty)
         #expect(fixture.bridge.loadChildSessions(parentID: parent.owner.sessionID,
-            projectKey: parent.owner.storedProjectID).first?.subagentStatus == "running")
-        let (next, nextWitness) = try db.createCapturedGuidedSubagent(parent: parent, human: human,
+            projectKey: parent.owner.storedProjectID).first(where: { $0.id == child.id })?.subagentStatus == "running")
+        let (next, nextWitness) = try db.createCapturedGuidedSubagent(parent: freshParent, human: human,
             title: "Own child", assignment: "Next actual model task")
         try db.appendCapturedGuidedSubagentReply("Completed actual round", to: nextWitness)
         try db.settleCapturedGuidedSubagent(nextWitness, failed: false)

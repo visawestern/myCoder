@@ -44,6 +44,7 @@ struct VersionedSkillReferenceSchemaTests {
             try sql.execute("DROP TABLE main.versioned_skill_shelf_hidden")
             try sql.execute("DROP TABLE main.versioned_skill_shelf_state")
             try sql.execute("DROP TABLE IF EXISTS main.personal_skill_note")
+            try RoutedSessionIncarnationSchema.dropForExplicitReset(on: sql)
             try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>11")
             try sql.run("INSERT INTO schema_version(version,migrated_at) VALUES(11,1704067200)")

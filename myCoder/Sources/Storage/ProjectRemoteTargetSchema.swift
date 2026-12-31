@@ -232,6 +232,39 @@ enum ProjectRemoteTargetSchema {
         return .init(epoch: epoch, ownerRevision: revision)
     }
 
+    /// - Input: none; literal schema definitions and one registry state row.
+    /// - Output: one scalar statement for the existing no-follow raw SQLite backup verifier.
+    /// - What: verify the complete reserved namespace and canonical epoch without opening or altering it.
+    /// - Dependencies: exact DDL and SQL literal quoting.
+    static func verifiedBackupSchemaSQL() -> String {
+        let match = definitions.map { definition in
+            "(name=\(sqlLiteral(definition.name)) AND type=\(sqlLiteral(definition.type)) "
+            + "AND tbl_name=\(sqlLiteral(definition.owner)) AND CAST(sql AS BLOB)=CAST(\(sqlLiteral(definition.sql)) AS BLOB))"
+        }.joined(separator: " OR ")
+        return """
+            SELECT CASE WHEN
+              (SELECT COUNT(*) FROM main.sqlite_schema WHERE name='project_remote_target'
+                OR name GLOB 'project_remote_target_*' OR (tbl_name IN ('project_remote_target','project_remote_target_state')
+                    AND type IN ('trigger','index') AND sql IS NOT NULL))=\(definitions.count)
+              AND (SELECT COUNT(*) FROM main.sqlite_schema WHERE \(match))=\(definitions.count)
+              AND (SELECT COUNT(*) FROM main.project_remote_target_state)=1
+              AND (SELECT COUNT(*) FROM main.project_remote_target_state WHERE id=1 AND typeof(epoch)='text'
+                AND length(epoch)=36 AND substr(epoch,9,1)='-' AND substr(epoch,14,1)='-'
+                AND substr(epoch,19,1)='-' AND substr(epoch,24,1)='-'
+                AND length(replace(epoch,'-',''))=32 AND replace(epoch,'-','') NOT GLOB '*[^0-9A-F]*'
+                AND typeof(owner_revision)='integer' AND owner_revision>=0)=1
+            THEN 1 ELSE 0 END
+            """
+    }
+
+    /// - Input: fixed schema definition text, never arbitrary model or file data.
+    /// - Output: SQLite literal including exact quote escaping.
+    /// - What: preserve original authoritative SQL definition bytes in backup comparison.
+    /// - Dependencies: SQL single-quote literal syntax.
+    private static func sqlLiteral(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "''") + "'"
+    }
+
     /// - Input: explicitly reset synthetic or future authorized full-reset database.
     /// - Output: removed registry schema, including no reusable incarnation.
     /// - What: remove only this namespace, in dependency order.

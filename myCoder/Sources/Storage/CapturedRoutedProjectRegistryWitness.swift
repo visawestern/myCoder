@@ -7,8 +7,8 @@ package struct CapturedRoutedProjectRegistryWitness: Equatable, Sendable {
     package let owner: OrdinaryStoredHistoryOwner
     package let storage: LocalCommandStorageStamp
     fileprivate let manager: ObjectIdentifier
-    fileprivate let projectRowID: Int64
-    fileprivate let sessionRowID: Int64
+    fileprivate let sessionIncarnation: Int64
+    fileprivate let projectCreatedAt: Int64
     fileprivate let stableID: Data
 }
 
@@ -19,15 +19,17 @@ extension DatabaseManager {
     /// - Dependencies: prepared SQLite snapshot and binary owner/session/project keys.
     package func captureRoutedProjectRegistry(_ scope: OrdinaryStoredHistoryScope) throws
         -> CapturedRoutedProjectRegistryWitness? {
-        guard let connection = db, localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation)
-                  == scope.storage else { return nil }
-        var result: CapturedRoutedProjectRegistryWitness?
-        try connection.transaction(.deferred) {
-            result = try routedRegistryWitness(scope, on: connection)
+        try lifecycleLock.withLock {
+            guard let connection = db, localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation)
+                      == scope.storage else { return nil }
+            var result: CapturedRoutedProjectRegistryWitness?
+            try connection.transaction(.deferred) {
+                result = try routedRegistryWitness(scope, on: connection)
+            }
+            guard localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation)
+                    == scope.storage else { return nil }
+            return result
         }
-        guard localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation)
-                == scope.storage else { return nil }
-        return result
     }
 
     /// - Input: exact owner and caller's retained transaction connection.
@@ -42,9 +44,11 @@ extension DatabaseManager {
               localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation) == scope.storage,
               try PassiveVisualHistorySQL.ownsSession(connection, sessionID: owner.sessionID, projectRoot: root, directory: root)
         else { return nil }
+        try RoutedSessionIncarnationSchema.verifyMetadata(on: connection)
         let rows = try SQLiteSafeQuery.rows(connection.prepare("""
-            SELECT p.rowid,s.rowid,CAST(p.stable_id AS BLOB)
+            SELECT i.incarnation,p.created_at,CAST(p.stable_id AS BLOB)
             FROM main.sessions s JOIN main.projects p ON p.id=s.project_id COLLATE BINARY
+            JOIN main.routed_session_incarnation i ON i.session_id=CAST(s.id AS BLOB)
             WHERE s.id=? COLLATE BINARY AND s.project_id=? COLLATE BINARY
               AND s.directory=? COLLATE BINARY AND p.path=? COLLATE BINARY
               AND typeof(s.is_archived)='integer' AND s.is_archived=0 AND p.archived_at IS NULL
@@ -55,11 +59,11 @@ extension DatabaseManager {
             LIMIT 2
             """, owner.sessionID, owner.storedProjectID, root, root))
         guard rows.count == 1, let row = rows.first, row.count == 3,
-              let project = row[0] as? Int64, project > 0, let session = row[1] as? Int64, session > 0,
+              let session = row[0] as? Int64, session > 0, let projectCreation = row[1] as? Int64,
               let bytes = row[2] as? Blob, String(bytes: bytes.bytes, encoding: .utf8) != nil,
               !bytes.bytes.contains(0) else { return nil }
         return .init(owner: owner, storage: scope.storage, manager: ObjectIdentifier(self),
-            projectRowID: project, sessionRowID: session, stableID: Data(bytes.bytes))
+            sessionIncarnation: session, projectCreatedAt: projectCreation, stableID: Data(bytes.bytes))
     }
 
     /// - Input: original registry and the already-open caller transaction.

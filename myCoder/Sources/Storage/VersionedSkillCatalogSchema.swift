@@ -89,6 +89,25 @@ enum VersionedSkillCatalogSchema {
         _ = try db.scalar("SELECT rowid FROM versioned_skill_search WHERE versioned_skill_search MATCH ? LIMIT 1", token)
     }
 
+    /// - Input: fixed catalog structure and metadata-only FTS token.
+    /// - Output: one read-only scalar used by the no-follow backup verifier.
+    /// - What: checks the same ordered columns, owners, revision and search capability as startup.
+    /// - Dependencies: authoritative catalog metadata and SQLite scalar queries.
+    static func verifiedBackupStructureSQL() -> String {
+        let tables = columns.map { table, expected in
+            RoutedV17LibraryBackupSQL.table(table, columns: expected,
+                kind: table == "versioned_skill_search" ? "virtual" : "table")
+        }
+        let indexes = [("versioned_skill_edition_history", "versioned_skill_edition"),
+                       ("versioned_skill_verification_edition", "versioned_skill_verification")]
+        let token = "mycoderv18backup" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        return RoutedV17LibraryBackupSQL.scalar(tables
+            + RoutedV17LibraryBackupSQL.objects(triggerOwners, type: "trigger")
+            + RoutedV17LibraryBackupSQL.objects(indexes, type: "index")
+            + [RoutedV17LibraryBackupSQL.catalogRevision,
+               "(SELECT COUNT(*) FROM (SELECT rowid FROM versioned_skill_search WHERE versioned_skill_search MATCH '\(token)' LIMIT 1)) IN (0,1)"])
+    }
+
     /// - Input: the existing explicit test database reset connection.
     /// - Output: the catalog objects removed in dependency order.
     /// - What: never used by cache-only clearing or an ordinary import.

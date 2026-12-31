@@ -115,6 +115,7 @@ struct OrdinaryCompactionMigrationTests {
         do {
             let sql = try #require(db.db)
             before = try raw(sql)
+            try RoutedSessionIncarnationSchema.dropForExplicitReset(on: sql)
             try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>16")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(16,1704067200)")
@@ -156,6 +157,7 @@ struct OrdinaryCompactionMigrationTests {
 
     private func downgradeFixtureToV15(_ sql: Connection) throws {
         try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
+        try RoutedSessionIncarnationSchema.dropForExplicitReset(on: sql)
         try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
         try sql.run("DELETE FROM schema_version WHERE version>15")
         try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(15,1704067200)")

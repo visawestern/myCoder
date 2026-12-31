@@ -302,6 +302,7 @@ struct OrdinaryCompactionJournalTests {
             before = try rawRows(sql)
             ledgerBefore = try ledgerRows(sql)
             try OrdinaryCompactionArchiveSchema.dropForExplicitReset(on: sql)
+            try RoutedSessionIncarnationSchema.dropForExplicitReset(on: sql)
             try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
             try sql.run("DELETE FROM schema_version WHERE version>15")
             try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(15,1704067200)")

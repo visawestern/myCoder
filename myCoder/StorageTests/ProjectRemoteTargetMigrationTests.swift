@@ -13,12 +13,12 @@ struct ProjectRemoteTargetMigrationTests {
         let db = DatabaseManager.createInMemory()
         let sql = try #require(db.db)
         #expect(db.startupReadReceipt != nil)
-        #expect(try version(sql) == 17)
+        #expect(try version(sql) == Int64(DatabaseManager.schemaVersion))
         try seed(db)
         #expect(try namespaceRows(sql) == 9)
         #expect(try sql.scalar("SELECT COUNT(*) FROM project_remote_target") as? Int64 == 0)
         #expect(try Schema.verifiedStamp(on: sql).ownerRevision == 1)
-        try DatabaseStartupReadVerification.verify(sql, schemaVersion: 17)
+        try DatabaseStartupReadVerification.verify(sql, schemaVersion: DatabaseManager.schemaVersion)
     }
 
     @Test("Actual isolated v16 migrates with verified v16 backup; raw history and Git remote unchanged")
@@ -173,7 +173,7 @@ struct ProjectRemoteTargetMigrationTests {
         db.reopenAfterReset()
         #expect(db.startupReadReceipt == nil)
         let sql = try #require(db.db)
-        #expect(try version(sql) == 17)
+        #expect(try version(sql) == Int64(DatabaseManager.schemaVersion))
         #expect(try namespaceRows(sql) == 8)
         #expect(try raw(sql) == before)
     }
@@ -229,9 +229,9 @@ struct ProjectRemoteTargetMigrationTests {
         // structural verification, never a claim that this backup contains B.
         try #require(db.startupReadReceipt != nil)
         let sql = try #require(db.db)
-        #expect(try version(sql) == 17)
+        #expect(try version(sql) == Int64(DatabaseManager.schemaVersion))
         #expect(try namespaceRows(sql) == 9)
-        try DatabaseStartupReadVerification.verify(sql, schemaVersion: 17)
+        try DatabaseStartupReadVerification.verify(sql, schemaVersion: DatabaseManager.schemaVersion)
         #expect(try sql.scalar("SELECT COUNT(*) FROM project_remote_target") as? Int64 == 0)
         #expect(try raw(sql) == current)
         #expect(try Data(contentsOf: backup) == backupBytes)
@@ -263,9 +263,10 @@ struct ProjectRemoteTargetMigrationTests {
         // Current v17 prerequisite checks v15/v16, not all older stores. This
         // characterization is not an endorsement of claiming full predecessor
         // validity. If the migration contract is deliberately tightened later,
-        // expect version16/no namespace instead; never weaken receipt refusal.
+        // v18 now refuses this damaged v17 predecessor before its own installation.
         #expect(try version(sql) == 17)
         #expect(try namespaceRows(sql) == 9)
+        try RoutedSessionIncarnationSchema.requireUninstalled(on: sql)
         _ = try Schema.verify(on: sql)
         #expect(throws: (any Error).self) {
             try DatabaseStartupReadVerification.verify(sql, schemaVersion: 17)
@@ -294,6 +295,7 @@ struct ProjectRemoteTargetMigrationTests {
     private func downgrade(_ db: DatabaseManager) throws -> [Data] {
         try seed(db)
         let sql = try #require(db.db)
+        try RoutedSessionIncarnationSchema.dropForExplicitReset(on: sql)
         try Schema.dropForExplicitReset(on: sql)
         try sql.run("DELETE FROM schema_version WHERE version>16")
         try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(16,1704067200)")
@@ -335,8 +337,8 @@ struct ProjectRemoteTargetMigrationTests {
     private func assertSuccess(_ db: DatabaseManager, backup: URL, before: [Data]) throws {
         #expect(db.startupReadReceipt != nil)
         let sql = try #require(db.db)
-        #expect(try version(sql) == 17)
-        try DatabaseStartupReadVerification.verify(sql, schemaVersion: 17)
+        #expect(try version(sql) == Int64(DatabaseManager.schemaVersion))
+        try DatabaseStartupReadVerification.verify(sql, schemaVersion: DatabaseManager.schemaVersion)
         #expect(try sql.scalar("SELECT COUNT(*) FROM project_remote_target") as? Int64 == 0)
         #expect(try raw(sql) == before)
         let previous = try Connection(backup.path, readonly: true)

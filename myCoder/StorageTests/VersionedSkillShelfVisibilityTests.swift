@@ -150,6 +150,7 @@ struct VersionedSkillShelfVisibilityTests {
         let sql = try #require(db.db)
         try sql.execute("DROP TABLE main.versioned_skill_shelf_hidden")
         try sql.execute("DROP TABLE main.versioned_skill_shelf_state")
+        try RoutedSessionIncarnationSchema.dropForExplicitReset(on: sql)
         try ProjectRemoteTargetSchema.dropForExplicitReset(on: sql)
         try sql.run("DELETE FROM schema_version WHERE version>13")
         try sql.run("INSERT OR IGNORE INTO schema_version(version,migrated_at) VALUES(13,1704067200)")

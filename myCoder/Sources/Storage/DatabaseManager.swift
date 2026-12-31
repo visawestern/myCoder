@@ -38,7 +38,7 @@ package final class DatabaseManager: @unchecked Sendable {
     package static let shared = DatabaseManager()
     
     /// Current schema version — increment when tables change
-    package static let schemaVersion: Int = 17
+    package static let schemaVersion: Int = 18
 
     /// Охраняет `connectionStorage` и подтверждение именно этой связи.
     /// Без замка чтение `db` в одном потоке и
