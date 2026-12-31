@@ -20,8 +20,9 @@ extension ChatPanelView {
         includeGuide: Bool? = nil, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
         queuedAdmission: QueuedDirectUserAdmission? = nil,
         composerGuidance: ComposerTaskGuidanceCapture? = nil,
-        serveOrchestrator: LegacyServeOrchestratorIntake? = nil
+        serveOrchestrator: LegacyServeOrchestratorIntake? = nil, composerLaunch: ComposerLaunchReceipt? = nil
     ) async {
+        guard composerLaunch?.current(self) != false else { return }
         let slot = RoutedComposerGuidanceSlot.current
         let routedCapture = slot?.reserve(prompt: text, sessionID: explicitSessionID) == true ? slot : nil
         let promptLanguage = appState.appLanguage
@@ -35,7 +36,7 @@ extension ChatPanelView {
             retryPlan: retryPlan,
             existingUserMessageID: existingUserMessageID,
             explicitSessionID: explicitSessionID, capturedPredecessor: capturedPredecessor,
-            queuedAdmission: queuedAdmission, composerGuidance: composerGuidance, serveOrchestrator: serveOrchestrator
+            queuedAdmission: queuedAdmission, composerGuidance: composerGuidance, serveOrchestrator: serveOrchestrator, composerLaunch: composerLaunch
         ) else {
             if Task.isCancelled {
                 await recordDirectTiming(directTimeline, sessionID: explicitSessionID ?? retryPlan?.sessionID, completed: false)

@@ -51,8 +51,9 @@ extension ChatPanelView {
     package func prepareSessionBeforeAppending(
         route: SendRoute,
         title: String,
-        sessionID: String?
+        sessionID: String?, composerLaunch: ComposerLaunchReceipt? = nil
     ) async -> String? {
+        guard composerLaunch?.current(self) != false else { return nil }
         // The send targets the session captured when it was requested, not
         // whatever chat happens to be visible after the preparation awaits.
         if let sessionID {
@@ -61,9 +62,15 @@ extension ChatPanelView {
 
         if case .mimoServe = route {
             do {
-                let remote = try await appState.mimoClient.createSession(title: String(title.prefix(50)))
+                let client = composerLaunch?.mimoClient ?? appState.mimoClient
+                let remote = try await client.createSession(title: String(title.prefix(50)))
+                guard composerLaunch?.current(self) != false else { return nil }
+                if let composerLaunch {
+                    return try composerLaunch.createFreshSession(self, id: remote.id, title: remote.title)
+                }
+                let bridge = DatabaseBridge.shared
                 if let workspace = appState.selectedWorkspace {
-                    DatabaseBridge.shared.createSession(
+                    bridge.createSession(
                         id: remote.id,
                         projectId: workspace.path,
                         title: remote.title,
@@ -81,7 +88,7 @@ extension ChatPanelView {
                     // live in the global DB under the server session id.
                     // Persist it as standalone so it survives and shows in
                     // the Chats group like every other workspace-less chat.
-                    DatabaseBridge.shared.createSession(
+                    bridge.createSession(
                         id: remote.id,
                         projectId: ChatSession.standaloneProjectKey,
                         title: remote.title,
@@ -104,6 +111,12 @@ extension ChatPanelView {
             }
         }
 
+        if let composerLaunch {
+            do {
+                let sessionTitle = ChatTitleLogic.title(for: title, existingTitles: appState.sessions.map(\.title))
+                return try composerLaunch.createFreshSession(self, id: UUID().uuidString, title: sessionTitle)
+            } catch { return nil }
+        }
         return appState.createLocalSessionForSend(title: title)
     }
 
@@ -141,6 +154,8 @@ extension ChatPanelView {
             files: attachmentStore.attachedFiles
         ) else { return .refused }
 
+        let originalDraft = ComposerDraftSnapshot(text: messageText, files: attachmentStore.attachedFiles,
+            images: attachmentStore.attachedImages)
         let isPlainComposerRequest = !messageText.hasPrefix("/")
         // Slash command interception (plan Раздел 5 Блок 3 п.30). Commands that
         // don't map to plain text are handled locally and short-circuit the send;
@@ -221,7 +236,7 @@ extension ChatPanelView {
         }
         // A send is already preparing its context; a second one would race
         // with it. The composer keeps the text and the input bar says why.
-        guard !appState.isCompilingContext else { return .busy }
+        guard !appState.isCompilingContext, pendingComposerLaunch == nil else { return .busy }
         // A retired ordinary Stop may still be saving a physically started
         // action. Keep the composer draft intact until that attempt settles.
         guard appState.isLoading || admitSettledOrdinaryPredecessor(sessionID: targetSessionID) else { return .busy }
@@ -279,7 +294,6 @@ extension ChatPanelView {
         }
         let text = messageText
         let includeGuide = pointGuideDraft.map { $0.includes(override: pointGuidePreferenceOverride) }
-        pointGuidePreferenceOverride = nil
         let files = attachmentStore.attachedFiles
         let images = attachmentStore.attachedImages
         // Capture only a genuine user origin before draft clear or detached work.
@@ -291,12 +305,12 @@ extension ChatPanelView {
         let serveOrchestrator = LegacyServeOrchestratorIntake.capture(view: self, origin: origin,
             wasLoading: wasLoading, plainRequest: isPlainComposerRequest, predecessor: predecessor,
             sessionID: targetSessionID, reservation: reservation, prompt: text, files: files, images: images)
-        messageText = ""
-        clearDraft()
-        attachmentStore.clear()
-        restoreStashedDraftIfNeeded()
-
         if wasLoading {
+            pointGuidePreferenceOverride = nil
+            messageText = ""
+            clearDraft()
+            attachmentStore.clear()
+            restoreStashedDraftIfNeeded()
             let sessionID = messageStore.currentSessionID ?? appState.selectedSession?.id ?? ""
             if ExpectedTaskIntakeLogic.shouldCreateExpectedTask(
                 isLoading: true, mode: appState.effectiveContextMode) {
@@ -326,6 +340,23 @@ extension ChatPanelView {
         // Capture the target chat now: the task may start after the user has
         // already switched to another chat.
         guard let reservation else { return .busy }
+        let payload = ComposerDraftSnapshot(text: text, files: files, images: images)
+        guard let launch = ComposerLaunchReceipt(panel: self, sessionID: targetSessionID,
+            predecessor: predecessor, token: reservation, input: payload, originalDraft: originalDraft) else {
+            environment.workspaceActivity.release(targetSessionID, token: reservation)
+            messageText = originalDraft.text
+            appState.shellActionNotice = L.t("The original chat or model changed. The draft was not sent.")
+            appState.shellActionNoticeTone = .warning
+            return .refused
+        }
+        pendingComposerLaunch = launch
+        // Keep the originating saved draft durable while the actor handoff is pending.
+        if let targetSessionID, !composerHoldsQueuedMessage,
+           WorkspaceSceneSelectionScope.sameBytes(targetSessionID, draftComposerSessionID),
+           environment.drafts.hasExplicitDatabaseOwner(appState.databaseBridge.db) {
+            environment.drafts.save(sessionID: targetSessionID, text: originalDraft.text,
+                images: originalDraft.images, files: originalDraft.files)
+        }
         // Run the whole turn off the main actor so the UI never freezes while
         // the model/tools work (user directive 2026-10-30: интерфейс не
         // блокируется при отправке). UI updates inside hop back to main via
@@ -339,12 +370,13 @@ extension ChatPanelView {
                     await sendDirectly(text: captured.text, files: captured.files, images: captured.images,
                                        sessionID: captured.sessionID, includeGuide: captured.includeGuide,
                                        capturedPredecessor: predecessor, predecessorWasCaptured: true,
-                                       composerGuidance: captured.taskGuidance, serveOrchestrator: serveOrchestrator)
+                                       composerGuidance: captured.taskGuidance, serveOrchestrator: serveOrchestrator, composerLaunch: launch)
                 }
             }
             await environment.workspaceActivity.release(targetSessionID, token: reservation)
             await MainActor.run {
-                if !appState.isLoading, isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: targetSessionID) {
+                launch.finish(self)
+                if launch.committed, !appState.isLoading, isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: targetSessionID) {
                     messageQueue.processNext()
                 }
             }

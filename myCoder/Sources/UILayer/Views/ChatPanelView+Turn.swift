@@ -28,11 +28,19 @@ extension ChatPanelView {
         queuedAdmission: QueuedDirectUserAdmission? = nil,
         capturedPredecessor: OrdinaryStoredHistoryScope? = nil, predecessorWasCaptured: Bool = false,
         composerGuidance: ComposerTaskGuidanceCapture? = nil,
-        serveOrchestrator: LegacyServeOrchestratorIntake? = nil
+        serveOrchestrator: LegacyServeOrchestratorIntake? = nil, composerLaunch: ComposerLaunchReceipt? = nil
     ) async {
         guard !Task.isCancelled else { return }
         let gateSessionID = predecessorWasCaptured ? explicitSessionID
             : explicitSessionID ?? retryPlan?.sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id
+        let initialHuman = retryPlan == nil && retryTurn == nil && retryCount == 0
+            && existingUserMessageID == nil && queuedAdmission == nil && queuedSince == nil
+            && retryTimeline == nil && agentModeOverride == nil && qualityGateDepth == 0 && goalVerifyDepth == 0
+        if let composerLaunch {
+            guard initialHuman, predecessorWasCaptured,
+                  composerLaunch.claim(panel: self, text: text, files: files, images: images, sessionID: gateSessionID)
+            else { return }
+        }
         let activity = appState.environment.workspaceActivity
         guard appState.canModifyWorkspaceChat(gateSessionID),
               let reservation = activity.reserve(gateSessionID, for: appState.environment.turnPhases) else { return }
@@ -51,7 +59,7 @@ extension ChatPanelView {
         }
         defer {
             activity.release(gateSessionID, token: reservation)
-            if !appState.isLoading, isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: gateSessionID) {
+            if composerLaunch?.committed != false, !appState.isLoading, isSettledOrdinaryPredecessorCurrent(predecessor, sessionID: gateSessionID) {
                 messageQueue.processNext()
             }
         }
@@ -68,9 +76,6 @@ extension ChatPanelView {
                 return true
             }
         } else { markQueuedAdmission = nil }
-        let initialHuman = retryPlan == nil && retryTurn == nil && retryCount == 0
-            && existingUserMessageID == nil && queuedAdmission == nil && queuedSince == nil
-            && retryTimeline == nil && agentModeOverride == nil && qualityGateDepth == 0 && goalVerifyDepth == 0
         let initialComposerGuidance = initialHuman ? composerGuidance : nil
         let reviewContextMode = predecessor.flatMap { captureLegacyQualityContextMode(predecessor: $0) }
         let reviewAgentMode = appState.agentMode
@@ -88,13 +93,13 @@ extension ChatPanelView {
                 queuedSince: queuedSince,
                 retryTimeline: retryTimeline,
                 includeGuide: includeGuide, capturedPredecessor: predecessor, queuedAdmission: markQueuedAdmission,
-                composerGuidance: initialComposerGuidance, serveOrchestrator: initialHuman ? serveOrchestrator : nil
+                composerGuidance: initialComposerGuidance, serveOrchestrator: initialHuman ? serveOrchestrator : nil, composerLaunch: composerLaunch
             )
         }
         // Цель в оркестраторе создаётся только по явному запросу в задаче
         // (owner report 2026-12-07): обычное задание цель не плодит. План
         // существующей активной цели при этом достраивается при пустом плане.
-        guard !Task.isCancelled, queuedWasAdmitted else { return }
+        guard !Task.isCancelled, queuedWasAdmitted, composerLaunch?.committed != false else { return }
         await persistOrdinaryCompletionLineage(candidate)
         let goalOwner = captureLegacyGoalReviewOwner(candidate, sessionID: gateSessionID, predecessor: predecessor,
             contextMode: reviewContextMode, agentMode: reviewAgentMode, bridge: reviewBridge)

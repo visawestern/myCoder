@@ -21,15 +21,20 @@ extension ChatPanelView {
         explicitSessionID: String?, capturedPredecessor: OrdinaryStoredHistoryScope? = nil,
         queuedAdmission: QueuedDirectUserAdmission? = nil,
         composerGuidance: ComposerTaskGuidanceCapture? = nil,
-        serveOrchestrator: LegacyServeOrchestratorIntake? = nil
+        serveOrchestrator: LegacyServeOrchestratorIntake? = nil, composerLaunch: ComposerLaunchReceipt? = nil
     ) async -> DirectSendPreparationResult? {
+        if let composerLaunch {
+            guard retryPlan == nil, agentModeOverride == nil, existingUserMessageID == nil,
+                  queuedAdmission == nil, composerLaunch.current(self) else { return nil }
+        }
         if let retryPlan {
             guard let retryOwner = LegacyServeRetryOwner.current,
                   retryOwner.admits(retryPlan, panel: self, agentModeOverride: agentModeOverride) else { return nil }
         }
         let collectionMode = appState.effectiveContextMode
-        let browserPanelAtAdmission = retryPlan == nil
-            ? appState.webBrowserCast.config : LegacyServeRetryOwner.current?.source.browserPanelAtAdmission
+        let browserPanelAtAdmission = composerLaunch == nil
+            ? (retryPlan == nil ? appState.webBrowserCast.config : LegacyServeRetryOwner.current?.source.browserPanelAtAdmission)
+            : composerLaunch?.browserPanel
         // An unsaved send has no persisted project witness yet. Do not grant
         // its later browser key if remote session creation switched projects.
         let unsavedBrowserProjectAtAdmission: String? = explicitSessionID == nil
@@ -45,7 +50,7 @@ extension ChatPanelView {
             localProviderIDs: appState.localProviderIDs,
             serverProviderIDs: appState.serverProviders.map(\.id)
         ) {
-            if retryPlan != nil { return nil }
+            if retryPlan != nil || composerLaunch != nil { return nil }
             if queuedAdmission != nil {
                 appState.shellActionNotice = error
                 appState.shellActionNoticeTone = .warning
@@ -83,7 +88,7 @@ extension ChatPanelView {
             providerID: sendOptions.providerID,
             effectiveModelID: capturedModelID
         ) {
-            if retryPlan != nil { return nil }
+            if retryPlan != nil || composerLaunch != nil { return nil }
             if queuedAdmission != nil {
                 appState.shellActionNotice = error
                 appState.shellActionNoticeTone = .warning
@@ -103,7 +108,7 @@ extension ChatPanelView {
         }
 
         let localProviders = LocalProviderLogic.load(defaults: appState.defaults)
-        let route = SendRouteResolver.route(
+        let route = composerLaunch?.route ?? SendRouteResolver.route(
             selectedProviderID: capturedProviderID,
             selectedModel: capturedModelID,
             serverConnected: appState.serverConnected,
@@ -154,6 +159,7 @@ extension ChatPanelView {
         )
         // C2: папка инструментов — чата хода, не видимого чата.
         let capturedToolRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: turnSessionID) }
+        guard composerLaunch?.current(self) != false else { return nil }
         // The context-assembly log opens with the user's own request; every
         // later action is recorded against it (user directive 2026-11-07).
         // It belongs to the chat that started the turn (C1), so it opens only
@@ -174,11 +180,13 @@ extension ChatPanelView {
             stopSupersededLegacyCompaction(sessionID: turnSessionID)
         } else {
             await awaitModelSwitchCompactionIfNeeded()
+            guard composerLaunch?.current(self) != false else { return nil }
             guard isSettledOrdinaryPredecessorCurrent(initialPredecessor, sessionID: turnSessionID) else {
                 reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
                 return nil
             }
             if collectionMode == .normal { await autoCompactIfNeeded(route: route, sessionID: turnSessionID) }
+            guard composerLaunch?.current(self) != false else { return nil }
         }
         let priorWork = await MainActor.run { () -> (attached: [FileInfo], focus: [String]) in
             guard collectionMode == .normal, !ordinaryDirect else { return ([], []) }
@@ -215,11 +223,13 @@ extension ChatPanelView {
         // создаём/выбираем сессию (запись в БД + сайдбар), открываем её и
         // пишем в чат отправленное сообщение. Сборка контекста и вызов
         // модели происходят ПОТОМ (user directive 2026-10-30).
+        guard composerLaunch?.current(self) != false else { return nil }
         let earlyPreparedSessionID = await prepareSessionBeforeAppending(
             route: route,
             title: text,
-            sessionID: turnSessionID
+            sessionID: turnSessionID, composerLaunch: composerLaunch
         )
+        guard composerLaunch?.current(self) != false else { return nil }
         let sendSessionID = earlyPreparedSessionID ?? turnSessionID
         guard sendSessionID != nil else {
             reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
@@ -238,12 +248,14 @@ extension ChatPanelView {
             reportHeldOrdinaryPredecessor(error)
             return nil
         }
+        guard composerLaunch?.acceptsPreparedOwner(predecessorScope) != false else { return nil }
         let routedRegistry = captureRoutedReaderRegistry(routes: routedRoleRoutes, predecessor: predecessorScope,
             projectRoot: capturedProjectRoot, toolRoot: capturedToolRoot)
         // The context-assembly journal belongs to the chat that started the
         // turn (C1): open it only now that the session id is known, then close
         // the request stage with the real history/project facts.
-        await MainActor.run {
+        let journalStarted = await MainActor.run { () -> Bool in
+            guard composerLaunch?.current(self) != false else { return false }
             appState.beginContextAssembly(
                 message: text,
                 projectRoot: capturedProjectRoot,
@@ -255,7 +267,9 @@ extension ChatPanelView {
                     priorTurns: normalPriorTurns.count, projectRoot: capturedProjectRoot),
                 sessionID: sendSessionID
             )
+            return true
         }
+        guard journalStarted, composerLaunch?.current(self) != false else { return nil }
         let earlySendModelID = sendOptions.modelID ?? capturedModelID
         let earlySendInfo = MessageSendInfo(
             parameters: ModelParameterResolver.parameters(for: earlySendModelID, defaults: appState.defaults),
@@ -273,7 +287,7 @@ extension ChatPanelView {
         var observedComposerGuidance: ComposerTaskGuidanceCapture.Prepared?
         var queueAdmissionRejected = false
         let appended = await MainActor.run { () -> Bool in
-            guard !Task.isCancelled,
+            guard !Task.isCancelled, composerLaunch?.current(self) != false,
                   isSettledOrdinaryPredecessorCurrent(predecessorScope, sessionID: sendSessionID) else { return false }
             if let retryPlan {
                 guard let owner = LegacyServeRetryOwner.current,
@@ -307,6 +321,20 @@ extension ChatPanelView {
                     return false
                 }
                 appendedUserMessageID = earlyUserMessage.id
+            } else if let composerLaunch {
+                guard appendAction == .appendNew, let predecessorScope,
+                      let physicalOwner = composerLaunch.ownerForAppend(predecessorScope) else { return false }
+                // The existing transactional initial-human insert is independent
+                // of queue state. Consume this exact draft only after durable commit.
+                let outcome = messageStore.appendQueuedUserAfterCommit(earlyUserMessage, scope: predecessorScope,
+                    composerOwner: physicalOwner, isClaimCurrent: { composerLaunch.current(self) },
+                    acknowledge: { composerLaunch.consumeDraft(self) })
+                guard outcome == .committedAndAcknowledged else {
+                    if outcome == .committedWithoutAcknowledgement { composerLaunch.holdCommittedHuman() }
+                    return false
+                }
+                appendedUserMessageID = earlyUserMessage.id
+                composerLaunch.appended(self)
             } else {
                 // Keep the ordinary composer/retry's existing visible-feed
                 // selection order; queued intake alone defers it until commit.

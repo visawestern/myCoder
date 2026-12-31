@@ -44,18 +44,23 @@ extension MessageStore {
     /// - What: commit before queue removal and before feed publication, then publish once without a second write.
     /// - Dependencies: DatabaseBridge.commitNewQueuedHuman and original append feed logic.
     package func appendQueuedUserAfterCommit(_ message: Message, scope: OrdinaryStoredHistoryScope,
-                                             isClaimCurrent: () -> Bool, acknowledge: () -> Bool) -> QueuedUserAppendOutcome {
+                                             composerOwner: ComposerLaunchStorageWitness? = nil, isClaimCurrent: () -> Bool, acknowledge: () -> Bool) -> QueuedUserAppendOutcome {
         let sessionID = scope.owner.sessionID
         guard let bridge = dbBridge as? DatabaseBridge,
               !messages(in: sessionID).contains(where: { $0.id.utf8.elementsEqual(message.id.utf8) }),
               isClaimCurrent() else { return .notCommitted }
         let receipt: QueuedHumanAppendReceipt
-        do { receipt = try bridge.commitNewQueuedHuman(message, scope: scope) }
+        do { receipt = try bridge.commitNewQueuedHuman(message, scope: scope, composerOwner: composerOwner) }
         catch {
             AppLog.reportFailure("Commit queued human chat row", error: error)
             return .notCommitted
         }
         let acknowledged = acknowledge()
+        if let composerOwner {
+            // A replacement after the commit cannot receive a stale feed publication.
+            do { guard try bridge.db.isComposerLaunchStorageCurrent(composerOwner) else { return .committedWithoutAcknowledgement } }
+            catch { return .committedWithoutAcknowledgement }
+        }
         // No generic re-save. If the queue claim unexpectedly vanished after
         // commit, retain the durable human row and explicitly hold the send.
         if !messages(in: sessionID).contains(where: { $0.id.utf8.elementsEqual(message.id.utf8) }) {

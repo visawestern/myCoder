@@ -212,6 +212,38 @@ extension ChatPanelView {
             .padding(.vertical, 8)
             .accessibilityIdentifier("chatDraftSaveWarning")
         }
+        if heldComposerDestinationEmpty, let held = heldComposerDrafts.first(where: { $0.canRestore(self) }) {
+            HStack {
+                Label(L.t("A draft was held before sending."), systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color.mimo.warning)
+                Spacer(minLength: 8)
+                Button(L.t("Restore draft")) { restoreHeldComposerDraft(held.id) }
+                    .disabled(!heldComposerDestinationEmpty)
+            }
+            .interfaceFont(size: 12)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("composerHeldDraft")
+        }
+    }
+
+    var heldComposerDestinationEmpty: Bool {
+        messageText.isEmpty && attachmentStore.attachedFiles.isEmpty && attachmentStore.attachedImages.isEmpty
+            && pendingComposerLaunch == nil && !composerHoldsQueuedMessage
+    }
+
+    /// - Input: explicitly chosen held draft ID.
+    /// - Output: a restored original composer, never a delivery.
+    /// - What: do not overwrite newer input or restore into another chat/project/database.
+    /// - Dependencies: retained draft owner, original attachments and existing draft persistence.
+    func restoreHeldComposerDraft(_ id: UUID) {
+        guard heldComposerDestinationEmpty, let index = heldComposerDrafts.firstIndex(where: { $0.id == id }),
+              heldComposerDrafts[index].revalidateRestore(self) else { return }
+        let draft = heldComposerDrafts.remove(at: index).draft
+        messageText = draft.text
+        attachmentStore.replaceFiles(draft.files)
+        attachmentStore.replaceImages(draft.images)
+        saveDraftImmediately()
     }
 
     /// - Input: chat that started an operation.

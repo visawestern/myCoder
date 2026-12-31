@@ -18,6 +18,11 @@ extension LocalizationRuntime {
         "Draft not saved. Copy important text before quitting.":
             "Черновик не сохранён. Скопируйте важный текст перед выходом.",
         "Retry draft save": "Сохранить черновик ещё раз",
+        "The original chat or model changed. The draft was not sent.": "Исходный чат или модель изменились. Черновик не отправлен.",
+        "A draft was held before sending.": "Черновик сохранён до отправки.",
+        "The request was saved in its original chat but was not sent. Review it before sending again.":
+            "Запрос сохранён в исходном чате, но не отправлен. Проверьте его перед повторной отправкой.",
+        "Restore draft": "Восстановить черновик",
         "Some message changes were not saved. Copy important text before closing the chat.":
             "Не удалось сохранить некоторые изменения сообщений. Скопируйте важный текст перед закрытием чата."
     ]

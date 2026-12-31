@@ -69,6 +69,8 @@ package struct ChatPanelView: View {
     /// The panel's buffer belongs to an exact attempt, not just to a reusable message ID.
     @State package var currentAssistantTurn: TurnPhaseCenter.Turn?
     @State package var currentTask: Task<Void, Never>?
+    @State var pendingComposerLaunch: ComposerLaunchReceipt?
+    @State var heldComposerDrafts: [ComposerLaunchReceipt.HeldDraft] = []
     @State package var previousSessionID: String?
     @State package var isChatBottomVisible = true
     /// Offset прошлого снапшота и заморозка активного сообщения навигатора.

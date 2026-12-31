@@ -34,7 +34,8 @@ extension DatabaseBridge {
     /// - What: refuse old/colliding rows, changed storage and unresolved prior
     ///   ordinary actions; insert exact body and ordered text/image parts once.
     /// - Dependencies: existing owner/storage fences, metadata/part writer.
-    package func commitNewQueuedHuman(_ message: Message, scope: OrdinaryStoredHistoryScope) throws -> QueuedHumanAppendReceipt {
+    package func commitNewQueuedHuman(_ message: Message, scope: OrdinaryStoredHistoryScope,
+        composerOwner: ComposerLaunchStorageWitness? = nil) throws -> QueuedHumanAppendReceipt {
         guard message.role == .user, !message.isStreaming, !message.wasInterrupted,
               message.reasoning.isEmpty, message.usage == nil, message.sendInfo?.pointRequest == nil,
               !message.id.isEmpty, !message.id.utf8.contains(0),
@@ -54,6 +55,10 @@ extension DatabaseBridge {
             try connection.transaction(.immediate) {
                 try db.requireWireStorage(scope.storage, on: connection)
                 try verifyQueuedHumanOwner(owner, connection: connection)
+                if let composerOwner {
+                    guard try db.matchesComposerLaunchStorage(composerOwner, owner: owner, on: connection)
+                    else { throw QueuedHumanAppendError.staleOwner }
+                }
                 guard try connection.scalar(DatabaseManager.unsettledOrdinaryWireHeaderSQL, owner.sessionID) == nil
                 else { throw QueuedHumanAppendError.unresolvedPredecessor }
                 guard try connection.scalar("SELECT 1 FROM main.messages WHERE id=? COLLATE BINARY", message.id) == nil
@@ -74,6 +79,10 @@ extension DatabaseBridge {
                       let rowID = try connection.scalar("SELECT rowid FROM main.messages WHERE id=? COLLATE BINARY",
                         message.id) as? Int64 else { throw QueuedHumanAppendError.invalidCommit }
                 try verifyQueuedHumanOwner(owner, connection: connection)
+                if let composerOwner {
+                    guard try db.matchesComposerLaunchStorage(composerOwner, owner: owner, on: connection)
+                    else { throw QueuedHumanAppendError.staleOwner }
+                }
                 try verifyQueuedHumanStoredBytes(message, owner: owner, rowID: rowID, createdAtSeconds: now,
                     metadata: metadata, parts: parts, connection: connection)
                 try db.requireWireStorage(scope.storage, on: connection)

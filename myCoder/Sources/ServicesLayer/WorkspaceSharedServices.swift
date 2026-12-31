@@ -64,6 +64,17 @@ package final class WorkspaceChatActivity {
         return pending[id]?.values.contains { $0.phases === owner } == true
     }
 
+    /// - Input: original saved-chat reservation UUID and actual owning phase center.
+    /// - Output: exact token still held; unrelated nested reservations are not a replacement.
+    /// - What: bind immediate composer authorization before its detached launch.
+    /// - Dependencies: existing weak reservation records and byte-exact chat ID.
+    package func ownsReservation(_ id: String?, token: UUID, for owner: TurnPhaseCenter) -> Bool {
+        guard let id, !id.isEmpty,
+              let tokens = pending.first(where: { $0.key.utf8.elementsEqual(id.utf8) })?.value
+        else { return false }
+        return tokens[token]?.phases === owner
+    }
+
     /// - Input: session ID and the local phase center.
     /// - Output: true only for a reservation held by a living sibling.
     /// - What: ignore stale entries when an owner has been released.

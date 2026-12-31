@@ -66,6 +66,10 @@ package final class ChatDraftWriter: Sendable {
         // A rejected API edit must not replace a failed local edit awaiting retry.
         var failedComposerEdit: Pending?
         var failed = false
+        // A conditional post-commit replacement has no unscoped retry or
+        // pending empty snapshot. A real later edit must not be deduplicated
+        // against the soon-to-be-replaced old saved draft.
+        var committedComposerDraftTicket: UUID?
     }
 
     private enum PersistenceFailure: Error {
@@ -117,9 +121,25 @@ package final class ChatDraftWriter: Sendable {
     package func save(sessionID: String, snapshot: Snapshot, onStatusChange: StatusChange? = nil) {
         sessions.withLock { state in
             let current = state[Data(sessionID.utf8)] ?? SessionState()
+            if current.committedComposerDraftTicket != nil,
+               current.pending?.manualGuideOwner == nil {
+                enqueue(sessionID: sessionID, snapshot: snapshot, onStatusChange: onStatusChange, state: &state)
+                return
+            }
             if let pending = current.pending {
                 if pending.snapshot == snapshot {
-                    if pending.inFlight { return }
+                    if pending.inFlight {
+                        // The original protected write is still queued before
+                        // the conditional cleanup. Retire cleanup on a later
+                        // matching save without replacing its manual-guide
+                        // receipt or reissuing that write without ownership.
+                        if current.committedComposerDraftTicket != nil {
+                            var retained = current
+                            retained.committedComposerDraftTicket = nil
+                            state[Data(sessionID.utf8)] = retained
+                        }
+                        return
+                    }
                     // A duplicate SwiftUI change or retry cannot downgrade the
                     // still-pending manual Add to an unscoped session-ID write.
                     enqueue(sessionID: sessionID, snapshot: snapshot, onStatusChange: onStatusChange,
@@ -158,6 +178,65 @@ package final class ChatDraftWriter: Sendable {
         sessions.withLock { state in
             if let pending = state[Data(sessionID.utf8)]?.pending, pending.inFlight, pending.snapshot == empty { return }
             enqueue(sessionID: sessionID, snapshot: empty, onStatusChange: onStatusChange, state: &state)
+        }
+    }
+
+    /// - Input: one committed composer request's physical session, admitted draft and replacement.
+    /// - Output: none; the serial writer privately admits one conditional update.
+    /// - What: never queue an unscoped empty snapshot or retry it by ID. A later local
+    ///   edit supersedes the ticket; foreign/newer persisted data is never cleared.
+    /// - Dependencies: exact injected database, immutable owner, queue and revisions.
+    package func replaceCommittedComposerDraft(sessionID: String, owner: ComposerLaunchStorageWitness,
+        expected: [Snapshot], replacement: Snapshot) {
+        guard explicitDatabase != nil, (1...2).contains(expected.count) else { return }
+        let previous = expected.map { ComposerLaunchDraftFields(text: $0.text, attachmentsJSON: $0.attachmentsJSON) }
+        let next = ComposerLaunchDraftFields(text: replacement.text, attachmentsJSON: replacement.attachmentsJSON)
+        let key = Data(sessionID.utf8)
+        let ticket = UUID()
+        sessions.withLock { state in
+            var current = state[key] ?? SessionState()
+            let revision = current.revision
+            current.committedComposerDraftTicket = ticket
+            state[key] = current
+            queue.async {
+                self.persistCommittedComposerDraft(sessionID: sessionID, key: key, ticket: ticket, revision: revision,
+                    owner: owner, expected: previous, replacement: next)
+            }
+        }
+    }
+
+    /// - Input: owned queued replacement and its exact local revision.
+    /// - Output: no generic pending/failed write; the database performs the actual CAS.
+    /// - What: leave the original/newer draft intact if ownership or bytes cannot be proved.
+    /// - Dependencies: writer ticket, SQLite transaction and invalidation of old dedup state.
+    private func persistCommittedComposerDraft(sessionID: String, key: Data, ticket: UUID, revision: UInt64,
+        owner: ComposerLaunchStorageWitness, expected: [ComposerLaunchDraftFields],
+        replacement: ComposerLaunchDraftFields) {
+        let admitted = sessions.withLock { state in
+            state[key]?.committedComposerDraftTicket == ticket && state[key]?.revision == revision
+        }
+        if admitted {
+            do {
+                _ = try database.replaceCommittedComposerDraft(sessionID: sessionID, owner: owner,
+                    expected: expected, replacement: replacement)
+            } catch {
+                // The committed human is not retried. Retain the database
+                // draft when a conditional write fails rather than widening scope.
+                AppLog.reportFailure("Replace committed composer draft", error: Self.safeDatabaseFailure(error))
+            }
+        }
+        sessions.withLock { state in
+            guard var current = state[key], current.committedComposerDraftTicket == ticket else { return }
+            current.committedComposerDraftTicket = nil
+            if current.revision == revision {
+                // No empty pending value, no detached ownerless replacement.
+                // A later load rereads SQLite; a later edit cannot dedup
+                // against pre-clear bytes even after a safe no-op.
+                current.saved = nil
+                current.savedManualGuideOwner = nil
+                if current.pending == nil { current.revision &+= 1 }
+            }
+            state[key] = current
         }
     }
 
