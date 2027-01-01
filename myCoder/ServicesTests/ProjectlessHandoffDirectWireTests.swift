@@ -271,6 +271,125 @@ struct ProjectlessHandoffDirectWireTests {
         #expect(try connection.scalar("SELECT count(*) FROM projects WHERE id=?", path) as? Int64 == 0)
     }
 
+    @Test("Explicit standalone first write and authorized bound edit/append preserve exact 601→602→603 physical lines")
+    func explicitStandalonePhysicalMutations() async throws {
+        let f = try Fixture()
+        defer { f.cleanup() }
+        let name = "standalone.html"
+        let initial = Self.standaloneHTML()
+        let target = f.project.appendingPathComponent(name)
+        let control = f.home.appendingPathComponent(name)
+        try Data("HOME_STANDALONE_CONTROL".utf8).write(to: control)
+        let request = "Create a standalone HTML file. Keep the entire result in one file."
+        var executor = ProjectWebToolExecutor(projectRoot: f.home.path, sessionId: f.a,
+            accessLevel: .askBeforeChanges, isProjectless: true, homeDirectory: f.home,
+            services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: f.home)))
+        executor.singleFileDeliverable = FileLengthGuardLogic.requestsSingleFile(request)
+        try #require(executor.singleFileDeliverable)
+        let write = WebToolCall(name: "write_file", arguments: ["path": name, "content": initial])
+        let unselected = await executor.execute(write, userApproved: true)
+        #expect(unselected.contains("project_required"))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+        #expect(try Data(contentsOf: control) == Data("HOME_STANDALONE_CONTROL".utf8))
+        let handoff = try ProjectlessFirstWriteHandoff(bridge: f.bridge, sessionID: f.a, directory: Self.standalone)
+        var prompts: [String] = []
+        executor.projectlessWritePrompt = { name in
+            prompts.append(name)
+            return handoff.select(f.project)
+        }
+        executor.projectlessWriteSelectionCurrent = { handoff.permits($0) }
+        executor.projectlessFirstWriteCompleted = { handoff.recordFirstWrite($0) }
+        let waiting = await executor.execute(write)
+        #expect(waiting.contains("requires approval"))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+        #expect(handoff.firstWrittenFile == nil)
+        let written = await executor.execute(write, userApproved: true)
+        try #require(written.hasPrefix("ok: wrote"))
+        let receipt = try #require(handoff.firstWrittenFile)
+        #expect(try Fixture.physical(receipt.path) == Fixture.physical(target.path))
+        #expect(prompts == ["standalone", "standalone"])
+        try Self.requireExactBytes(target, initial, lines: 601)
+        let selected = try #require(handoff.path)
+        try #require(try handoff.commit(bridge: f.bridge, sessionID: f.a, root: selected,
+            projectName: "Synthetic standalone") == .registeredAndBound)
+        let boundRoot = try #require(try f.db.getSessionDirectory(sessionId: f.a))
+        #expect(boundRoot.utf8.elementsEqual(selected.utf8))
+        #expect(try f.db.getSessionDirectory(sessionId: f.b) == Self.standalone)
+        var bound = ProjectWebToolExecutor(projectRoot: boundRoot, sessionId: f.a,
+            accessLevel: .askBeforeChanges, homeDirectory: f.home,
+            services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: f.home)))
+        bound.singleFileDeliverable = FileLengthGuardLogic.requestsSingleFile("Update the standalone HTML file without splitting it.")
+        try #require(bound.singleFileDeliverable)
+        try await Self.mutateLargeStandalone(bound, target: target, initial: initial)
+        #expect(try Data(contentsOf: control) == Data("HOME_STANDALONE_CONTROL".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: selected) == [name])
+    }
+
+    @Test("Ordinary project keeps the 600-line budget for write, edit and append even with Full access")
+    func ordinaryProjectPhysicalBudget() async throws {
+        let f = try Fixture()
+        defer { f.cleanup() }
+        let name = "module.html"
+        let target = f.project.appendingPathComponent(name)
+        let oversized = Self.standaloneHTML()
+        let baseline = oversized.replacingOccurrences(of: "<p>row-595 — данные</p>\n", with: "")
+        var executor = ProjectWebToolExecutor(projectRoot: f.project.path, accessLevel: .fullAccess,
+            homeDirectory: f.home,
+            services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: f.home)))
+        executor.singleFileDeliverable = FileLengthGuardLogic.requestsSingleFile("Implement separate modules in this project.")
+        try #require(!executor.singleFileDeliverable)
+        let blockedWrite = await executor.execute(.init(name: "write_file", arguments: ["path": name, "content": oversized]))
+        #expect(blockedWrite.hasPrefix("error:") && blockedWrite.contains("601 lines"))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+        let allowedWrite = await executor.execute(.init(name: "write_file", arguments: ["path": name, "content": baseline]))
+        try #require(allowedWrite.hasPrefix("ok: wrote"))
+        try Self.requireExactBytes(target, baseline, lines: 600)
+        let replacement = "<!-- EDITED_HEADER -->\n<!-- EXTRA_HEADER -->"
+        let blockedEdit = await executor.execute(.init(name: "edit_file", arguments: ["path": name,
+            "old": "<!-- ORIGINAL_HEADER -->", "new": replacement]), userApproved: true)
+        #expect(blockedEdit.hasPrefix("error:") && blockedEdit.contains("601 lines"))
+        try Self.requireExactBytes(target, baseline, lines: 600)
+        let blockedAppend = await executor.execute(.init(name: "append_file", arguments: ["path": name,
+            "content": "<!-- APPENDED -->\n"]), userApproved: true)
+        #expect(blockedAppend.hasPrefix("error:") && blockedAppend.contains("601 lines"))
+        try Self.requireExactBytes(target, baseline, lines: 600)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.project.path) == [name])
+    }
+
+    private static func mutateLargeStandalone(_ executor: ProjectWebToolExecutor, target: URL, initial: String) async throws {
+        let name = target.lastPathComponent
+        let replacement = "<!-- EDITED_HEADER -->\n<!-- EXTRA_HEADER -->"
+        let edit = WebToolCall(name: "edit_file", arguments: ["path": name,
+            "old": "<!-- ORIGINAL_HEADER -->", "new": replacement])
+        let noEdit = await executor.execute(edit)
+        #expect(noEdit.contains("requires approval"))
+        try requireExactBytes(target, initial, lines: 601)
+        let edited = await executor.execute(edit, userApproved: true)
+        try #require(edited.hasPrefix("ok: edited"))
+        let expectedEdit = initial.replacingOccurrences(of: "<!-- ORIGINAL_HEADER -->", with: replacement)
+        try requireExactBytes(target, expectedEdit, lines: 602)
+        let additional = "<!-- APPENDED -->\n"
+        let append = WebToolCall(name: "append_file", arguments: ["path": name, "content": additional])
+        let noAppend = await executor.execute(append)
+        #expect(noAppend.contains("requires approval"))
+        try requireExactBytes(target, expectedEdit, lines: 602)
+        let appended = await executor.execute(append, userApproved: true)
+        try #require(appended.hasPrefix("ok: wrote"))
+        try requireExactBytes(target, expectedEdit + additional, lines: 603)
+    }
+
+    private static func standaloneHTML() -> String {
+        let rows = (1...595).map { "<p>row-\($0) — данные</p>\n" }.joined()
+        return "<!doctype html>\n<html>\n<body>\n<!-- ORIGINAL_HEADER -->\n" + rows + "</body>\n</html>\n"
+    }
+
+    private static func requireExactBytes(_ target: URL, _ expected: String, lines: Int) throws {
+        let actual = try Data(contentsOf: target)
+        #expect(actual == Data(expected.utf8))
+        let newlineCount = actual.filter { $0 == 10 }.count
+        #expect(newlineCount == lines)
+    }
+
     private func writePrivateFixture(_ f: Fixture, handoff: ProjectlessFirstWriteHandoff) async throws -> String {
         var executor = ProjectWebToolExecutor(projectRoot: f.home.path, sessionId: f.a, accessLevel: .askBeforeChanges,
             isProjectless: true, projectlessWritePrompt: { _ in handoff.select(f.project) },
