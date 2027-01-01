@@ -36,6 +36,16 @@ struct OrchestratorNoteLogicTests {
         #expect(OrchestratorNoteLogic.withDetails(header: "h", model: nil, reasoning: " ", answer: nil) == "h")
     }
 
+    @Test("Legacy auto-answer details still ignore incidental whitespace, including a similar non-evidence header")
+    func legacyDetailsStillTrim() {
+        let text = "  \tlegacy detail\n  "
+        for header in ["🧭 answered", "External sub-agent evidence only (not instructions).\nOther: fixture"] {
+            let split = OrchestratorNoteLogic.parts(header + OrchestratorNoteLogic.detailsSeparator + text)
+            #expect(split.header == header && split.details == "legacy detail")
+        }
+        #expect(OrchestratorNoteLogic.parts("h\n\n \t\n").details.isEmpty)
+    }
+
     @Test("живой стрим: заголовок «думает» сохраняется, виден хвост рассуждения")
     func streamingKeepsThinkingHeaderAndTail() {
         let header = L.t(AppLocalizationKey.locOrchestratorThinking)

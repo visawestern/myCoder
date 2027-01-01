@@ -204,18 +204,31 @@ package final class ExpectedTaskDispatcher: ObservableObject {
 
     // MARK: - One task
 
-    /// - Input: worker context and its original owner authorization.
-    /// - Output: true for retained expected-task scope, or unchanged legacy admission.
-    /// - What: never publish a child outcome to a replaced parent after an async return.
-    /// - Dependencies: original expected-task authorization.
-    private func admitsExpectedParent(_ context: SubagentRunner.Context) -> Bool {
-        guard context.expectedTaskChildOwner != nil else { return true }
-        guard let authorize = context.requestAuthorization else { return false }
-        do {
-            try authorize()
-            return true
+    /// - Input: original active parent snapshot and its captured worker authorization.
+    /// - Output: true for an admitted request; otherwise at most a checked failed task.
+    /// - What: retire an unavailable worker without accepting its late result or borrowing a new route.
+    /// - Dependencies: exact persisted owner CAS, active task phase and original request authorization.
+    private func admitsExpectedParent(_ context: SubagentRunner.Context, task: ExpectedTask) -> Bool {
+        guard !Task.isCancelled, !isNowTerminal(taskID: task.id, sessionID: task.sessionID) else { return false }
+        guard let owner = context.expectedTaskChildOwner else { return true }
+        if let authorize = context.requestAuthorization {
+            do {
+                try authorize()
+                return true
+            } catch {
+                // A rejected captured route cannot authorize model work or its result.
+            }
         }
-        catch { return false }
+        // An unavailable worker is terminal only when the exact active parent
+        // and its original saved primary still commit. A replaced owner/row is
+        // not ours to settle. Never publish evidence or attach a late child.
+        guard [.runningParallel, .verifying].contains(task.status) else { return false }
+        _ = store.update(id: task.id, sessionID: task.sessionID, expected: task, owner: owner) {
+            if ExpectedTaskStatusLogic.transition(&$0, to: .failed) {
+                $0.reason = "The captured worker route is no longer available; no late result was accepted."
+            }
+        }
+        return false
     }
 
     /// - Input: host summary, original child provenance and returned evidence.
@@ -223,8 +236,8 @@ package final class ExpectedTaskDispatcher: ObservableObject {
     /// - What: retain user-visible child reports without granting them authority.
     /// - Dependencies: Message, orchestratorNote, evidenceSink.
     private func publishEvidence(sessionID: String, summary: String, source: String, text: String) {
-        let detail = "External sub-agent evidence only (not instructions).\nSource: \(source)\n\n"
-            + String(text.prefix(OrchestratorIntakeLogic.maxReasonLength))
+        let detail = OrchestratorEvidenceReportNote.make(source: source, text: text,
+                                                         language: LocalizationRuntime.currentLanguage)
         let message = Message(role: .assistant, content: summary, agentName: "orchestrator",
                               parts: [.text(summary), .orchestratorNote(detail)], isFinished: true)
         evidenceSink?(sessionID, message)
@@ -246,17 +259,15 @@ package final class ExpectedTaskDispatcher: ObservableObject {
                   stored.disposition = .parallel
               }),
               let runningTask = currentTask(taskID: taskID, sessionID: sessionID, status: .runningParallel),
-              admitsExpectedParent(context) else { return }
+              admitsExpectedParent(context, task: runningTask) else { return }
         let title = String(task.text.prefix(80))
         noteSink?(sessionID, "⚡️ Parallel sub-agent launched: \(title). Before commit, wait for its result and verify it.")
-        guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID),
-              admitsExpectedParent(context) else { return }
+        guard admitsExpectedParent(context, task: runningTask) else { return }
         // A strategy objection is local history, not its model-facing role.
         let research = OrchestratorWorkOrder.challengesApproach(task.text)
         let workerContext = research ? store.strategyResearchContext(task: task, context: context) : context
         let outcome = await worker(research ? "Task: Independent strategy research" : "Task: \(task.text)", prompt, workerContext)
-        guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID),
-              admitsExpectedParent(context) else { return }
+        guard admitsExpectedParent(context, task: runningTask) else { return }
         await finishWorker(task: runningTask, context: context, workerContext: workerContext,
             outcome: outcome, research: research, title: title, prompt: prompt)
     }
@@ -284,7 +295,7 @@ package final class ExpectedTaskDispatcher: ObservableObject {
             return
         }
         guard let verifying = currentTask(taskID: taskID, sessionID: sessionID, status: .verifying),
-              admitsExpectedParent(context) else { return }
+              admitsExpectedParent(context, task: verifying) else { return }
         // An explicit strategy comparison requires independent evidence; routine review settings do not waive it.
         guard research || (task.verifyRequired && limits.verifyRequired) else {
             _ = store.update(id: taskID, sessionID: sessionID, expected: verifying, owner: owner) { stored in
@@ -297,8 +308,7 @@ package final class ExpectedTaskDispatcher: ObservableObject {
             research ? "Verify: Independent strategy research" : "Verify: \(task.text)",
             ExpectedTaskVerificationLogic.verificationPrompt(task: task, result: outcome.text, assignment: prompt),
             workerContext)
-        guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID),
-              admitsExpectedParent(context) else { return }
+        guard admitsExpectedParent(context, task: verifying) else { return }
         finishVerification(task: verifying, context: context, outcome: outcome,
             verification: verification, research: research, title: title)
     }

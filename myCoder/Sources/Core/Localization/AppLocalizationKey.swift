@@ -192,6 +192,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locGoalCancel, locGoalDeleteHint, locGoalEdit, locGoalEditTitle
     case locGoalSave, locGoalFullPrompt, locGoalTitlePlaceholder, locGoalNoneInChat, locOrchestratorAnswered
     case locOrchestratorThinking, locOrchestratorThinkingRetry, locOrchestratorNoAnswer, locOrchestratorDetails
+    case locOrchestratorEvidenceIncomplete
     case locTurnStepLimitReached
     case locGoalStop, locGoalStopHint, locGoalDeleteConfirm
     case locTerminalTitle, locTerminalEmpty, locTerminalOpen, locTerminalCancel

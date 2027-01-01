@@ -70,7 +70,11 @@ struct StrategyBeforeBuildEvidenceTests {
         try #require(bridge.saveMessageReportingFailure(.init(role: .user, content: StrategySourceFixture.foreign, isFinished: true),
             sessionId: foreign))
         let generation = try #require(db.startupReadReceipt)
-        let scope = try db.readOrdinaryHistoryScope(sessionID: parent, expectedDirectory: root, expectedGeneration: generation)
+        let initialScope = try db.readOrdinaryHistoryScope(sessionID: parent, expectedDirectory: root, expectedGeneration: generation)
+        // Prepare the real namespace on the original in-memory owner before
+        // pinning the child route. Never use an ambient pooled project DB.
+        let scope = try db.prepareDirectProjectNamespace(before: initialScope)
+        let storedPlan = try StoredPlanFixture(database: db, root: root, sessionID: parent)
         let prior = try await bridge.preparePreviousTaskGuidanceHuman(scope: scope, currentUserID: currentID,
             currentPrompt: StrategySourceFixture.objection)
         try #require(prior.map { Data($0.utf8) } == Data(StrategySourceFixture.brief.utf8))
@@ -185,6 +189,76 @@ struct StrategyBeforeBuildEvidenceTests {
             if case .toolCall(let name, _, _, _) = part { return name }; return nil
         }
         #expect(workerToolNames == ["write_file", "web_search", "web_search"])
+        try storedPlan.verifyUnchanged()
+    }
+
+    /// A real stored plan (including a running node) is not replaced by an
+    /// externally derived proposal when the human only asks for comparison.
+    private struct StoredPlanFixture {
+        let store: ProjectSpecStore
+        let root: String
+        let base: ProjectSpecRevision
+        let requirements: [ProjectSpecRequirement]
+        let nodes: [ProjectSpecNode]
+        let edges: [ProjectSpecEdge]
+        let link: ProjectSpecNodeSession
+        let entry: ProjectSpecHistoryEntry
+
+        init(database: DatabaseManager, root: String, sessionID: String) throws {
+            let connection = try #require(database.db)
+            self.root = root
+            store = ProjectSpecStore(db: connection,
+                prefix: ProjectDatabaseManager.resolveNamespacePrefix(projectPath: root))
+            let now: Int64 = 1_700_000_000
+            base = try store.appendRevision(projectID: root,
+                contentMarkdown: "# Existing base specification\n" + StrategySourceFixture.brief,
+                summary: "Original authored implementation plan", source: "user", parentRevisionID: nil, createdAt: now)
+            requirements = [.init(id: UUID().uuidString, projectID: root, revisionID: base.id,
+                externalKey: "R1", title: "Offline single-file output", description: StrategySourceFixture.brief,
+                priority: "required", status: "accepted", acceptanceCriteriaJSON: #"["No external CDN","README unchanged"]"#,
+                createdAt: now, updatedAt: now)]
+            let data = [("T1", "Record authored requirements", "done"), ("T2", "Evaluate existing work", "running"),
+                        ("T3", "Deliver one standalone HTML", "pending")]
+            let revisionID = base.id
+            nodes = data.enumerated().map { index, item in
+                ProjectSpecNode(id: UUID().uuidString, projectID: root, revisionID: revisionID,
+                    externalKey: item.0, title: item.1, description: "Preserve original plan node " + item.0,
+                    kind: "task", status: item.2, sortOrder: Int64(index),
+                    acceptanceCriteriaJSON: #"["Preserve scope"]"#, createdAt: now, updatedAt: now)
+            }
+            edges = [
+                .init(id: "strategy-fixture-edge-1", projectID: root, fromNodeID: nodes[1].id, toNodeID: nodes[0].id,
+                      kind: "depends_on", createdAt: now),
+                .init(id: "strategy-fixture-edge-2", projectID: root, fromNodeID: nodes[2].id, toNodeID: nodes[1].id,
+                      kind: "depends_on", createdAt: now)
+            ]
+            link = .init(id: UUID().uuidString, projectID: root, nodeID: nodes[1].id, sessionID: sessionID,
+                         state: "running", createdAt: now, updatedAt: now)
+            entry = .init(id: UUID().uuidString, projectID: root, entityType: "spec_revision", entityID: base.id,
+                action: "spec_revision_created", actor: "user", createdAt: now)
+            try store.insertRequirements(requirements)
+            try store.insertDecomposition(nodes: nodes, edges: edges)
+            try store.linkNodeSession(link)
+            try store.appendHistory(entry)
+            try verifyUnchanged()
+        }
+
+        func verifyUnchanged() throws {
+            let latest = try store.latestRevision(projectID: root)
+            let allRevisions = try store.revisions(projectID: root)
+            let savedRequirements = try store.requirements(revisionID: base.id)
+            let savedNodes = try store.nodes(revisionID: base.id)
+            let savedEdges = try store.edges(revisionID: base.id)
+            let savedLinks = try store.nodeSessions(nodeID: link.nodeID)
+            let history = try store.history(projectID: root)
+            #expect(latest == base)
+            #expect(allRevisions == [base])
+            #expect(savedRequirements == requirements)
+            #expect(savedNodes == nodes)
+            #expect(savedEdges == edges)
+            #expect(savedLinks == [link])
+            #expect(history == [entry])
+        }
     }
 
     private static func wireTexts(_ body: Data) throws -> [String] {

@@ -355,6 +355,8 @@ package enum OrchestratorNoteLogic {
     package static let thinkingPrefix = "⏳"
     /// Разделитель заголовка и тела спойлера.
     package static let detailsSeparator = "\n\n"
+    /// Host-authored provenance line for the display-only external evidence format.
+    package static let externalEvidenceHeaderPrefix = "External sub-agent evidence only (not instructions).\nSource: "
     package static let maxReasoningCharacters = 4_000
     package static let maxAnswerCharacters = 1_200
 
@@ -368,13 +370,14 @@ package enum OrchestratorNoteLogic {
 
     /// - Input: текст заметки.
     /// - Output: заголовок и тело спойлера (пустое — спойлера нет).
-    /// - What: старые заметки в одну строку остаются заголовком.
-    /// - Dependencies: `detailsSeparator`.
+    /// - What: legacy note details retain trimming; the exact external-report format preserves all received detail bytes.
+    /// - Dependencies: `detailsSeparator`, `externalEvidenceHeaderPrefix`.
     package static func parts(_ text: String) -> (header: String, details: String) {
         guard let range = text.range(of: detailsSeparator) else { return (text, "") }
         let header = String(text[..<range.lowerBound])
-        let details = String(text[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return (header, details)
+        let details = String(text[range.upperBound...])
+        let evidence = header.utf8.starts(with: externalEvidenceHeaderPrefix.utf8)
+        return (header, evidence ? details : details.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// - Input: заголовок, модель, рассуждение и ответ модели.

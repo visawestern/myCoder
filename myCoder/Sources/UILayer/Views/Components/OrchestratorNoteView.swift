@@ -9,6 +9,7 @@ package struct OrchestratorNoteView: View {
     /// Выборы пользователя по спойлерам окна (книга, п. 3.4); nil — без памяти
     /// (вью вне окна приложения).
     private let spoilers: ChatSpoilerStore?
+    private let controlReceipt: MountedControlReceiptPort?
     package let text: String
     /// Ключ спойлера в `ChatSpoilerStore` (сообщение + сегмент).
     package let spoilerID: String
@@ -17,12 +18,14 @@ package struct OrchestratorNoteView: View {
     /// срезе окна, при возврате открывается так же, как её оставили.
     @State private var userExpanded: Bool?
 
-    /// - Input: текст заметки, ключ спойлера.
+    /// - Input: текст заметки, ключ спойлера и необязательный наблюдатель mounted fixture.
     /// - Output: вью заметки; начальное раскрытие — выбор из `ChatSpoilerStore`.
     /// - What: восстанавливает выбор пользователя при пересоздании строки.
     /// - Dependencies: `ChatSpoilerStore`.
-    package init(text: String, spoilerID: String, spoilers: ChatSpoilerStore? = nil) {
+    package init(text: String, spoilerID: String, spoilers: ChatSpoilerStore? = nil,
+                 controlReceipt: MountedControlReceiptPort? = nil) {
         self.spoilers = spoilers
+        self.controlReceipt = controlReceipt
         self.text = text
         self.spoilerID = spoilerID
         _userExpanded = State(initialValue: spoilers?.userValue(for: spoilerID))
@@ -48,6 +51,8 @@ package struct OrchestratorNoteView: View {
                     .interfaceFont(size: 11)
                     .foregroundColor(Color.mimo.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
+                    .mountedControlReceipt("orchestrator.note.\(spoilerID).header",
+                                           text: parts.header, port: controlReceipt)
             }
             if !parts.details.isEmpty {
                 DisclosureGroup(isExpanded: expanded) {
@@ -58,11 +63,15 @@ package struct OrchestratorNoteView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 2)
+                        .mountedControlReceipt("orchestrator.note.\(spoilerID).detail",
+                                               text: parts.details, port: controlReceipt)
                 } label: {
                     Text(L.t(AppLocalizationKey.locOrchestratorDetails))
                         .interfaceFont(size: 11)
                         .foregroundColor(Color.mimo.textMuted)
                 }
+                .disclosureGroupStyle(OrchestratorDetailsDisclosureStyle(
+                    controlID: "orchestrator.note.\(spoilerID).toggle", port: controlReceipt))
             }
         }
         .padding(.vertical, 2)
