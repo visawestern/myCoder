@@ -52,6 +52,59 @@ extension DatabaseManager {
     }
 }
 
+
+extension DatabaseManager {
+    /// - Input: this chat's exact saved project scope and already prepared storage stamp.
+    /// - Output: shared current project checklist, distinct from original chat proposal history.
+    /// - What: no implicit schema preparation, alias fallback, session-step read or private sibling data.
+    /// - Dependencies: one coherent deferred read, exact registry owner and bounded shared graph projection.
+    package func readSharedActiveProjectPlan(scope: OrdinaryStoredHistoryScope,
+        expectedOwner: ComposerLaunchStorageWitness? = nil) throws -> SharedActiveProjectPlanSnapshot {
+        try Task.checkCancellation()
+        return try lifecycleLock.withLock {
+            guard let c = db else { throw DatabaseError.notInitialized }
+            var result: SharedActiveProjectPlanSnapshot?
+            var observed: PassiveVisualHistoryReadStamp?
+            try c.transaction(.deferred) {
+                guard localCommandStorageStamp(on: c, expectedGeneration: scope.storage.generation) == scope.storage,
+                      let stamp = try PassiveVisualHistorySQL.readStamp(c) else {
+                    throw OrdinaryStoredHistoryReadError.storageChanged
+                }
+                let root = scope.owner.storedDirectory
+                try ReviewPlanSQL.requireOwner(c, owner: scope.owner)
+                if let expectedOwner {
+                    guard try matchesComposerLaunchStorage(expectedOwner, owner: scope.owner, on: c)
+                    else { throw OrdinaryStoredHistoryReadError.ownerNotFound }
+                }
+                guard scope.owner.storedProjectID.utf8.elementsEqual(root.utf8),
+                      try c.scalar("SELECT count(*) FROM main.projects WHERE path=? COLLATE BINARY", root) as? Int64 == 1,
+                      try c.scalar("SELECT 1 FROM main.projects WHERE id=? COLLATE BINARY AND path=? COLLATE BINARY AND archived_at IS NULL", root, root) as? Int64 == 1
+                else { throw OrdinaryStoredHistoryReadError.ownerNotFound }
+                let prefix = ProjectDatabaseManager.resolveNamespacePrefix(projectPath: root)
+                if try sharedPlanNamespaceIsAbsent(prefix: prefix, on: c) {
+                    result = .init(owner: scope.owner, storage: scope.storage, revisionID: nil,
+                        version: nil, items: [], provenance: .noRevision)
+                    observed = stamp
+                    return
+                }
+                _ = try strategyPlanPresentationOwner(scope, prefix: prefix, on: c)
+                let read = try ReviewPlanSQL.projection(c, root: root, stamp: stamp, requireExactNamespace: true)
+                let provenance = sharedProjectPlanProvenance(revisionID: read.revisionID, source: read.source,
+                    root: root, prefix: prefix, on: c)
+                result = .init(owner: scope.owner, storage: scope.storage, revisionID: read.revisionID,
+                    version: read.version, items: read.plan.items, provenance: provenance)
+                observed = stamp
+            }
+            guard let result, let observed,
+                  localCommandStorageStamp(on: c, expectedGeneration: scope.storage.generation) == scope.storage,
+                  try PassiveVisualHistorySQL.readStamp(c) == observed
+            else { throw OrdinaryStoredHistoryReadError.storageChanged }
+            try Task.checkCancellation()
+            return result
+        }
+    }
+}
+
 private enum ReviewPlanSQL {
     private struct Namespace {
         let projectID: String
@@ -62,7 +115,16 @@ private enum ReviewPlanSQL {
 
     private struct Revision {
         let id: String
+        let version: Int64
+        let source: String
         let identity: [Data]
+    }
+
+    struct Projection {
+        let plan: TaskGuidanceStoredReviewPlan
+        let revisionID: String?
+        let version: Int64?
+        let source: String?
     }
 
     private struct Node {
@@ -113,7 +175,16 @@ private enum ReviewPlanSQL {
     /// - Dependencies: bounded revision, node and edge projections.
     static func read(_ db: Connection, root: String, stamp: PassiveVisualHistoryReadStamp)
         throws -> TaskGuidanceStoredReviewPlan {
-        let ns = try namespace(db, root: root)
+        try projection(db, root: root, stamp: stamp, requireExactNamespace: false).plan
+    }
+
+    /// - Input: retained read stamp and whether only the exact namespace is admitted.
+    /// - Output: the same complete checklist projection plus its actual latest revision header.
+    /// - What: share a single bounded graph reader without altering the guidance identity or alias policy.
+    /// - Dependencies: validated revision, nodes and edges.
+    static func projection(_ db: Connection, root: String, stamp: PassiveVisualHistoryReadStamp,
+                           requireExactNamespace: Bool) throws -> Projection {
+        let ns = try namespace(db, root: root, requireExactNamespace: requireExactNamespace)
         var identity = [Data("task-guidance-review-plan@1".utf8), Data(root.utf8),
             Data(ns.projectID.utf8), Data(String(stamp.totalChanges).utf8), Data(String(stamp.dataVersion).utf8)]
         guard let revision = try latest(db, ns: ns) else {
@@ -122,7 +193,8 @@ private enum ReviewPlanSQL {
                   try db.scalar("SELECT 1 FROM main.\(ns.edges) WHERE project_id=? COLLATE BINARY LIMIT 1",
                        ns.projectID) == nil else { throw invalid }
             identity.append(Data("no-revision".utf8))
-            return .init(items: [], sourceIdentity: identity)
+            return .init(plan: .init(items: [], sourceIdentity: identity),
+                         revisionID: nil, version: nil, source: nil)
         }
         let nodes = try nodes(db, ns: ns, revision: revision.id)
         let edges = try edges(db, ns: ns, revision: revision.id)
@@ -147,19 +219,25 @@ private enum ReviewPlanSQL {
         identity.append(Data(String(edges.count).utf8))
         identity += edges.flatMap(\.identity)
         guard identity.reduce(0, { $0 + $1.count }) <= 1_048_576 else { throw invalid }
-        return .init(items: items, sourceIdentity: identity)
+        return .init(plan: .init(items: items, sourceIdentity: identity),
+                     revisionID: revision.id, version: revision.version, source: revision.source)
     }
 
     /// - Input: exact registered root and current SQLite catalog.
     /// - Output: all three pre-existing tables of the same project namespace.
     /// - What: reuse only the existing authorized one-owner macOS system spelling; never mix namespaces.
     /// - Dependencies: existing pointTable alias rule and exact catalog predicates.
-    private static func namespace(_ db: Connection, root: String) throws -> Namespace {
-        let revisions = try DatabaseManager.pointTable(db, root: root, base: "spec_tz_revisions")
+    private static func namespace(_ db: Connection, root: String, requireExactNamespace: Bool) throws -> Namespace {
         let exact = ProjectTableNamespace.tableName(projectID: root, base: "spec_tz_revisions")
+        let revisions: String
+        if requireExactNamespace {
+            revisions = exact
+        } else {
+            revisions = try DatabaseManager.pointTable(db, root: root, base: "spec_tz_revisions")
+        }
         let projectID: String
         if revisions == exact { projectID = root }
-        else if let alternate = DatabaseManager.systemAlias(of: root),
+        else if !requireExactNamespace, let alternate = DatabaseManager.systemAlias(of: root),
                 revisions == ProjectTableNamespace.tableName(projectID: alternate, base: "spec_tz_revisions") {
             projectID = alternate
         } else { throw invalid }
@@ -193,7 +271,8 @@ private enum ReviewPlanSQL {
         let parent = identifier(row[6])
         guard (parentNull == 1 && parent == nil) || (parentNull == 0 && parent != nil) else { throw invalid }
         if let next = try query.failableNext(), next.first != nil, next[1] as? Int64 == version { throw invalid }
-        return .init(id: id, identity: ["revision", String(rowID), String(version), String(created), id, project,
+        return .init(id: id, version: version, source: source,
+                     identity: ["revision", String(rowID), String(version), String(created), id, project,
             source, String(parentNull), parent ?? ""].map { Data($0.utf8) })
     }
 

@@ -283,6 +283,7 @@ extension DatabaseManager {
             WHERE c.id=? COLLATE BINARY AND c.parent_session_id=? COLLATE BINARY AND c.project_id=? COLLATE BINARY
               AND c.directory=? COLLATE BINARY AND c.is_archived=0 AND c.subagent_status=? COLLATE BINARY
               AND m.id=? COLLATE BINARY AND m.role='user' COLLATE BINARY AND m.is_finished=1
+              AND typeof(m.is_streaming)='integer' AND m.is_streaming=0
               AND typeof(m.content)='text' AND length(CAST(m.content AS BLOB))=? LIMIT 2
             """, child.childID, parent.sessionID, parent.storedProjectID, child.directory, status,
             child.assignmentID, Int64(child.assignmentBytes))
@@ -310,7 +311,8 @@ extension DatabaseManager {
                                          on connection: Connection) throws -> Int64 {
         let now = Int64(Date().timeIntervalSince1970)
         let row = try connection.run(messages.insert(messageId <- id, messageSessionId <- childID,
-            messageRole <- role, messageContent <- text, messageCreatedAt <- now, messageIsFinished <- true))
+            messageRole <- role, messageContent <- text, messageCreatedAt <- now,
+            messageIsFinished <- true, messageIsStreaming <- false))
         guard row > 0, connection.changes == 1 else { throw OrdinaryStoredHistoryReadError.invalidRecord }
         try connection.run("UPDATE main.sessions SET updated_at=? WHERE id=? COLLATE BINARY", now, childID)
         guard row > 0, connection.changes == 1 else { throw OrdinaryStoredHistoryReadError.invalidOwner }
@@ -326,7 +328,8 @@ extension DatabaseManager {
         let statement = try connection.prepare("""
             SELECT m.rowid,p.rowid FROM main.messages m JOIN main.message_parts p ON p.message_id=m.id COLLATE BINARY
             WHERE m.id=? COLLATE BINARY AND m.session_id=? COLLATE BINARY AND m.role='assistant' COLLATE BINARY
-              AND m.is_finished=1 AND CAST(m.content AS BLOB)=x'' AND p.id=? COLLATE BINARY
+              AND m.is_finished=1 AND typeof(m.is_streaming)='integer' AND m.is_streaming=0
+              AND CAST(m.content AS BLOB)=x'' AND p.id=? COLLATE BINARY
               AND p.type='tool_call' COLLATE BINARY AND p.content IS NULL AND CAST(p.tool_name AS BLOB)=?
               AND CAST(p.tool_args AS BLOB)=x'' AND CAST(p.tool_result AS BLOB)=? AND CAST(p.tool_call_id AS BLOB)=?
               AND p.sequence_order=0 LIMIT 2
@@ -396,7 +399,8 @@ extension DatabaseManager {
         let statement = try connection.prepare("""
             SELECT rowid,CAST(content AS BLOB) FROM main.messages
             WHERE id=? COLLATE BINARY AND session_id=? COLLATE BINARY AND role='assistant' COLLATE BINARY
-              AND is_finished=1 AND typeof(content)='text' AND length(CAST(content AS BLOB))=? LIMIT 2
+              AND is_finished=1 AND typeof(is_streaming)='integer' AND is_streaming=0
+              AND typeof(content)='text' AND length(CAST(content AS BLOB))=? LIMIT 2
             """, reply.messageID, reply.childID, Int64(reply.bytes))
         guard let row = try statement.failableNext(), row.count == 2, row[0] as? Int64 == reply.rowID,
               let blob = row[1] as? Blob, Data(SHA256.hash(data: Data(blob.bytes))) == reply.digest,

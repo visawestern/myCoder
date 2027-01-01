@@ -16,10 +16,18 @@ struct StrategyPlanTypedCandidate: Sendable {
     /// - What: never parse prose/quoted snippets or accept hidden fields/duplicate keys.
     /// - Dependencies: strict JSON shape and canonical typed change proof.
     static func parse(_ source: String) -> Self? {
-        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Preserve leading indentation: trimming it would turn a quoted/indented example into a line-start candidate.
+        var trimmedEnd = source.endIndex
+        while trimmedEnd > source.startIndex {
+            let previous = source.index(before: trimmedEnd)
+            guard source[previous].isWhitespace else { break }
+            trimmedEnd = previous
+        }
+        let trimmed = String(source[..<trimmedEnd])
         guard trimmed.components(separatedBy: marker).count == 2,
               let start = trimmed.range(of: marker + "\n"),
               start.lowerBound == trimmed.startIndex || trimmed[..<start.lowerBound].hasSuffix("\n"),
+              StrategyPlanCandidateProof.permitsWorkerCandidateBoundary(String(trimmed[..<start.lowerBound])),
               trimmed.hasSuffix("\n```"), start.upperBound <= trimmed.index(trimmed.endIndex, offsetBy: -4)
         else { return nil }
         let end = trimmed.index(trimmed.endIndex, offsetBy: -4)

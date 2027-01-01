@@ -11,6 +11,7 @@ struct ExpectedStrategyTypedProposalTests {
     enum Scenario: CaseIterable, Equatable, Sendable {
         case verified, wrongDigest, missingDigest, malformedBlock, duplicateKey, invalidGraph, changedBase, failedVerifier, noTypedCandidate
         case verifiedAfterClosedFence, openFenceFooter, indentedFooter, lazyQuotedFooter
+        case workerOpenFence, workerLazyQuote, workerIndent, workerAfterClosedFence
     }
 
     @MainActor private final class Fixture {
@@ -160,7 +161,7 @@ struct ExpectedStrategyTypedProposalTests {
             context: context, prompt: assignment))
         await handle.value
         let task = try #require(f.bridge.expectedTasks(sessionId: f.parent).first { $0.id == f.task.id })
-        let verifiedProposal = scenario == .verified || scenario == .verifiedAfterClosedFence
+        let verifiedProposal = [.verified, .verifiedAfterClosedFence, .workerAfterClosedFence].contains(scenario)
         let passes = verifiedProposal || scenario == .noTypedCandidate
         #expect(task.status == (passes ? .done : .failed))
         let posts = await wire.bodies
@@ -174,7 +175,7 @@ struct ExpectedStrategyTypedProposalTests {
         #expect(!inputs[2].contains("End with exactly one optional fenced strategy_plan_change"))
         let candidateAdmitted = [
             .verified, .wrongDigest, .missingDigest, .failedVerifier,
-            .verifiedAfterClosedFence, .openFenceFooter, .indentedFooter, .lazyQuotedFooter
+            .verifiedAfterClosedFence, .openFenceFooter, .indentedFooter, .lazyQuotedFooter, .workerAfterClosedFence
         ].contains(scenario)
         let digest = try StrategyPlanCandidateProof.digest(Wire.change(invalid: false))
         let candidate = try StrategyPlanCandidateProof.canonicalJSON(Wire.change(invalid: false))
@@ -184,7 +185,8 @@ struct ExpectedStrategyTypedProposalTests {
             #expect(inputs[2].contains("STRATEGY_PLAN_CHANGE_SHA256: " + digest))
             #expect(inputs[2].contains("\\u003csource\\u003e") && !inputs[2].contains("<source>"))
         }
-        if [.malformedBlock, .duplicateKey, .invalidGraph, .changedBase].contains(scenario) {
+        if [.malformedBlock, .duplicateKey, .invalidGraph, .changedBase,
+            .workerOpenFence, .workerLazyQuote, .workerIndent].contains(scenario) {
             #expect(inputs[2].contains("No valid typed strategy change was admitted"))
         }
         let history = try f.plan.history(projectID: f.root)
@@ -214,6 +216,7 @@ struct ExpectedStrategyTypedProposalTests {
 
     enum OriginalAcceptanceScenario: CaseIterable, Equatable, Sendable {
         case authorized, authorizedIdle, why, generated, queuedOrAPI, wrongClaim, revokedFinalGate, retiredAtGate, wrongDigest, changedBase
+        case workerOpenFence, workerLazyQuote, workerIndent
 
         var source: OriginalStrategyReplanSource {
             switch self {
@@ -227,6 +230,9 @@ struct ExpectedStrategyTypedProposalTests {
             switch self {
             case .wrongDigest: return .wrongDigest
             case .changedBase: return .changedBase
+            case .workerOpenFence: return .workerOpenFence
+            case .workerLazyQuote: return .workerLazyQuote
+            case .workerIndent: return .workerIndent
             default: return .verified
             }
         }
@@ -295,7 +301,7 @@ struct ExpectedStrategyTypedProposalTests {
         #expect(posts.count == 4)
         #expect(queries == [Wire.firstQuery, Wire.secondQuery])
         let task = try #require(f.tasks.task(id: f.task.id))
-        let verified = ![.wrongDigest, .changedBase].contains(scenario)
+        let verified = ![.wrongDigest, .changedBase, .workerOpenFence, .workerLazyQuote, .workerIndent].contains(scenario)
         #expect(task.status == (verified ? .done : .failed))
         let history = try f.plan.history(projectID: f.root)
         let proposals = history.filter { $0.action == "strategy_plan_proposed" }
@@ -341,7 +347,7 @@ struct ExpectedStrategyTypedProposalTests {
         let connection = try #require(f.db.db)
         let count = try connection.scalar("SELECT count(*) FROM main.messages WHERE session_id=? AND role='user'", f.parent) as? Int64
         #expect(count == 0)
-        let reviewed = try f.db.readReviewedStrategyPlanProposals(scope: f.owner.scope)
+        let reviewed = try f.db.readReviewedStrategyPlanProposals(scope: f.owner.scope, expectedOwner: f.owner.persisted)
         let acceptedPlan = try #require(reviewed.acceptedPlan)
         #expect(acceptedPlan.matches(published.receipt))
         let shownOriginal = try #require(acceptedPlan.nodes.first { $0.key == "N1" })
@@ -349,6 +355,35 @@ struct ExpectedStrategyTypedProposalTests {
         #expect(acceptedPlan.nodes.count == 2 && shownOriginal.dependsOn == ["CHECK"])
         #expect(shownPrerequisite.title == prerequisite.title && shownPrerequisite.status == prerequisite.status)
         #expect(shownOriginal.status == original.status && shownOriginal.title == original.title)
+        try assertSharedAcceptedSibling(f, revision: revision)
+    }
+
+    private func assertSharedAcceptedSibling(_ f: Fixture, revision: ProjectSpecRevision) throws {
+        // B is an actual separately registered saved chat in A's project, not A's receipt recipient.
+        let sibling = "foreign-sibling"
+        try f.db.insertSession(id: sibling, projectId: f.root, title: "Shared checklist sibling", directory: f.root,
+            modelId: f.model, providerId: f.provider)
+        let scope = try f.db.readOrdinaryHistoryScope(sessionID: sibling, expectedDirectory: f.root,
+            expectedGeneration: f.owner.scope.storage.generation)
+        let witness = try f.db.captureComposerLaunchStorage(scope: scope, workspaceRoot: nil,
+            expectedGeneration: scope.storage.generation)
+        let shared = try f.db.readSharedActiveProjectPlan(scope: scope, expectedOwner: witness)
+        #expect(shared.owner == scope.owner && shared.storage == scope.storage)
+        #expect(shared.revisionID == revision.id && shared.version == revision.version)
+        #expect(shared.provenance == .acceptedReceiptMatched && shared.items.count == 2)
+        let old = try #require(shared.items.first { $0.id == "N1" })
+        let prerequisite = try #require(shared.items.first { $0.id == "CHECK" })
+        #expect(old.title == "Original task" && old.status == "pending" && old.dependsOn == ["CHECK"])
+        #expect(prerequisite.title == "Check source before adapting" && prerequisite.acceptanceCriteria == ["Verify source license"])
+        let privateView = try f.db.readReviewedStrategyPlanProposals(scope: scope, expectedOwner: witness)
+        #expect(privateView.proposals.isEmpty && privateView.acceptedPlan == nil)
+        #expect(f.tasks.reviewedPlanAcceptance(for: sibling) == nil)
+        #expect(throws: OrdinaryStoredHistoryReadError.ownerNotFound) {
+            try f.db.readSharedActiveProjectPlan(scope: scope, expectedOwner: f.owner.persisted)
+        }
+        #expect(throws: StrategyPlanError.stale) {
+            try f.db.readReviewedStrategyPlanProposals(scope: scope, expectedOwner: f.owner.persisted)
+        }
     }
 
     @Test("Idle explicit admission does not intercept ordinary, Point, queued, generated, API, plan or mere question")
@@ -501,6 +536,10 @@ struct ExpectedStrategyTypedProposalTests {
             switch scenario {
             case .noTypedCandidate: typedReport = report
             case .malformedBlock: typedReport = report + "\n" + block + "\n" + block
+            case .workerOpenFence: typedReport = report + "\n```text\nquoted example\n" + block
+            case .workerLazyQuote: typedReport = report + "\n> quoted example:\n" + block
+            case .workerIndent: typedReport = "    " + block
+            case .workerAfterClosedFence: typedReport = report + "\n```text\nprior example\n```\n\n" + block
             case .duplicateKey:
                 typedReport = report + "\n" + block.replacingOccurrences(of: "\"key\":\"CHECK\"", with: "\"key\":\"OTHER\",\"key\":\"CHECK\"")
             default: typedReport = report + "\n" + block
@@ -511,7 +550,8 @@ struct ExpectedStrategyTypedProposalTests {
             case .wrongDigest: verdict = "STRATEGY_PLAN_CHANGE_SHA256: " + String(repeating: "0", count: 64) + "\nVERDICT: PASS"
             case .missingDigest, .malformedBlock, .duplicateKey, .invalidGraph, .changedBase, .noTypedCandidate:
                 verdict = "VERDICT: PASS"
-            case .verified: verdict = "Bounded comparison only.\nSTRATEGY_PLAN_CHANGE_SHA256: " + digest + "\nVERDICT: PASS"
+            case .verified, .workerOpenFence, .workerLazyQuote, .workerIndent, .workerAfterClosedFence:
+                verdict = "Bounded comparison only.\nSTRATEGY_PLAN_CHANGE_SHA256: " + digest + "\nVERDICT: PASS"
             case .verifiedAfterClosedFence:
                 verdict = "A quoted example:\n```text\nnot the verdict\n```\n\nSTRATEGY_PLAN_CHANGE_SHA256: " + digest + "\nVERDICT: PASS"
             case .openFenceFooter:

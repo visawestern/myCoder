@@ -16,7 +16,9 @@ struct ReviewedStrategyPlanPanel: View {
     @State private var activeRead: UUID?
     @State private var displayedRead: ReadKey?
     @State private var snapshot: ReviewedStrategyPlanSnapshot?
+    @State private var sharedSnapshot: SharedActiveProjectPlanSnapshot?
     @State private var unavailable = false
+    @State private var sharedUnavailable = false
 
     init(store: ExpectedTaskStore) { self.store = store }
 
@@ -32,6 +34,7 @@ struct ReviewedStrategyPlanPanel: View {
         let sceneRevision: UUID?
         let completed: [UUID]
         let acceptedRevisionEpoch: UUID?
+        let sharedProjectEpochs: [UUID]
         let acceptedReceipt: StrategyPlanAcceptanceReceipt?
         let acceptanceStorage: LocalCommandStorageStamp?
         let refreshID: UUID
@@ -54,11 +57,17 @@ struct ReviewedStrategyPlanPanel: View {
         let publication = store.reviewedPlanAcceptance(for: session).flatMap { item in
             item.owner.scope.owner == owner && item.owner.scope.storage.generation == generation ? item : nil
         }
+        let entries = store.reviewedPlanAcceptancePublications.values.map {
+            SharedProjectPlanRefreshLogic.Entry(owner: $0.owner.scope.owner,
+                generation: $0.owner.scope.storage.generation, epoch: $0.epoch)
+        }
+        let sharedEpochs = SharedProjectPlanRefreshLogic.epochs(root: root, generation: generation, entries: entries)
         return .init(scope: scope, owner: owner,
             bridgeIdentity: ObjectIdentifier(bridge), generation: generation, backendVisit: appState.workspaceSceneBackendVisit,
             sceneID: sceneID, presentationID: panel?.livePresentationID, sceneVisit: scene?.selection?.visitID,
             sceneRevision: scene?.selection?.sourceRevision, completed: completed,
-            acceptedRevisionEpoch: publication?.epoch, acceptedReceipt: publication?.receipt,
+            acceptedRevisionEpoch: publication?.epoch, sharedProjectEpochs: sharedEpochs,
+            acceptedReceipt: publication?.receipt,
             acceptanceStorage: publication?.owner.scope.storage, refreshID: refreshID)
     }
 
@@ -66,24 +75,27 @@ struct ReviewedStrategyPlanPanel: View {
         let offered = offered
         let appearance = PassiveRenderAppearance(theme: appState.appTheme, language: appState.appLanguage)
         let labels = ReviewedStrategyPlanLabels.localized(appearance.language)
+        let sharedLabels = SharedActiveProjectPlanLabels.localized(appearance.language)
         VStack(alignment: .leading, spacing: 6) {
             if let offered, displayedRead == offered,
                unavailable || snapshot?.proposals.isEmpty == false || snapshot?.hasOlderCandidates == true
-                   || offered.acceptedReceipt != nil {
+                   || offered.acceptedReceipt != nil || sharedSnapshot?.revisionID != nil || sharedUnavailable {
                 Button {
                     guard self.offered == offered else { return }
                     refreshID = UUID()
                 } label: {
-                    Text(verbatim: labels.refresh)
+                    Text(verbatim: sharedLabels.refresh)
                 }
                 .buttonStyle(HandCursorButtonStyle())
                 .interfaceFont(size: 10)
                 .foregroundColor(appearance.color(\.textMuted))
+                ReviewedPlanGraphPresentation(proposals: snapshot, shared: sharedSnapshot,
+                    expectedReceipt: offered.acceptedReceipt, acceptanceStorage: offered.acceptanceStorage,
+                    sharedUnavailable: sharedUnavailable, appearance: appearance)
                 if unavailable {
                     Text(verbatim: labels.unavailable).interfaceFont(size: 10)
                         .foregroundColor(appearance.color(\.textMuted))
                 } else if let snapshot {
-                    acceptedGraph(snapshot, offered: offered, appearance: appearance)
                     ForEach(snapshot.proposals) { proposal in
                         ReviewedStrategyPlanProposalView(proposal: proposal, appearance: appearance)
                     }
@@ -98,24 +110,6 @@ struct ReviewedStrategyPlanPanel: View {
         .onDisappear { retire() }
     }
 
-    /// - Input: freshly read same-owner snapshot and any actual original committed publication.
-    /// - Output: its real accepted project graph or an explicit failed exact reload.
-    /// - What: never substitute a previous graph or replace this chat's execution steps.
-    /// - Dependencies: durable graph fingerprint already checked by Storage and exact commit receipt.
-    @ViewBuilder
-    private func acceptedGraph(_ snapshot: ReviewedStrategyPlanSnapshot, offered: ReadKey,
-                               appearance: PassiveRenderAppearance) -> some View {
-        if let accepted = snapshot.acceptedPlan,
-           offered.acceptedReceipt.map({ accepted.matches($0) && snapshot.storage == offered.acceptanceStorage }) ?? true {
-            ReviewedAcceptedProjectPlanView(plan: accepted, appearance: appearance)
-        } else if offered.acceptedReceipt != nil {
-            Text(verbatim: ReviewedAcceptedProjectPlanLabels.localized(appearance.language).unavailable)
-                .interfaceFont(size: 10)
-                .foregroundColor(appearance.color(\.textMuted))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     /// - Input: one exact captured Plan presentation key.
     /// - Output: its bounded read-only SQL result only if the same visit is still mounted.
     /// - What: no async adoption of successor chat, bridge, generation or scene.
@@ -126,19 +120,65 @@ struct ReviewedStrategyPlanPanel: View {
         guard let key else { return }
         let id = UUID(), bridge = appState.databaseBridge
         activeRead = id
+        let scope: OrdinaryStoredHistoryScope
+        let physical: ComposerLaunchStorageWitness
         do {
-            let scope = try await bridge.prepareOrdinaryHistoryScope(sessionID: key.owner.sessionID,
+            // This one bounded indexed owner capture precedes the first await.
+            // The immutable witness is retained through both asynchronous reads.
+            scope = try bridge.db.readOrdinaryHistoryScope(sessionID: key.owner.sessionID,
                 expectedDirectory: key.owner.storedDirectory, expectedGeneration: key.generation)
             guard current(key, id: id), scope.owner == key.owner else { return }
-            let result = try await bridge.prepareReviewedStrategyPlanProposals(scope: scope)
+            physical = try bridge.db.captureComposerLaunchStorage(scope: scope, workspaceRoot: nil,
+                expectedGeneration: key.generation)
+        } catch {
+            failRead(key, id: id)
+            return
+        }
+        guard current(key, id: id), physical.belongs(to: key.owner) else { return }
+        do {
+            // Only this exact selected chat reads its own proposal history.
+            let result = try await bridge.prepareReviewedStrategyPlanProposals(scope: scope, expectedOwner: physical)
             guard current(key, id: id), result.owner == key.owner, result.storage == scope.storage else { return }
             snapshot = result
-            displayedRead = key
         } catch {
             guard current(key, id: id) else { return }
             unavailable = true
-            displayedRead = key
         }
+        guard current(key, id: id) else { return }
+        do {
+            // The independent shared graph is not conditional on an original proposal or acceptance receipt.
+            let result = try await bridge.prepareSharedActiveProjectPlan(scope: scope, expectedOwner: physical)
+            guard current(key, id: id), result.owner == key.owner, result.storage == scope.storage else { return }
+            sharedSnapshot = result
+        } catch {
+            guard current(key, id: id) else { return }
+            sharedUnavailable = true
+        }
+        guard current(key, id: id) else { return }
+        do {
+            guard try bridge.db.isComposerLaunchStorageCurrent(physical) else {
+                failRead(key, id: id)
+                return
+            }
+        } catch {
+            failRead(key, id: id)
+            return
+        }
+        guard current(key, id: id) else { return }
+        displayedRead = key
+    }
+
+    /// - Input: failed physical owner check and the original request.
+    /// - Output: no private or project data from a retired same-ID owner.
+    /// - What: a fresh explicit refresh may begin a new read, but a late result cannot mint a new witness.
+    /// - Dependencies: exact local read key and request UUID.
+    private func failRead(_ key: ReadKey, id: UUID) {
+        guard current(key, id: id) else { return }
+        snapshot = nil
+        sharedSnapshot = nil
+        unavailable = true
+        sharedUnavailable = true
+        displayedRead = key
     }
 
     /// - Input: originally admitted exact read and per-mount request.
@@ -157,7 +197,9 @@ struct ReviewedStrategyPlanPanel: View {
         activeRead = nil
         displayedRead = nil
         snapshot = nil
+        sharedSnapshot = nil
         unavailable = false
+        sharedUnavailable = false
     }
 }
 

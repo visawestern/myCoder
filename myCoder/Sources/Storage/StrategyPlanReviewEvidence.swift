@@ -70,6 +70,19 @@ package enum StrategyPlanCandidateProof {
         return footerIsPlaintext(lines.dropLast(2))
     }
 
+    /// - Input: exact bytes before a proposed worker's line-start fenced candidate.
+    /// - Output: true only at an ordinary plaintext boundary, not an unclosed fence or lazy quote.
+    /// - What: an actual worker must propose the typed block; quoted examples cannot become proposal authority.
+    /// - Dependencies: same conservative Markdown boundary recognition as independent verifier footer.
+    package static func permitsWorkerCandidateBoundary(_ prefix: String) -> Bool {
+        if prefix.isEmpty { return true }
+        var lines = prefix.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        // The last empty component represents the line separator before the marker, not a blank quote-ending line.
+        guard lines.last == "" else { return false }
+        lines.removeLast()
+        return footerIsPlaintext(lines[...])
+    }
+
     /// - Input: report lines before the exact two-line verdict footer.
     /// - Output: false inside an unclosed backtick/tilde fence or lazy quote paragraph.
     /// - What: do not interpret code/quoted lookalikes as the verifier's own approval.

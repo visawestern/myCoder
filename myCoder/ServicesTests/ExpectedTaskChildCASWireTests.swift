@@ -191,6 +191,85 @@ struct ExpectedTaskChildCASWireTests {
         #expect(try f.db.getMessagesBySession(sessionId: result.childID).filter { $0.role == "assistant" }.map(\.content) == [Wire.response])
     }
 
+    enum StreamFault: CaseIterable, Equatable, Sendable {
+        case assignment, reply, tool, terminal
+
+        var trigger: String {
+            switch self {
+            case .assignment:
+                return """
+                    CREATE TRIGGER fixture_stream_assignment AFTER INSERT ON messages
+                      WHEN NEW.role='user' AND EXISTS(SELECT 1 FROM sessions
+                        WHERE id=NEW.session_id AND parent_session_id IS NOT NULL)
+                      BEGIN UPDATE messages SET is_streaming=1 WHERE id=NEW.id; END
+                    """
+            case .reply:
+                return """
+                    CREATE TRIGGER fixture_stream_reply AFTER INSERT ON messages
+                      WHEN NEW.role='assistant' AND length(CAST(NEW.content AS BLOB))>0
+                      BEGIN UPDATE messages SET is_streaming=1 WHERE id=NEW.id; END
+                    """
+            case .tool:
+                return """
+                    CREATE TRIGGER fixture_stream_tool AFTER INSERT ON messages
+                      WHEN NEW.role='assistant' AND length(CAST(NEW.content AS BLOB))=0
+                      BEGIN UPDATE messages SET is_streaming=1 WHERE id=NEW.id; END
+                    """
+            case .terminal:
+                return """
+                    CREATE TRIGGER fixture_stream_terminal AFTER UPDATE OF subagent_status ON sessions
+                      WHEN NEW.parent_session_id IS NOT NULL AND NEW.subagent_status='done'
+                      BEGIN UPDATE messages SET is_streaming=1
+                        WHERE session_id=NEW.id AND role='assistant'; END
+                    """
+            }
+        }
+    }
+
+    @Test("Exact bytes and finished flag alone cannot authorize a still-streaming child assignment, response or tool receipt",
+          arguments: StreamFault.allCases)
+    func nonstreamingChildReceipts(fault: StreamFault) async throws {
+        // The trigger is installed before the exact owner/scope is captured, so a schema-cookie mismatch
+        // cannot substitute for the actual row-readback/rollback behavior.
+        let f = try Fixture(trigger: fault.trigger)
+        defer { f.db.disconnectForReset() }
+        let sql = try #require(f.db.db)
+        if fault == .tool {
+            let (child, witness) = try f.db.createExpectedTaskChild(owner: f.owner,
+                title: "Fixture worker", assignment: f.assignment)
+            #expect(throws: (any Error).self) {
+                try f.db.appendExpectedTaskChildTool(name: "read_file", callID: "fixture-stream-tool",
+                    result: "observed exact result", child: witness)
+            }
+            #expect(try f.childStatus(child.id) == "running")
+            #expect(try f.db.getMessagesBySession(sessionId: child.id).map(\.role) == ["user"])
+            #expect(try sql.scalar("SELECT count(*) FROM message_parts") as? Int64 == 0)
+        } else {
+            let wire = Wire()
+            let result = try await f.worker(wire)
+            #expect(result.failed)
+            if fault == .assignment {
+                #expect(result.childID.isEmpty)
+                #expect(await wire.posts == 0)
+                #expect(try sql.scalar("SELECT count(*) FROM sessions WHERE parent_session_id IS NOT NULL") as? Int64 == 0)
+                #expect(try sql.scalar("SELECT count(*) FROM messages") as? Int64 == 0)
+            } else {
+                #expect(!result.childID.isEmpty)
+                #expect(await wire.posts == 1)
+                let rows = try f.db.getMessagesBySession(sessionId: result.childID)
+                if fault == .reply {
+                    #expect(try f.childStatus(result.childID) == "failed")
+                    #expect(rows.map(\.role) == ["user"])
+                } else {
+                    #expect(try f.childStatus(result.childID) == "running")
+                    #expect(rows.filter { $0.role == "assistant" }.map(\.content) == [Wire.response])
+                }
+            }
+        }
+        // The incomplete flags roll back; surviving assignment/response rows remain finished and nonstreaming.
+        #expect(try sql.scalar("SELECT count(*) FROM messages WHERE is_streaming<>0 OR is_finished<>1") as? Int64 == 0)
+    }
+
     @Test("A rewritten tool-result part rolls back both receipt rows and cannot be evidence")
     func toolRewriteRollsBack() throws {
         let f = try Fixture(trigger: """

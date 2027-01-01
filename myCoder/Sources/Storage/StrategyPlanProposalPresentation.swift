@@ -104,13 +104,18 @@ extension DatabaseManager {
     /// - Output: bounded typed proposal history for that original owner only.
     /// - What: one read-only snapshot; no schema initialization, approval or plan mutation.
     /// - Dependencies: original owner stamp, exact verifier digest and stored task evidence.
-    package func readReviewedStrategyPlanProposals(scope: OrdinaryStoredHistoryScope) throws -> ReviewedStrategyPlanSnapshot {
+    package func readReviewedStrategyPlanProposals(scope: OrdinaryStoredHistoryScope,
+        expectedOwner: ComposerLaunchStorageWitness? = nil) throws -> ReviewedStrategyPlanSnapshot {
         try lifecycleLock.withLock {
             guard let c = db,
                   localCommandStorageStamp(on: c, expectedGeneration: scope.storage.generation) == scope.storage
             else { throw StrategyPlanError.stale }
             var result: ReviewedStrategyPlanSnapshot?
             try c.transaction(.deferred) {
+                if let expectedOwner {
+                    guard try matchesComposerLaunchStorage(expectedOwner, owner: scope.owner, on: c)
+                    else { throw StrategyPlanError.stale }
+                }
                 result = try readReviewedStrategyPlanSnapshot(scope, on: c)
             }
             guard let result, localCommandStorageStamp(on: c, expectedGeneration: scope.storage.generation) == scope.storage
@@ -284,12 +289,15 @@ extension DatabaseBridge {
     /// - Output: bounded reviewed proposal snapshot after cancellation/owner checks.
     /// - What: run read off the UI actor without creating any plan or authorizing actions.
     /// - Dependencies: retained DatabaseManager and checked continuation.
-    package func prepareReviewedStrategyPlanProposals(scope: OrdinaryStoredHistoryScope) async throws -> ReviewedStrategyPlanSnapshot {
+    package func prepareReviewedStrategyPlanProposals(scope: OrdinaryStoredHistoryScope,
+        expectedOwner: ComposerLaunchStorageWitness? = nil) async throws -> ReviewedStrategyPlanSnapshot {
         try Task.checkCancellation()
         let manager = db
         let result: ReviewedStrategyPlanSnapshot = try await withCheckedThrowingContinuation { continuation in
             manager.queue.async {
-                do { continuation.resume(returning: try manager.readReviewedStrategyPlanProposals(scope: scope)) }
+                do {
+                    continuation.resume(returning: try manager.readReviewedStrategyPlanProposals(scope: scope, expectedOwner: expectedOwner))
+                }
                 catch { continuation.resume(throwing: error) }
             }
         }
