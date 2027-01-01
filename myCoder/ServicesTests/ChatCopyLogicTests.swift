@@ -22,6 +22,15 @@ struct ChatCopyLogicTests {
         #expect(transcript.contains("Hi there"))
     }
 
+    @Test("System review notices retain their own author in the plain transcript")
+    func systemNoticeRetainsSystemRole() {
+        let user = Message(role: .user, content: "Review")
+        let warning = TurnNoticeBuilder.warningNotice("Review found one issue")
+        let assistant = Message(role: .assistant, content: "Corrected", isFinished: true)
+        let transcript = ChatCopyLogic.transcript(from: [user, warning, assistant])
+        #expect(transcript == "User:\nReview\n\n---\n\nSystem:\n⚠️ Review found one issue\n\n---\n\nAssistant:\nCorrected")
+    }
+
     @Test("Skips empty messages")
     func skipsEmpty() {
         let messages = [

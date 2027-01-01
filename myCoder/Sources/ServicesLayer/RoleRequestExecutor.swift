@@ -52,6 +52,11 @@ package struct RoleRequestExecutor {
         try Task.checkCancellation()
         if capturedNonDirectTarget != nil, context.requestDomain == nil { throw DirectRouteInvalidated() }
         let kind = RoleTransportResolver.kind(for: assignment, context: context)
+        #if DEBUG
+        if context.requestDomain?.testReaderWire != nil {
+            guard case .openAICompatible = kind else { throw DirectRouteInvalidated() }
+        }
+        #endif
         if roleGuidance?.plan != nil, capturedDirectTarget == nil { throw DirectRouteInvalidated() }
         let nonDirect = try nonDirectReaderAuthorization(role: role, captured: capturedNonDirectTarget,
             authorize: authorizeNonDirectDispatch, assignment: assignment,
@@ -188,6 +193,13 @@ package struct RoleRequestExecutor {
             }
             message = DirectChatMessage(role: "user", content: input, parts: parts)
         }
+        let requestTransport: any DirectChatTransport
+        #if DEBUG
+        if let fixture = context.requestDomain?.testReaderWire { requestTransport = fixture }
+        else { requestTransport = directTransport }
+        #else
+        requestTransport = directTransport
+        #endif
         let result = try await DirectChatClient.send(
             baseURL: baseURL,
             apiKey: apiKey,
@@ -195,7 +207,7 @@ package struct RoleRequestExecutor {
             model: model,
             messages: roleSystem.map { [DirectChatMessage(role: "system", content: $0), message] } ?? [message],
             parameters: assignment.parameters,
-            transport: directTransport,
+            transport: requestTransport,
             quotaGate: context.quotaGate,
             quotaProviders: context.customProviders,
             authorizeDispatch: authorizeDispatch,

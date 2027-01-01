@@ -25,7 +25,12 @@ package enum ChatCopyLogic {
         MessageDisplayLogic.messagesForDisplay(messages).compactMap { message -> String? in
             let text = visibleText(for: message)
             guard !text.isEmpty else { return nil }
-            let role = message.role == .user ? "User" : "Assistant"
+            let role: String
+            switch message.role {
+            case .user: role = "User"
+            case .assistant: role = "Assistant"
+            case .system: role = "System"
+            }
             return "\(role):\n\(text)"
         }
         .joined(separator: "\n\n---\n\n")
