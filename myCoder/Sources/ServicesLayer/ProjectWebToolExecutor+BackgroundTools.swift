@@ -94,6 +94,10 @@ extension ProjectWebToolExecutor {
     /// - Dependencies: BackgroundCommandCenter, exact delegated dispatch.
     private func startAdmittedShellCommand(_ command: String, workingDirectory: String) async -> String? {
         guard let delegatedDispatch else {
+            if let fence = capturedExecutionFence, fence.isOwnerOnly {
+                return await services.backgroundCommands.startOwnedLegacyCommand(command,
+                    workingDirectory: workingDirectory, sessionID: sessionId, fence: fence)
+            }
             return await services.backgroundCommands.start(command: command,
                 workingDirectory: workingDirectory, sessionID: sessionId)
         }
@@ -109,10 +113,16 @@ extension ProjectWebToolExecutor {
     /// - What: fixed binary/argv only; projectless or stale paths never fall back to shell.
     /// - Dependencies: BackgroundCommandCenter.startProjectSearch.
     func runScopedProjectSearch(_ search: ProjectContinuationEvidence.ProjectSearchInvocation) async -> String {
-        guard !isProjectless, let id = await services.backgroundCommands.startProjectSearch(
-            search, workingDirectory: projectRoot, sessionID: sessionId) else {
-            return "denied: the original project search scope is no longer active"
+        guard !isProjectless else { return "denied: the original project search scope is no longer active" }
+        let id: String?
+        if let fence = capturedExecutionFence, fence.isOwnerOnly {
+            id = await services.backgroundCommands.startOwnedLegacyProjectSearch(search,
+                workingDirectory: projectRoot, sessionID: sessionId, fence: fence)
+        } else {
+            id = await services.backgroundCommands.startProjectSearch(search,
+                workingDirectory: projectRoot, sessionID: sessionId)
         }
+        guard let id else { return "denied: the original project search scope is no longer active" }
         return await awaitInlineCommand(id: id)
     }
 

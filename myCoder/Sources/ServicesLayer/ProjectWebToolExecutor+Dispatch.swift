@@ -4,15 +4,19 @@ import MyCoderCore
 import MyCoderStorage
 
 extension ProjectWebToolExecutor {
-    /// Input: call. Output: raw tool result. What: the tool dispatch without the approval gate (gate: execute(_:) /
-    /// the driver's approval flow); `run` adds the untrusted-output wrapper. Dependencies: tool helpers.
-    func dispatchTool(_ call: WebToolCall) async -> String {
+    /// Input: admitted call and optional host attachment receipt. Output: raw tool result.
+    /// What: dispatch without the approval gate; report a physical attachment only after final owner checks.
+    /// Dependencies: tool helpers; `run` adds the untrusted-output wrapper.
+    func dispatchTool(_ call: WebToolCall, didProduceAttachment: () -> Void = {}) async -> String {
         if let denial = planModeDenial(for: call) { return denial }
         if let fence = capturedExecutionFence {
             switch await fence.resolveForDispatch(call, runtime: mcpRuntime) {
             case .denied(let reason): return fence.refuse(.denied(reason))
             case .cancelled: return fence.refuse(.cancelled)
             case .mcp(let binding): return runCapturedMCPCall(call, binding: binding, fence: fence)
+            case .legacyRoute:
+                // Owner-only fencing does not invent a new advertised tool contract.
+                if let mcpResult = runMCPCallIfApplicable(call) { return mcpResult }
             case .builtIn:
                 // Never try a forgiving MCP name lookup after selecting a built-in route.
                 break
@@ -33,9 +37,11 @@ extension ProjectWebToolExecutor {
         )
         if let denial = workerBoundaryDenial(tool: tool, call: call) { return denial }
         if let refusal = await delegatedDispatchRefusal() { return refusal }
+        if let refusal = await legacyPhysicalOwnerRefusal() { return refusal }
         let ledger = services.evidence
         let windows = ledger.windows(sessionID: evidenceKey) + ledger.windows(sessionID: planEvidenceKey)
         var capturedImage = false
+        var producedAttachment = false
         let result: String
         if let search = ProjectContinuationEvidence.projectSearchInvocation(
             originalCall, scope: projectSearchScope, workingDirectory: projectRoot) {
@@ -47,14 +53,30 @@ extension ProjectWebToolExecutor {
             // was executed. Never feed it to the generic run_command ledger.
             return await probe.run(projectRoot: projectRoot, metadata: runtimeProbeMetadata)
         } else {
-            result = await performTool(tool, call: call) { capturedImage = true }
+            result = await performTool(tool, call: call) {
+                producedAttachment = true
+                // Preserve the separate browser screenshot proof used by the plan ledger.
+                capturedImage = tool == .browserFetch
+            }
         }
         if tool == .browserFetch, let refusal = await browserSubstepRefusal() { return refusal }
+        if let refusal = await legacyPhysicalOwnerRefusal() { return refusal }
         await recordPlanEvidence(windows: windows, tool: tool, call: call,
                                  result: result, screenshot: capturedImage)
         // A late console await must not publish a result for a retired owner.
         if tool == .browserFetch, let refusal = await browserSubstepRefusal() { return refusal }
+        if let refusal = await legacyPhysicalOwnerRefusal() { return refusal }
+        if producedAttachment { didProduceAttachment() }
         return result
+    }
+
+    /// - Input: the already-admitted optional legacy owner fence.
+    /// - Output: cancellation only when this legacy physical owner expired.
+    /// - What: leave unrelated and captured-membership tool paths unchanged.
+    /// - Dependencies: CapturedToolExecutionFence.currentSubstepRefusal.
+    func legacyPhysicalOwnerRefusal() async -> String? {
+        guard let fence = capturedExecutionFence, fence.isOwnerOnly else { return nil }
+        return await fence.currentSubstepRefusal()
     }
 
     /// - Input: нормализованный вызов и подтверждение от браузерного моста.
@@ -62,7 +84,7 @@ extension ProjectWebToolExecutor {
     /// - What: разделяет выполнение и учёт только успешных действий.
     /// - Dependencies: обработчики ProjectWebToolExecutor.
     private func performTool(_ tool: WebEmulatedTool, call: WebToolCall,
-                             didCaptureImage: () -> Void) async -> String {
+                             didProduceAttachment: () -> Void) async -> String {
         switch tool {
         case .readFile:
             guard let path = call.arguments["path"] else { return "error: missing path" }
@@ -87,6 +109,7 @@ extension ProjectWebToolExecutor {
                 let bounded = data.prefix(8 * 1024 * 1024) // 8 MB safety cap
                 let base64 = bounded.base64EncodedString()
                 let mime = Self.imageMIME(forExtension: ext)
+                didProduceAttachment()
                 return "ATTACHED_IMAGE:\(mime):\(base64)"
             }
             // Claude Code Read parity (live 2026-09-12: the model asked for
@@ -396,7 +419,7 @@ extension ProjectWebToolExecutor {
             let limit = call.arguments["limit"].flatMap { Int($0.filter(\.isNumber)) }
             return await fetchWebPage(urlString: url, limit: limit)
         case .browserFetch:
-            return await fetchBrowserPage(arguments: call.arguments, didCaptureImage: didCaptureImage)
+            return await fetchBrowserPage(arguments: call.arguments, didCaptureImage: didProduceAttachment)
         case .webSearch:
             let query = (call.arguments["query"] ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)

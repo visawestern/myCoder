@@ -142,7 +142,7 @@ extension MyCoderAPIServer {
             onProviderHealth: { report in env.providerHealth.record(report) },
             session: directIO?.session,
             requestSettings: .init(defaults: state.defaults, providers: custom),
-            diagnostics: directIO?.diagnostics ?? .live,
+            diagnostics: directIO?.diagnostics ?? env.requestDiagnostics,
             consoleSessionID: chat, console: env.console,
             silenceMinutes: state.settings.streamSilenceMinutes,
             fallbackTransport: directIO?.fallback ?? URLSessionDirectChatTransport(),

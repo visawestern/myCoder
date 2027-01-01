@@ -71,8 +71,10 @@ extension ProjectWebToolExecutor {
         ) {
             return .admissionRefused(refusal)
         }
+        if let refusal = await legacyPhysicalOwnerRefusal() { return .cancelled(refusal) }
         let suggested = ProjectlessWriteLogic.suggestedProjectName(for: path)
         let created = await projectlessWritePrompt?(suggested)
+        if let refusal = await legacyPhysicalOwnerRefusal() { return .cancelled(refusal) }
         guard let root = created, !root.isEmpty else {
             return .admissionRefused(ProjectlessWriteLogic.refusalMessage(createdProjectPath: nil))
         }

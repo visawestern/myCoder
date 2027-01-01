@@ -22,7 +22,7 @@ extension AppState {
         let bridge = databaseBridge
         let domain = RoleRequestDomain(defaults: defaults, credentialLookup: { provider in
             bridge.getProviderAPIKey(providerId: provider.id) ?? (provider.apiKey.isEmpty ? nil : provider.apiKey)
-        })
+        }, diagnostics: environment.requestDiagnostics)
         return RoleTransportContext(
             customProviders: customProviders,
             localProviders: LocalProviderLogic.load(defaults: defaults),

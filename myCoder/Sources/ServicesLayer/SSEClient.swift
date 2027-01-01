@@ -66,7 +66,8 @@ package class SSEClient {
     /// - Output: нет.
     /// - What: сбрасывает прежнее соединение и закрепляет обработчик за новым чтением.
     /// - Dependencies: `disconnect`, `beginReaderDelivery`, `URLRequest`.
-    package func connect(url: URL, sessionID: String? = nil, onEvent handler: EventHandler? = nil) {
+    package func connect(url: URL, sessionID: String? = nil,
+                         authorizeDispatch: DirectRequestDispatch.Authorization? = nil, onEvent handler: EventHandler? = nil) {
         disconnect()
         let deliver = beginReaderDelivery(onEvent: handler ?? onEvent)
         let session = session
@@ -76,12 +77,15 @@ package class SSEClient {
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         
         // Keep byte-by-byte work off the main actor. Only delivery returns to it.
-        streamTask = Task.detached { [request, session, deliver] in
+        streamTask = Task.detached { [request, session, deliver, authorizeDispatch] in
             do {
                 // Round 29 R5: use the configured session (long SSE-friendly
                 // timeouts). Round 28 set these timeouts but connect() still
                 // used URLSession.shared, so the configuration never applied.
-                let (bytes, response) = try await session.bytes(for: request)
+                try await DirectRequestDispatch.check(authorizeDispatch)
+                let (bytes, response) = try await session.bytes(for: request,
+                    delegate: CapturedServeNoRedirect.delegate(for: authorizeDispatch))
+                try await DirectRequestDispatch.check(authorizeDispatch)
                 
                 guard let httpResponse = response as? HTTPURLResponse,
                       (200...299).contains(httpResponse.statusCode) else {

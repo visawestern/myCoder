@@ -78,7 +78,7 @@ struct NativeProjectReasoningStopTests {
         defer { database.disconnectForReset() }
         let bridge = DatabaseBridge(db: database, projectHomeDirectory: home)
         let environment = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridge,
-                                         workspaceServices: WorkspaceSharedServices(database: database))
+                                         workspaceServices: WorkspaceSharedServices(database: database), requestDiagnostics: .disabled)
         let uiServices = AppUIServices(ceo: CEOModeController(ports: .init(restore: { nil })))
         let state = AppState(defaults: defaults, databaseBridge: bridge, environment: environment, uiServices: uiServices)
         let registry = state.registryHomeDirectory

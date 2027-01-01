@@ -204,10 +204,10 @@ extension ChatPanelView {
             ordered = nil
         }
         let preparation = ordered?.preparation ?? compiled
-        if StreamDiagnostics.isEnabled {
-            StreamDiagnostics.log(
-                "[CTX] status=\(preparation.status) pack=\(preparation.pack.map { "\($0.text.utf8.count)B" } ?? "nil") modelText_bytes=\(preparation.modelText.utf8.count)",
-                channel: .agent
+        let diagnostics = appState.environment.requestDiagnostics
+        if diagnostics.isEnabled() {
+            diagnostics.logAgent(
+                "[CTX] status=\(preparation.status) pack=\(preparation.pack.map { "\($0.text.utf8.count)B" } ?? "nil") modelText_bytes=\(preparation.modelText.utf8.count)"
             )
         }
         // The eligible guidance path cannot finalize a legacy system report:
@@ -433,39 +433,46 @@ extension ChatPanelView {
 
             // ── Standard MiMo Serve branch ───────────────────────
             guard route == .mimoServe, let source = prepared.legacyServeSource,
-                  let sessionID = turn.sessionID, sessionID == sendSessionID,
-                  await prepareLegacyServePhysicalAttempt(source: source, turn: turn, timeline: directTimeline,
-                      requiresRetryOwner: retryPlan != nil, agentModeOverride: agentModeOverride) else {
+                  let storedOwner = prepared.legacyServeStoredOwner,
+                  let sessionID = turn.sessionID, sessionID == sendSessionID else {
                 if retryPlan != nil {
                     retireLegacyBusyOwner(turn)
                     return
                 }
                 throw DirectRouteInvalidated()
             }
-            let serverTurn = SessionModelTurn(sessionID: sessionID, options: sendOptions)
+            let authorize = legacyServePhysicalAuthorization(source: source, turn: turn, storedOwner: storedOwner)
+            let serverTurn = SessionModelTurn(sessionID: sessionID, options: sendOptions,
+                client: source.client, parameters: source.parameters,
+                authorizeDispatch: authorize, recordRequestTrace: { diagnostics.record($0) })
+            guard await prepareLegacyServePhysicalAttempt(source: source, turn: turn, timeline: directTimeline,
+                requiresRetryOwner: retryPlan != nil, agentModeOverride: agentModeOverride,
+                serverTurn: serverTurn, authorize: authorize) else {
+                if retryPlan != nil {
+                    retireLegacyBusyOwner(turn)
+                    return
+                }
+                throw DirectRouteInvalidated()
+            }
             directTimeline.beginServerWait()
-            var responseMessages = try await serverTurn.start(
-                client: source.client,
-                parts: parts,
-                parameters: source.parameters
-            )
+            var responseMessages = try await serverTurn.start(parts: parts)
+            try authorize()
             appState.scheduleGitRefresh(sessionID: sessionID)
 
             if let firstText = SessionModelTurn.loopInput(from: responseMessages) {
+                try authorize()
                 // Тот же движок хода, что у прямого пути (книга, п. 2.2): сервер
                 // помнит историю, результаты уходят одним сообщением сессии.
-                let send = serverTurn.replyTransport(
-                    client: source.client, console: appState.environment.console,
-                    parameters: source.parameters
-                )
+                let send = serverTurn.replyTransport(console: appState.environment.console)
                 let loopResult = try await runSessionToolLoop(
                     firstText: firstText, sessionID: sessionID, assistantID: assistantID, turn: turn,
                     projectRoot: capturedToolRoot, isProjectless: prepared.capturedProjectRoot.isEmpty,
                     agentMode: agentMode, capturedBrowserTab: prepared.capturedBrowserTab,
                     serveOrchestrator: prepared.serveOrchestratorIntake, capturedInstruction: instruction,
                     capturedModelID: capturedModelID, capturedContextMode: prepared.collectionMode,
-                    userTimeline: directTimeline, send: send
+                    storedOwner: storedOwner, authorize: authorize, userTimeline: directTimeline, send: send
                 )
+                try authorize()
                 directTimeline.beginDelivery()
                 let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"
                 await appState.environment.console.record(sessionID, "loop done \(loopSummary)")
@@ -496,9 +503,9 @@ extension ChatPanelView {
                 throw MimoServeError.emptyResponse
             }
 
-            await MainActor.run {
+            try await MainActor.run {
+                try authorize()
                 let phases = appState.environment.turnPhases
-                guard phases.isActive(turn) else { return }
                 let hasPendingQuestion = self.appState.pendingQuestionRequest?.sessionID == sessionID
                 let mergedParts = messageStore.message(id: assistantID)?.parts ?? []
                 let waitingForQuestion = hasPendingQuestion || PlanQuestionLogic.hasPendingQuestions(in: mergedParts)
@@ -579,8 +586,10 @@ extension ChatPanelView {
                 agentModeOverride: agentModeOverride,
                 route: route,
                 userTimeline: retryTiming, legacyServeOwner: prepared.legacyServeSource.flatMap { source in
-                    prepared.ordinaryPredecessorScope.map { LegacyServeRetryOwner(source: source, scope: $0, turn: turn,
-                        serveOrchestrator: prepared.serveOrchestratorIntake) }
+                    guard let scope = prepared.ordinaryPredecessorScope,
+                          let stored = prepared.legacyServeStoredOwner else { return nil }
+                    return LegacyServeRetryOwner(source: source, scope: scope, storedOwner: stored, turn: turn,
+                        serveOrchestrator: prepared.serveOrchestratorIntake)
                 }
             )
         }

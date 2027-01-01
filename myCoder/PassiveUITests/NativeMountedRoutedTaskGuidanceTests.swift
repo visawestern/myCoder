@@ -103,7 +103,7 @@ struct NativeMountedRoutedTaskGuidanceTests {
         let db = DatabaseManager.createInMemory()
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
         let environment = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridge,
-                                         workspaceServices: WorkspaceSharedServices(database: db))
+                                         workspaceServices: WorkspaceSharedServices(database: db), requestDiagnostics: .disabled)
         let uiServices = AppUIServices(ceo: CEOModeController(ports: .init(restore: { nil })))
         let state = AppState(defaults: defaults, databaseBridge: bridge, environment: environment, uiServices: uiServices)
         try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)

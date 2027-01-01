@@ -32,14 +32,14 @@ package final class LocalTurnToolRuntime {
         case notApplicable
     }
 
-    package let executor: ProjectWebToolExecutor
+    package private(set) var executor: ProjectWebToolExecutor
     package let state: DirectTurnEngineState
     private let presenter: any TurnApprovalPresenter
     /// One dispatch only. Never a user grant or permission to bypass the repeat guard.
     private var delegated: [String: OrchestratorToolRisk] = [:]
     private let assistantID: String
     private let sessionID: String?
-    private let projectRoot: String
+    private var projectRoot: String
     private let agentMode: AgentMode
     /// Уровень доступа читается в момент решения: пользователь может
     /// поменять его посреди хода.
@@ -52,7 +52,8 @@ package final class LocalTurnToolRuntime {
     private let capturedScopeCurrent: @MainActor () -> Bool
     private let localEditCurrent: (@MainActor () -> Bool)?
     private let legacyDelegationTools: CapturedTurnToolAdmission?
-
+    private let physicalOwnerCurrent: (@MainActor @Sendable () -> Bool)?
+    private let legacyProjectlessOwner: LegacyServeStoredDispatchOwner?
     /// - Input: исполнитель проекта, состояние хода, показ решений, id
     ///   сообщения и сессии, корень проекта, режим, текущий уровень доступа
     ///   и центр фаз приложения; capturedScopeCurrent — проверка точного сохранённого владельца.
@@ -66,7 +67,9 @@ package final class LocalTurnToolRuntime {
                  advertisedTools: CapturedTurnToolAdmission? = nil,
                  capturedScopeCurrent: @escaping @MainActor () -> Bool = { true },
                  legacyDelegationTools: CapturedTurnToolAdmission? = nil,
-                 localEditCurrent: (@MainActor () -> Bool)? = nil) {
+                 localEditCurrent: (@MainActor () -> Bool)? = nil,
+                 physicalOwnerCurrent: (@MainActor @Sendable () -> Bool)? = nil,
+                 legacyProjectlessOwner: LegacyServeStoredDispatchOwner? = nil) {
         self.localEditCurrent = localEditCurrent
         self.executor = executor
         self.state = state
@@ -81,6 +84,8 @@ package final class LocalTurnToolRuntime {
         self.advertisedTools = advertisedTools
         self.capturedScopeCurrent = capturedScopeCurrent
         self.legacyDelegationTools = legacyDelegationTools
+        self.physicalOwnerCurrent = physicalOwnerCurrent
+        self.legacyProjectlessOwner = executor.isProjectless ? legacyProjectlessOwner : nil
         state.repeatCache.bind(ownerID: repeatOwnerID)
     }
 
@@ -92,7 +97,7 @@ package final class LocalTurnToolRuntime {
     package func engineAdapters(capturePhysicalReadEvidence: Bool = false)
         -> (executor: ChatTurnToolExecutor, approvals: ChatTurnApprovalGate) {
         (ChatTurnToolExecutor(projectRoot: executor.projectRoot,
-            scopedSource: { call in await self.executor.externalSource(of: call) },
+            scopedSource: { call in await self.externalSourceInCurrentScope(call) },
             executeOutcome: { call in await self.executeOutcome(call, capturePhysicalReadEvidence: capturePhysicalReadEvidence) }),
          ChatTurnApprovalGate(scopedApproval: { call, afterExternalRead, pendingExternalReadInBatch in
              await self.approve(call, afterExternalRead: afterExternalRead,
@@ -100,12 +105,30 @@ package final class LocalTurnToolRuntime {
          }))
     }
 
+    /// - Input: this exact legacy runtime and its owner-bound promotion, if any.
+    /// - Output: true with the same original executor or its one committed root projection.
+    /// - What: clear old root-specific approvals, delegation and cache; no new undo/search permission.
+    /// - Dependencies: captured transition, physical owner and existing executor copy.
+    private func refreshLegacyProjection() -> Bool {
+        LegacyPromotedToolProjection.refresh(owner: legacyProjectlessOwner, physicalOwnerCurrent: physicalOwnerCurrent,
+            sessionID: sessionID, executor: &executor, projectRoot: &projectRoot, delegated: &delegated,
+            state: state, repeatOwnerID: repeatOwnerID)
+    }
+
+    /// - Input: proposed call for engine external-source classification.
+    /// - Output: current root-bound source, or nil for a retired owner.
+    /// - What: never classify against the old fallback root after a committed promotion.
+    /// - Dependencies: refreshLegacyProjection, actual executor.
+    private func externalSourceInCurrentScope(_ call: WebToolCall) async -> String? {
+        guard refreshLegacyProjection() else { return nil }
+        return await executor.externalSource(of: call)
+    }
     /// - Input: this runtime's exact existing owner and captured attempt.
     /// - Output: true only while the original attempt and executor scope still agree.
     /// - What: no visible-chat substitution or unbound captured approval.
     /// - Dependencies: TurnPhaseCenter, immutable executor IDs and exact saved storage scope.
     private var capturedOwnerCurrent: Bool {
-        advertisedTools == nil || scopedToolOwnerCurrent
+        physicalOwnerCurrent?() != false && (advertisedTools == nil || scopedToolOwnerCurrent)
     }
 
     private var scopedToolOwnerCurrent: Bool {
@@ -176,6 +199,25 @@ package final class LocalTurnToolRuntime {
     ///   `TurnPhaseCenter`.
     package func approve(_ call: WebToolCall, afterExternalRead: Bool,
                          pendingExternalReadInBatch: Bool = false) async -> TurnApprovalVerdict {
+        guard refreshLegacyProjection() else { return .deny(reason: "cancelled") }
+        let scope = LegacyPromotedToolProjection(executor: executor, owner: legacyProjectlessOwner)
+        let verdict = await approveInCurrentScope(call, afterExternalRead: afterExternalRead,
+            pendingExternalReadInBatch: pendingExternalReadInBatch)
+        guard scope.current() else {
+            let key = DirectTurnEngineState.fingerprint(call)
+            delegated.removeValue(forKey: key)
+            state.approvedCalls.remove(key)
+            state.destructiveApproved.remove(key)
+            return .deny(reason: "cancelled: the captured project changed")
+        }
+        return verdict
+    }
+    /// - Input: a call with its current captured executor and approval policy.
+    /// - Output: the original access verdict before any root-transition recheck.
+    /// - What: preserve existing manual/automatic permission behavior.
+    /// - Dependencies: local tool preparation and presenter.
+    private func approveInCurrentScope(_ call: WebToolCall, afterExternalRead: Bool,
+        pendingExternalReadInBatch: Bool) async -> TurnApprovalVerdict {
         guard !Task.isCancelled, turn.map(phases.isActive) != false, capturedOwnerCurrent else {
             return .deny(reason: "cancelled")
         }
@@ -332,10 +374,15 @@ package final class LocalTurnToolRuntime {
     /// - Dependencies: ToolCallRepeatCache, ProjectWebToolExecutor, TurnToolExecution.
     package func executeOutcome(_ call: WebToolCall,
                                 capturePhysicalReadEvidence: Bool = false) async -> TurnToolExecution {
+        guard refreshLegacyProjection() else {
+            return .init(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
+        }
+        let projection = LegacyPromotedToolProjection(executor: executor, owner: legacyProjectlessOwner)
+        let ownFirstWrite = projection.wasStandalone && WebToolProtocolEmulator.canonicalized(call).name == "write_file"
         guard !Task.isCancelled, turn.map(phases.isActive) != false else {
             return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
-        if !capturedOwnerCurrent {
+        if !capturedOwnerCurrent || !projection.current() {
             return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         if let refusal = capturedToolRefusal(call) {
@@ -347,10 +394,10 @@ package final class LocalTurnToolRuntime {
             return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         let presenter = presenter
-        if advertisedTools != nil {
+        if advertisedTools != nil || physicalOwnerCurrent != nil {
             if let outcome = await InteractiveQuestionRouter.routeCapturedQuestion(
                 call: call, sessionID: sessionID ?? "", center: executor.services.questions,
-                isCurrent: { self.capturedOwnerCurrent && self.capturedToolRefusal(call) == nil },
+                isCurrent: { projection.current() && self.capturedOwnerCurrent && self.capturedToolRefusal(call) == nil },
                 present: { presenter.presentCapturedQuestion($0) },
                 dismiss: { presenter.dismissCapturedQuestion(requestID: $0) }) {
                 if outcome.disposition == .observed { state.repeatCache.invalidate(ownerID: repeatOwnerID) }
@@ -368,7 +415,7 @@ package final class LocalTurnToolRuntime {
         guard state.repeatCache.validateReplayOwner(ownerID: repeatOwnerID, accessLevel: accessLevel()) else {
             return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
-        if !capturedOwnerCurrent {
+        if !capturedOwnerCurrent || !projection.current() {
             return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         if let refusal = capturedToolRefusal(call) {
@@ -392,7 +439,7 @@ package final class LocalTurnToolRuntime {
         // The actor await can also precede a concurrent cache publication.
         // Recheck the same owner/access before replay; never admit a cached
         // result into the physical failure-streak accounting.
-        if !capturedOwnerCurrent {
+        if !capturedOwnerCurrent || !projection.current() {
             return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
         if let refusal = capturedToolRefusal(call) {
@@ -421,13 +468,17 @@ package final class LocalTurnToolRuntime {
         let observed = Mutex<ToolCallRepeatCache.ReadEvidence?>(nil)
         var scopedExecutor = executor
         let boundary = advertisedTools ?? (decision == nil ? nil : legacyDelegationTools)
-        let executionFence = boundary.map { boundary in
-            CapturedToolExecutionFence(boundary: boundary, mode: agentMode,
-                isCurrent: { decision == nil ? self.capturedOwnerCurrent : self.delegatedAuthorityCurrent })
-        }
+        let executionFence: CapturedToolExecutionFence?
+        if boundary != nil || physicalOwnerCurrent != nil {
+            executionFence = CapturedToolExecutionFence(boundary: boundary, mode: agentMode,
+                isCurrent: {
+                    projection.current(allowOwnPromotion: ownFirstWrite)
+                        && (decision == nil ? self.capturedOwnerCurrent : self.delegatedAuthorityCurrent)
+                })
+        } else { executionFence = nil }
         scopedExecutor.capturedExecutionFence = executionFence
         if decision != nil {
-            scopedExecutor.delegatedCurrent = { self.delegatedAuthorityCurrent }
+            scopedExecutor.delegatedCurrent = { projection.current() && self.delegatedAuthorityCurrent }
         }
         let physical = Mutex<(success: [OrdinaryPhysicalLocalReadObservation],
                               failure: [OrdinaryPhysicalLocalReadFailureObservation])>(([], []))
@@ -454,7 +505,7 @@ package final class LocalTurnToolRuntime {
             let outcome = await scopedExecutor.executeAutomatically(call, decision: decision, liveAccessLevel: {
                 guard decision == nil || (self.delegatedAuthorityCurrent && self.permitsLegacyDelegation(call)) else { return nil }
                 guard !Task.isCancelled, self.turn.map(self.phases.isActive) != false,
-                      self.capturedOwnerCurrent else { return nil }
+                      projection.current(allowOwnPromotion: ownFirstWrite), self.capturedOwnerCurrent else { return nil }
                 if let denial = self.capturedToolRefusal(call) {
                     _ = executionFence?.refuse(.denied(denial))
                     return nil
@@ -492,11 +543,17 @@ package final class LocalTurnToolRuntime {
         // The authorized operation may already have run. Recheck the exact
         // captured owner after all dispatch awaits before exposing output or
         // physical evidence, and never call this a pre-dispatch refusal.
-        if (advertisedTools != nil && !capturedOwnerCurrent)
+        if !projection.current(allowOwnPromotion: ownFirstWrite)
+            || ((advertisedTools != nil || physicalOwnerCurrent != nil) && !capturedOwnerCurrent)
             || (decision != nil && !delegatedAuthorityCurrent) {
             state.repeatCache.complete(ticket, evidence: nil, accessLevel: accessLevel(), backgroundRevision: nil)
             return TurnToolExecution(text: "Tool outcome withheld because the captured request is no longer current; the operation may already have completed.",
                                      disposition: .cancelled)
+        }
+        if ownFirstWrite, projection.didPromote {
+            // Return the actual exclusive write result, never cache an old-root tool outcome.
+            guard refreshLegacyProjection() else { return .init(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled) }
+            return .init(text: result)
         }
         let active = !Task.isCancelled && turn.map(phases.isActive) != false
         let evidence = active ? observed.withLock { $0 } : nil

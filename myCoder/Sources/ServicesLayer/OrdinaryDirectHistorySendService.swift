@@ -333,6 +333,30 @@ package enum OrdinarySuccessorAdmission {
         return scope
     }
 
+    /// - Input: Exact settled saved chat, resolved route and selected context mode.
+    /// - Output: Same saved owner after any required namespace preparation.
+    /// - What: Finish route-specific project preflight before capturing the outgoing schema cookie;
+    ///   never substitute a selected workspace or ambient fallback directory.
+    /// - Dependencies: DatabaseManager's checked namespace and memory preflights.
+    package static func prepareProjectScope(_ scope: OrdinaryStoredHistoryScope, route: SendRoute,
+                                           mode: ContextMode, database: DatabaseManager)
+        throws -> OrdinaryStoredHistoryScope {
+        guard scope.owner.storedDirectory.hasPrefix("/") else { return scope }
+        if case .openAICompatible = route {
+            return try database.prepareDirectProjectNamespace(before: scope)
+        }
+        // Serve also opens the project undo/snapshot namespace after its first response.
+        // Prepare its exact registered owner before pinning that schema for the whole turn.
+        if route == .mimoServe,
+           !scope.owner.storedProjectID.utf8.elementsEqual(ChatSession.standaloneProjectKey.utf8) {
+            return try database.prepareDirectProjectNamespace(before: scope)
+        }
+        if ContextModeLogic.collectsPointContext(mode) {
+            return try database.prepareDirectProjectMemory(before: scope)
+        }
+        return scope
+    }
+
     /// - Input: Exact captured scope, current target and scene bindings.
     /// - Output: Throws for a live old writer, unknown current result or changed owner/storage.
     /// - What: Must be called before new ordinary claim, or before nonordinary physical dispatch.

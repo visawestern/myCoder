@@ -64,7 +64,7 @@ struct NativeMountedLegacyServeOrchestratorTests {
         try #require(FileManager.default.fileExists(atPath: declaredHome, isDirectory: &isHomeDirectory)
             && isHomeDirectory.boolValue)
         try #require(declaredHome == foundationHome && declaredHome.hasPrefix(scratch + "/"))
-        try #require(!StreamDiagnostics.isEnabled && TestRunDetector.isRunningTests)
+        try #require(TestRunDetector.isRunningTests)
         try #require(WebToolProtocolEmulator.resolvedPath(ProjectDatabaseManager.defaultHomeDirectory.path)
             == scratch + "/mycoder-tests/default-home")
         _ = NSApplication.shared
@@ -80,7 +80,7 @@ struct NativeMountedLegacyServeOrchestratorTests {
         let state = try await makeState(home: home, defaults: defaults)
         // The actual mounted probe deliberately refuses a connected server.
         // Capture DynamicProperties first, then admit the synthetic Serve route.
-        try #require(!state.serverConnected)
+        try #require(!state.serverConnected && !state.environment.requestDiagnostics.isEnabled())
         let originalProviderID = state.selectedProviderID
         let originalModelID = state.selectedModel
         let separateRegistry = state.registryHomeDirectory
@@ -157,7 +157,7 @@ struct NativeMountedLegacyServeOrchestratorTests {
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
         let env = AppEnvironment(completionSound: CompletionSoundPlayer(playSound: {}),
             internalModelDefaults: defaults, expectedTaskDatabase: bridge,
-            workspaceServices: WorkspaceSharedServices(database: db))
+            workspaceServices: WorkspaceSharedServices(database: db), requestDiagnostics: .disabled)
         let state = AppState(defaults: defaults, databaseBridge: bridge, environment: env,
             uiServices: AppUIServices(ceo: CEOModeController(ports: .init(restore: { nil }))))
         try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)
@@ -244,7 +244,9 @@ struct NativeMountedLegacyServeOrchestratorTests {
 
         if scenario == .busyRetry {
             let source = try #require(prepared.legacyServeSource)
-            let owner = LegacyServeRetryOwner(source: source, scope: scope, turn: turn, serveOrchestrator: intake)
+            let storedOwner = try #require(prepared.legacyServeStoredOwner)
+            let owner = LegacyServeRetryOwner(source: source, scope: scope, storedOwner: storedOwner,
+                turn: turn, serveOrchestrator: intake)
             let plan = SessionBusyRetryLogic.RetryPlan(retryCount: 1, sessionID: chat.id,
                 assistantMessageID: prepared.assistantID, messageID: prepared.messageID)
             try #require(phases.move(to: .retrying(attempt: 2, at: Date()), for: turn))
@@ -255,6 +257,7 @@ struct NativeMountedLegacyServeOrchestratorTests {
             }
             let retried = try #require(new)
             #expect(retried.appendedUserMessageID == nil && retried.messageID == prepared.messageID)
+            #expect(retried.legacyServeStoredOwner === storedOwner)
             try #require(owner.admits(plan, panel: panel, agentModeOverride: nil))
             let next = LegacyServeRetryOwner.$current.withValue(owner) {
                 panel.beginPreparedServeGeneration(retried, awaitingDispatch: false, retryTurn: turn, retryPlan: plan)

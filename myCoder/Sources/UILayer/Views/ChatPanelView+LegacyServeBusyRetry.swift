@@ -1,6 +1,7 @@
 import Foundation
 import MyCoderCore
 import MyCoderServices
+import MyCoderStorage
 
 /// Internal retry transport seam: the same owner must pass all admissions.
 @MainActor
@@ -89,29 +90,51 @@ extension ChatPanelView {
         return true
     }
 
+    /// - Input: immutable Serve source, original saved scope and exact phase owner.
+    /// - Output: the same physical authorization for the initial POST and every continuation.
+    /// - What: the visible chat may change, but the original storage/connection/phase cannot.
+    /// - Dependencies: captured connection epoch, OrdinarySuccessorAdmission and TurnPhaseCenter.
+    @MainActor func legacyServePhysicalAuthorization(source: LegacyServeRetrySource,
+        turn: TurnPhaseCenter.Turn, storedOwner: LegacyServeStoredDispatchOwner) -> DirectRequestDispatch.Authorization {
+        let phases = appState.environment.turnPhases
+        return {
+            try Task.checkCancellation()
+            guard phases.isActive(turn), self.appState.environment.turnPhases === phases else {
+                throw CancellationError()
+            }
+            guard let id = turn.sessionID, source.physicalCurrent(self.appState),
+                  storedOwner.bridge === self.appState.databaseBridge, storedOwner.current(),
+                  self.isSettledOrdinaryPredecessorCurrent(storedOwner.scope, sessionID: id) else {
+                throw DirectRouteInvalidated()
+            }
+        }
+    }
+
     /// - Input: the original prepared Serve source and active assistant.
     /// - Output: true after the exact attempt still owns the physical start.
     /// - What: setup SSE on the retained original client, not a later selected model.
     /// - Dependencies: TurnPhaseCenter, exact retry selection and notification reducer.
     @MainActor func prepareLegacyServePhysicalAttempt(source: LegacyServeRetrySource,
         turn: TurnPhaseCenter.Turn, timeline: TurnTimeline, requiresRetryOwner: Bool,
-        agentModeOverride: AgentMode?) async -> Bool {
+        agentModeOverride: AgentMode?, serverTurn: SessionModelTurn,
+        authorize: DirectRequestDispatch.Authorization) async -> Bool {
+        guard let id = turn.sessionID else { return false }
         let phases = appState.environment.turnPhases
-        guard let id = turn.sessionID, phases.isActive(turn), !Task.isCancelled else { return false }
+        do { try authorize() } catch { return false }
         if requiresRetryOwner, LegacyServeRetryOwner.current?.selectionCurrent(self,
                 agentModeOverride: agentModeOverride) != true { return false }
         observeUserTurnTiming(timeline, for: turn)
         messageStore.setServeThinkingPlaceholder(modelID: source.model, for: turn, phases: phases)
         await appState.environment.console.record(id, "send start model=\(source.model)")
-        guard phases.isActive(turn), !Task.isCancelled else { return false }
+        do { try authorize() } catch { return false }
         if requiresRetryOwner, LegacyServeRetryOwner.current?.selectionCurrent(self,
                 agentModeOverride: agentModeOverride) != true { return false }
-        if let url = URL(string: "http://127.0.0.1:\(source.client.port)/global/event") {
-            sseClient.connect(url: url) { type, payload in
+        do {
+            try serverTurn.connectEvents(using: sseClient) { type, payload in
                 self.handleSSEEvent(type: type, payload: payload, turn: turn, userTimeline: timeline)
             }
-        }
-        guard phases.isActive(turn), !Task.isCancelled else { return false }
+        } catch { return false }
+        do { try authorize() } catch { return false }
         // The physical Serve caller retains this exact client until completion.
         // Explicit Stop may use it once, never the current UI-selected server.
         return phases.bindLegacyServeStopClient(source.client, for: turn)

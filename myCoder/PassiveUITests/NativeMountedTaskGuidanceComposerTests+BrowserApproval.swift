@@ -331,7 +331,7 @@ final class MountedBrowserApprovalHTTP: Sendable {
         let homeParts = canonicalComponents(foundationHome)
         try #require(canonicalComponents(declaredHome) == homeParts && homeParts.count > scratchParts.count
             && homeParts.starts(with: scratchParts))
-        try #require(!StreamDiagnostics.isEnabled)
+        try #require(!state.environment.requestDiagnostics.isEnabled())
         let undoParts = canonicalComponents(ProjectDatabaseManager.defaultHomeDirectory)
         try #require(undoParts == scratchParts + ["mycoder-tests", "default-home"])
         let manager = AntiBrowserTabManager.shared

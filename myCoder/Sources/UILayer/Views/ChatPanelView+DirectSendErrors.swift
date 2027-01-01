@@ -56,7 +56,7 @@ extension ChatPanelView {
                 self.sseClient.disconnect()
                 self.clearOpenAIDirectPresentation(for: turn)
             }
-            if serveDisconnected, let client = legacyServeOwner?.source.client, self.appState.mimoClient === client {
+            if serveDisconnected, legacyServeOwner?.source.physicalCurrent(self.appState) == true {
                 self.appState.serverConnected = false
                 self.appState.notificationService.serverDisconnected()
             }

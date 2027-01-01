@@ -8,6 +8,7 @@ import MyCoderStorage
 struct LegacyServeRetrySource {
     let client: MimoServeClient
     let bridge: ObjectIdentifier
+    let connectionEpoch: UUID
     let provider: String
     let model: String
     let contextMode: ContextMode
@@ -19,13 +20,23 @@ struct LegacyServeRetrySource {
     let workspaceVisit: UUID
     let browserPanelAtAdmission: WebBrowserPanelConfig?
 
+    /// - Input: the live connection of the mounted app.
+    /// - Output: whether the original Serve owner still owns physical dispatch.
+    /// - What: do not borrow a later client, connection incarnation or visible selection.
+    /// - Dependencies: AppState connection epoch, bridge and server catalog.
+    func physicalCurrent(_ state: AppState) -> Bool {
+        state.mimoClient === client && ObjectIdentifier(state.databaseBridge) == bridge
+            && state.server.routedRoleConnectionEpoch == connectionEpoch && state.serverConnected
+            && state.serverProviders.contains { $0.id.utf8.elementsEqual(provider.utf8) }
+    }
+
     /// - Input: original captured options and current mounted panel.
     /// - Output: true if the legacy route could be reused without borrowing selected settings.
     /// - What: denial-only, no credential lookup and no new provider access.
     /// - Dependencies: existing Serve route resolver and exact captured request options.
     func matches(_ panel: ChatPanelView, agentModeOverride: AgentMode?) -> Bool {
         let state = panel.appState
-        guard state.mimoClient === client, ObjectIdentifier(state.databaseBridge) == bridge,
+        guard physicalCurrent(state),
               state.selectedProviderID.utf8.elementsEqual(provider.utf8),
               state.effectiveSelectedModel().utf8.elementsEqual(model.utf8),
               state.effectiveContextMode == contextMode, (agentModeOverride ?? state.agentMode) == agentMode,
@@ -52,13 +63,16 @@ package final class LegacyServeRetryOwner {
     @TaskLocal static var current: LegacyServeRetryOwner?
     let source: LegacyServeRetrySource
     let scope: OrdinaryStoredHistoryScope
+    let storedOwner: LegacyServeStoredDispatchOwner
     let turn: TurnPhaseCenter.Turn
     let serveOrchestrator: LegacyServeOrchestratorIntake?
 
-    init(source: LegacyServeRetrySource, scope: OrdinaryStoredHistoryScope, turn: TurnPhaseCenter.Turn,
+    init(source: LegacyServeRetrySource, scope: OrdinaryStoredHistoryScope,
+         storedOwner: LegacyServeStoredDispatchOwner, turn: TurnPhaseCenter.Turn,
          serveOrchestrator: LegacyServeOrchestratorIntake? = nil) {
         self.source = source
         self.scope = scope
+        self.storedOwner = storedOwner
         self.turn = turn
         self.serveOrchestrator = serveOrchestrator
     }
@@ -69,7 +83,9 @@ package final class LegacyServeRetryOwner {
     /// - Dependencies: exact saved history scope, original route and current visible selection.
     func selectionCurrent(_ panel: ChatPanelView, agentModeOverride: AgentMode?) -> Bool {
         let id = scope.owner.sessionID
-        return !Task.isCancelled && panel.appState.selectedSession?.id.utf8.elementsEqual(id.utf8) == true
+        return !Task.isCancelled && storedOwner.current() && storedOwner.scope.owner == scope.owner
+            && storedOwner.scope.storage == scope.storage
+            && panel.appState.selectedSession?.id.utf8.elementsEqual(id.utf8) == true
             && panel.messageStore.currentSessionID?.utf8.elementsEqual(id.utf8) == true
             && panel.isSettledOrdinaryPredecessorCurrent(scope, sessionID: id)
             && source.matches(panel, agentModeOverride: agentModeOverride)

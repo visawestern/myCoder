@@ -49,10 +49,16 @@ extension MimoServeClient {
     /// - Dependencies: `sendMessage`, `SessionSendLogic.assistantResponse`,
     ///   `ChatConsole`.
     package func sessionReply(sessionID: String, text: String, options: MessageSendOptions,
-                              parameters: ModelCallParameters, console: ChatConsole?) async throws -> String {
-        await console?.record(sessionID, "loop sendBack \(text.count) chars")
+                              parameters: ModelCallParameters, console: ChatConsole?,
+                              authorizeDispatch: @escaping DirectRequestDispatch.Authorization,
+                              recordRequestTrace: @Sendable (String) -> Void) async throws -> String {
+        if let console {
+            try await DirectRequestDispatch.check(authorizeDispatch)
+            await console.record(sessionID, "loop sendBack \(text.count) chars")
+        }
         let messages = try await sendMessage(sessionID: sessionID, parts: [.text(text)],
-                                             options: options, parameters: parameters)
+                                             options: options, parameters: parameters,
+                                             authorizeDispatch: authorizeDispatch, recordRequestTrace: recordRequestTrace)
         return SessionSendLogic.assistantResponse(from: messages)?.textContent ?? ""
     }
 }

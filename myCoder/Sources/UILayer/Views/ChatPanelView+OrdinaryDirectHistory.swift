@@ -81,12 +81,8 @@ extension ChatPanelView {
             isACP: appState.isSelectedACPProvider, customProviders: appState.customProviders,
             localProviders: LocalProviderLogic.load(defaults: appState.defaults),
             serverProviderIDs: appState.serverProviders.map(\.id), credentialLookup: nil)
-        let prepared: OrdinaryStoredHistoryScope
-        if case .openAICompatible = route {
-            prepared = try bridge.db.prepareDirectProjectNamespace(before: settled)
-        } else if ContextModeLogic.collectsPointContext(appState.effectiveContextMode) {
-            prepared = try bridge.db.prepareDirectProjectMemory(before: settled)
-        } else { return settled }
+        let prepared = try OrdinarySuccessorAdmission.prepareProjectScope(settled, route: route,
+            mode: appState.effectiveContextMode, database: bridge.db)
         try OrdinarySuccessorAdmission.recheck(prepared, sessionID: sessionID, bridge: bridge,
             store: messageStore, phases: phases, activity: activity)
         return prepared

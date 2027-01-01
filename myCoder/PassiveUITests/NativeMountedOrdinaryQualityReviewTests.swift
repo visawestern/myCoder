@@ -484,7 +484,8 @@ struct NativeMountedOrdinaryQualityReviewTests {
         #expect(originalBrowserTab.tabID == original.tabID)
         let turn = f.state.beginGeneration(sessionID: f.chat.id, assistantID: prepared.assistantID)
         f.panel.beginAssistantMessage(turn: turn, retry: false, phase: .requesting, contextAssemblyReport: nil)
-        let owner = LegacyServeRetryOwner(source: source, scope: scope, turn: turn)
+        let storedOwner = try #require(prepared.legacyServeStoredOwner)
+        let owner = LegacyServeRetryOwner(source: source, scope: scope, storedOwner: storedOwner, turn: turn)
         try #require(owner.selectionCurrent(f.panel, agentModeOverride: nil))
         let sourceUser = try #require(prepared.appendedUserMessageID)
         let candidate = ChatCompletionCandidate()
@@ -644,7 +645,7 @@ struct NativeMountedOrdinaryQualityReviewTests {
         let bridge = DatabaseBridge(db: database, projectHomeDirectory: home)
         let env = AppEnvironment(completionSound: CompletionSoundPlayer(playSound: {}),
                                  internalModelDefaults: defaults, expectedTaskDatabase: bridge,
-                                 workspaceServices: WorkspaceSharedServices(database: database))
+                                 workspaceServices: WorkspaceSharedServices(database: database), requestDiagnostics: .disabled)
         let state = AppState(defaults: defaults, databaseBridge: bridge, environment: env,
             uiServices: AppUIServices(ceo: CEOModeController(ports: .init(restore: { nil }))))
         try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)

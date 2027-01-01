@@ -153,8 +153,17 @@ extension ChatPanelView {
                                    state: DirectTurnEngineState,
                                    turn: TurnPhaseCenter.Turn,
                                    planWorkspaceRedirect: Bool = false,
-                                   waitingText: String? = nil) async {
+                                   waitingText: String? = nil,
+                                   legacyStoredOwner: LegacyServeStoredDispatchOwner? = nil,
+                                   legacyOwnerCurrent: (@MainActor @Sendable () -> Bool)? = nil) async {
         let center = appState.environment.turnPhases
+        guard legacyOwnerCurrent?() != false else { return }
+        let currentScope = { () -> LegacyServeEventScope? in
+            guard legacyOwnerCurrent?() != false,
+                  legacyStoredOwner.map({ $0.bridge === self.appState.databaseBridge }) != false else { return nil }
+            return LegacyServeEventScope.resolve(sessionID: sessionID, originalRoot: projectRoot,
+                originallyProjectless: isProjectless, owner: legacyStoredOwner)
+        }
         if case .finished = event {
             // The engine emitted its final payload, but the caller still has
             // to commit it. Stop stays effective until that commit.
@@ -197,11 +206,12 @@ extension ChatPanelView {
         case .reasoning(let chunk):
             retainLiveEngineReasoning(chunk, state: state, turn: turn, phases: center)
         case .toolStarted(let tool, let arguments, let callID):
+            guard let scope = currentScope() else { break }
             // Проза прошлой итерации перед вызовом сохраняется в таймлайне
             // (иначе оставался только последний текст ответа).
             let prose = ToolProtocolStripping.visibleText(from: state.finalText)
             let args = TurnArtifactsLogic.timelineArguments(
-                tool: tool, arguments: arguments, projectRoot: projectRoot,
+                tool: tool, arguments: arguments, projectRoot: scope.projectRoot,
                 planWorkspaceRedirect: planWorkspaceRedirect)
             guard state.beginDisplayTool(tool: tool, args: args, callID: callID,
                                          precedingProse: prose) else { break }
@@ -211,17 +221,21 @@ extension ChatPanelView {
             guard state.finishDisplayTool(tool: tool, callID: callID, result: result) else { break }
             publishTimeline(state.timelineParts, assistantID: assistantID, turn: turn)
             if TodoPanelSyncLogic.updatesChecklist(toolName: tool) {
-                // Читаем чеклист напрямую из хранилища: замыкание событий
-                // @Sendable и не может держать не-Sendable исполнитель.
+                // Timeline observers may have retired the turn. Use the same
+                // captured owner's promoted root and DB, not the initial HOME.
+                guard let scope = currentScope() else { break }
                 let todoItems = ProjectTodoStore.loadItems(
-                    projectPath: projectRoot, sessionID: sessionID,
-                    isProjectless: isProjectless)
+                    projectPath: scope.projectRoot, sessionID: sessionID,
+                    isProjectless: scope.isProjectless, database: legacyStoredOwner?.bridge.db ?? .shared)
+                guard currentScope() == scope else { break }
                 let steps = TodoPanelSyncLogic.steps(fromTodoItems: todoItems)
                 appState.setSteps(steps, for: sessionID)
+                guard currentScope() == scope else { break }
                 if !steps.isEmpty { appState.showGoal = true }
-                GoalPlanSyncService.sync(
-                    todoItems: todoItems,
-                    context: appState.goalContext(for: sessionID ?? ""))
+                guard currentScope() == scope else { break }
+                let goalContext = legacyStoredOwner == nil ? appState.goalContext(for: sessionID ?? "")
+                    : GoalContext(chatID: sessionID, projectPath: scope.isProjectless ? nil : scope.projectRoot)
+                GoalPlanSyncService.sync(todoItems: todoItems, context: goalContext)
             }
         case .usage(let usage):
             state.finalUsage = usage

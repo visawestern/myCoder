@@ -107,7 +107,8 @@ extension ChatPanelView {
                 let complete = try await OrdinaryDirectHistorySendService.prepare(ordinaryHistoryInput, turn: turn,
                     modelText: modelText, directParts: directParts, system: instruction.text,
                     dialect: nativeTools == nil ? .text : .native, bridge: appState.databaseBridge,
-                    store: messageStore, phases: phases, expectedScope: ordinaryPredecessorScope, diagnostics: .live,
+                    store: messageStore, phases: phases, expectedScope: ordinaryPredecessorScope,
+                    diagnostics: appState.environment.requestDiagnostics,
                     resolveGuidance: resolveGuidance)
                 if let ordinaryGuidance {
                     guard let final = complete.taskGuidance,
@@ -333,7 +334,7 @@ extension ChatPanelView {
             ordinaryCompaction: ordinaryCompaction,
             session: routedWriterSession,
             requestSettings: .init(defaults: appState.defaults, providers: appState.customProviders),
-            diagnostics: routedWriterSession == nil ? .live : .init(isEnabled: { false }, log: { _ in }),
+            diagnostics: routedWriterSession == nil ? appState.environment.requestDiagnostics : .disabled,
             retryNow: phases.retrySignal(for: turn),
             consoleSessionID: sendSessionID,
             console: appState.environment.console,

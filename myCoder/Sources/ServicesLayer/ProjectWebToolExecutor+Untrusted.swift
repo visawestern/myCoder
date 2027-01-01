@@ -24,7 +24,9 @@ extension ProjectWebToolExecutor {
            let violation = ListDirectoryPathArguments.violation(call.arguments) {
             return violation
         }
-        let result = await dispatchTool(call)
+        // This receipt belongs only to this physical invocation, not to the returned text.
+        var hostAttachment = false
+        let result = await dispatchTool(call) { hostAttachment = true }
         guard capturedExecutionFence?.failure == nil else { return result }
         guard let source = untrustedSource(for: call) else {
             return result
@@ -34,7 +36,7 @@ extension ProjectWebToolExecutor {
         if first && !reviewed {
             await recordConsole(UntrustedToolOutput.consoleWarning(source: source))
         }
-        return UntrustedToolOutput.wrap(result, source: source)
+        return UntrustedToolOutput.wrap(result, source: source, hostAttachment: hostAttachment)
     }
 
     /// Внешний источник вызова для этого исполнителя (книга, п. 8.2).

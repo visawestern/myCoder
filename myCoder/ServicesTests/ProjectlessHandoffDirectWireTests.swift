@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import SQLite
 import Testing
+import MyCoderTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -69,7 +70,9 @@ struct ProjectlessHandoffDirectWireTests {
         let b = UUID().uuidString
         let phases = TurnPhaseCenter()
         let store: MessageStore
-        init() throws {
+        private let fileBacked: Bool
+        init(fileBacked: Bool = false) throws {
+            self.fileBacked = fileBacked
             try #require(TestRunDetector.isRunningTests && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1")
             let log = try #require(AppLog.scopedTestLogDestination)
             let scratchPath = log.deletingLastPathComponent().deletingLastPathComponent().path
@@ -82,8 +85,17 @@ struct ProjectlessHandoffDirectWireTests {
                     attributes: [.posixPermissions: 0o700])
                 _ = try Self.physicalPrivateDirectory(path.path)
             }
-            db = DatabaseManager.createInMemory()
-            try #require(db.isInMemory && db.dbPath == ":memory:")
+            if fileBacked {
+                let program = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: home)
+                try FileManager.default.createDirectory(at: program.deletingLastPathComponent(),
+                    withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                _ = try Self.physicalPrivateDirectory(program.deletingLastPathComponent().path)
+                db = DatabaseManager(preparingAt: program)
+                try #require(!db.isInMemory && db.dbPath == program.path)
+            } else {
+                db = DatabaseManager.createInMemory()
+                try #require(db.isInMemory && db.dbPath == ":memory:")
+            }
             bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
             store = MessageStore(bridge: bridge, historyTurnPhases: phases, initialRenderAppearance: (.black, true))
             for id in [a, b] {
@@ -121,6 +133,7 @@ struct ProjectlessHandoffDirectWireTests {
             return actual
         }
         func cleanup() {
+            if fileBacked { ProjectDatabaseManager.evictProject(projectPath: project.path, homeDirectory: home) }
             db.disconnectForReset()
             do { try FileManager.default.removeItem(at: base) }
             catch { Issue.record("Owned projectless fixture cleanup failed: \(error)") }
@@ -388,6 +401,504 @@ struct ProjectlessHandoffDirectWireTests {
         #expect(actual == Data(expected.utf8))
         let newlineCount = actual.filter { $0 == 10 }.count
         #expect(newlineCount == lines)
+    }
+
+
+    @Test("Actual Legacy Serve first reply, physical standalone write, exact promotion and next same-session POST")
+    func legacyProjectlessSameSessionContinuation() async throws {
+        let f = try Fixture()
+        defer { f.cleanup() }
+        let prompt = "Create first.html in a new project."
+        let assistant = UUID().uuidString
+        let phase = f.begin(prompt, assistantID: assistant)
+        let generation = try #require(f.db.startupReadReceipt)
+        let original = try f.db.readOrdinaryHistoryScope(sessionID: f.a, expectedDirectory: Self.standalone,
+            expectedGeneration: generation)
+        let owner = try LegacyServeStoredDispatchOwner(bridge: f.bridge, scope: original)
+        let ownerCurrent: @MainActor () -> Bool = { owner.current() }
+        let authorize: DirectRequestDispatch.Authorization = {
+            try Task.checkCancellation()
+            guard f.phases.isActive(phase), owner.current() else { throw DirectRouteInvalidated() }
+        }
+        let bindPending: @MainActor (ProjectlessFirstWriteHandoff, String) -> Bool = {
+            owner.bindPendingHandoff($0, root: $1)
+        }
+        let pendingCurrent: @MainActor (ProjectlessFirstWriteHandoff, String) -> Bool = {
+            owner.permitsPendingHandoff($0, root: $1)
+        }
+        let acceptTransition: @MainActor (ProjectlessFirstWriteHandoff) -> Bool = { owner.adoptCommittedHandoff($0) }
+        let currentScope: @MainActor () -> OrdinaryStoredHistoryScope = { owner.scope }
+
+        let host = UUID().uuidString.lowercased() + ".legacy-handoff.invalid"
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NonDirectFixtureWire.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel(); NonDirectFixtureWire.finish(host) }
+        let path = "/session/\(f.a)/message"
+        let first = Data(#"{"info":{"role":"assistant"},"parts":[{"type":"text","text":"physical write requested"}]}"#.utf8)
+        let next = Data(#"{"info":{"role":"assistant"},"parts":[{"type":"text","text":"same physical owner continued"}]}"#.utf8)
+        NonDirectFixtureWire.register(host, [path: [first, next]], hold: nil)
+        let options = MessageSendOptions(agent: "build", modelID: "fixture", providerID: "synthetic", messageID: "original-human")
+        let parameters = ModelCallParameters(maxTokens: 512)
+        let turn = SessionModelTurn(sessionID: f.a, options: options,
+            client: MimoServeClient(host: host, port: 8765, session: session), parameters: parameters,
+            authorizeDispatch: authorize, recordRequestTrace: { _ in })
+        let initial = try await turn.start(parts: [.text(prompt)])
+        try #require(SessionSendLogic.assistantResponse(from: initial)?.textContent == "physical write requested")
+        try #require(NonDirectFixtureWire.receipts(host).count == 1)
+
+        let handoff = try ProjectlessFirstWriteHandoff(bridge: f.bridge, sessionID: f.a, directory: Self.standalone)
+        let root = try #require(handoff.select(f.project))
+        let controlFile = f.home.appendingPathComponent("first.html")
+        try Data("HOME_FIRST_WRITE_CONTROL".utf8).write(to: controlFile)
+        var executor = ProjectWebToolExecutor(projectRoot: f.home.path, sessionId: f.a, messageId: assistant,
+            accessLevel: .askBeforeChanges, isProjectless: true, homeDirectory: f.home,
+            services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: f.home)))
+        executor.projectlessWritePrompt = { _ in
+            bindPending(handoff, root) ? root : nil
+        }
+        executor.projectlessWriteSelectionCurrent = { selected in
+            f.phases.isActive(phase) && handoff.permits(selected) && pendingCurrent(handoff, selected)
+        }
+        var accepted = false
+        executor.projectlessFirstWriteCompleted = { file in
+            handoff.recordFirstWrite(file)
+            do {
+                let result = try handoff.commit(bridge: f.bridge, sessionID: f.a, root: root, projectName: "Synthetic")
+                #expect(result == .registeredAndBound)
+                if result != nil { accepted = acceptTransition(handoff) }
+            } catch { Issue.record("Synthetic first write binding failed: \(error)") }
+        }
+        let output = await executor.execute(.init(name: "write_file",
+            arguments: ["path": "first.html", "content": Self.content]), userApproved: true)
+        try #require(output.hasPrefix("ok: wrote") && handoff.firstWrittenFile != nil)
+        #expect(accepted)
+        #expect(try Data(contentsOf: f.project.appendingPathComponent("first.html")) == Data(Self.content.utf8))
+        #expect(try Data(contentsOf: controlFile) == Data("HOME_FIRST_WRITE_CONTROL".utf8))
+        #expect(try f.db.getSessionDirectory(sessionId: f.a) == root)
+        #expect(try f.db.getSessionDirectory(sessionId: f.b) == Self.standalone)
+        #expect(currentScope().owner.storedDirectory == root && currentScope().owner.sessionID == f.a)
+        #expect(ownerCurrent())
+        let reply = turn.replyTransport(console: nil)
+        do { #expect(try await reply(output) == "same physical owner continued") }
+        catch { Issue.record("Own committed first write lost its valid continuation: \(error)") }
+        let wire = NonDirectFixtureWire.receipts(host)
+        #expect(wire.count == 2)
+        guard wire.count == 2 else { return }
+        let expected = "http://\(host):8765\(path)"
+        #expect(wire.map(\.url) == [expected, expected] && wire.map(\.method) == ["POST", "POST"])
+        #expect(JSONValue.parsedIfJSON(wire[0].body) == options.requestBody(parts: [.text(prompt)], parameters: parameters))
+        #expect(JSONValue.parsedIfJSON(wire[1].body) == options.requestBody(parts: [.text(output)], parameters: parameters))
+
+        // The promotion receipt cannot be reused after even same-ID/same-path recreation.
+        try #require(try f.db.deleteSession(id: f.a))
+        try f.db.insertSession(id: f.a, projectId: root, title: "Synthetic recreated", directory: root,
+            modelId: "fixture", providerId: "synthetic")
+        #expect(try f.db.getSessionDirectory(sessionId: f.a) == root)
+        #expect(!ownerCurrent())
+        do {
+            _ = try await reply("forbidden stale continuation")
+            Issue.record("Recreated chat reused old Serve authorization")
+        } catch {
+            #expect(error is DirectRouteInvalidated || error is CancellationError)
+        }
+        #expect(NonDirectFixtureWire.receipts(host).count == 2)
+    }
+
+
+    @Test("Cold legacy project promotion continues through later model read and write in the selected root",
+          arguments: [true, false])
+    func legacyPromotedRootFurtherTools(fileBacked: Bool) async throws {
+        let f = try Fixture(fileBacked: fileBacked)
+        defer { f.cleanup() }
+        let assistant = UUID().uuidString
+        let prompt = "Create a file, read it, then create another file in the selected project."
+        let phase = f.begin(prompt, assistantID: assistant)
+        try ProjectTodoStore.saveItems([["id": "old", "content": "Standalone checklist sentinel", "status": "pending"]],
+            projectPath: f.home.path, sessionID: f.a, isProjectless: true, database: f.db)
+        let generation = try #require(f.db.startupReadReceipt)
+        let original = try f.db.readOrdinaryHistoryScope(sessionID: f.a, expectedDirectory: Self.standalone,
+            expectedGeneration: generation)
+        let owner = try LegacyServeStoredDispatchOwner(bridge: f.bridge, scope: original)
+        let beforeEvent = try #require(LegacyServeEventScope.resolve(sessionID: f.a, originalRoot: f.home.path,
+            originallyProjectless: true, owner: owner))
+        #expect(beforeEvent.isProjectless && beforeEvent.projectRoot == f.home.path)
+        #expect(LegacyServeEventScope.resolve(sessionID: f.b, originalRoot: f.home.path,
+            originallyProjectless: true, owner: owner) == nil)
+        let authorize: DirectRequestDispatch.Authorization = {
+            guard f.phases.isActive(phase), owner.current() else { throw DirectRouteInvalidated() }
+        }
+        let handoff = try ProjectlessFirstWriteHandoff(bridge: f.bridge, sessionID: f.a, directory: Self.standalone)
+        let root = try #require(handoff.select(f.project))
+        let homeFirst = f.home.appendingPathComponent("first.html"), homeSecond = f.home.appendingPathComponent("second.txt")
+        try Data("HOME_FIRST_CONTROL".utf8).write(to: homeFirst)
+        try Data("HOME_SECOND_CONTROL".utf8).write(to: homeSecond)
+        let sql = try #require(f.db.db)
+        let prefix = ProjectDatabaseManager.resolveNamespacePrefix(projectPath: root)
+        #expect(try sql.scalar("SELECT count(*) FROM sqlite_master WHERE name=? COLLATE BINARY",
+            prefix + "_project_metadata") as? Int64 == 0)
+
+        let host = UUID().uuidString.lowercased() + ".legacy-promoted-tools.invalid"
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [NonDirectFixtureWire.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel(); NonDirectFixtureWire.finish(host) }
+        let path = "/session/\(f.a)/message"
+        let write = WebToolCall(name: "write_file", arguments: ["path": "first.html", "content": Self.content])
+        let read = WebToolCall(name: "read_file", arguments: ["path": "first.html"])
+        let secondWrite = WebToolCall(name: "write_file", arguments: ["path": "second.txt", "content": "SELECTED_SECOND"])
+        let finalText = "Same project complete."
+        let responses = try [write, read, secondWrite].map(Self.legacyToolResponse) + [Self.legacyTextResponse(finalText)]
+        NonDirectFixtureWire.register(host, [path: responses], hold: nil)
+        let options = MessageSendOptions(agent: "build", modelID: "fixture", providerID: "synthetic", messageID: "original-human")
+        let parameters = ModelCallParameters(maxTokens: 512)
+        let turn = SessionModelTurn(sessionID: f.a, options: options,
+            client: MimoServeClient(host: host, port: 8765, session: session), parameters: parameters,
+            authorizeDispatch: authorize, recordRequestTrace: { _ in })
+        let initial = try await turn.start(parts: [.text(prompt)])
+        let firstText = try #require(SessionSendLogic.assistantResponse(from: initial)?.textContent)
+        let firstCall = try #require(WebToolProtocolEmulator.parseToolCalls(from: firstText).first)
+        #expect(DirectTurnEngineState.fingerprint(firstCall) == DirectTurnEngineState.fingerprint(write))
+
+        var executor = ProjectWebToolExecutor(projectRoot: f.home.path, sessionId: f.a, messageId: assistant,
+            accessLevel: .askBeforeChanges, isProjectless: true, homeDirectory: f.home,
+            services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: f.home)))
+        var pickerCount = 0, accepted = false
+        executor.projectlessWritePrompt = { _ in
+            pickerCount += 1
+            return owner.bindPendingHandoff(handoff, root: root) ? root : nil
+        }
+        executor.projectlessWriteSelectionCurrent = { selected in
+            f.phases.isActive(phase) && owner.permitsPendingHandoff(handoff, root: selected)
+        }
+        executor.projectlessFirstWriteCompleted = { file in
+            handoff.recordFirstWrite(file)
+            do {
+                let outcome = try handoff.commit(bridge: f.bridge, sessionID: f.a, root: root, projectName: "Synthetic")
+                #expect(outcome == .registeredAndBound)
+                // Same file-backed program DB and the same lazy wizard open as AppState after new binding.
+                if fileBacked { #expect(f.bridge.clearSpecWizardDraft(projectPath: root)) }
+                if outcome != nil { accepted = owner.adoptCommittedHandoff(handoff) }
+            } catch { Issue.record("Synthetic projectless transition failed: \(error)") }
+        }
+        let state = DirectTurnEngineState()
+        let presenter = LegacyOwnerPresenter {}
+        let runtime = LocalTurnToolRuntime(executor: executor, state: state, presenter: presenter,
+            assistantID: assistant, sessionID: f.a, projectRoot: f.home.path, agentMode: .build,
+            accessLevel: { .askBeforeChanges }, phases: f.phases, turn: phase,
+            physicalOwnerCurrent: { do { try authorize(); return true } catch { return false } },
+            legacyProjectlessOwner: owner)
+        // A mismatched runtime cannot borrow this otherwise valid legacy owner.
+        let foreign = LocalTurnToolRuntime(executor: executor, state: .init(), presenter: LegacyOwnerPresenter {},
+            assistantID: assistant, sessionID: f.b, projectRoot: f.home.path, agentMode: .build,
+            accessLevel: { .askBeforeChanges }, phases: f.phases, turn: phase,
+            physicalOwnerCurrent: { do { try authorize(); return true } catch { return false } },
+            legacyProjectlessOwner: owner)
+        #expect(await foreign.executeOutcome(read).disposition == .cancelled)
+        // The old root's identical read and write approval must never survive the handoff.
+        state.repeatCache.record(call: read, result: "HOME_FIRST_CONTROL")
+        state.approvedCalls.insert(DirectTurnEngineState.fingerprint(secondWrite))
+        state.destructiveApproved.insert(DirectTurnEngineState.fingerprint(secondWrite))
+        let firstVerdict = await runtime.approve(firstCall, afterExternalRead: false)
+        try #require(firstVerdict == .allow)
+        let firstResult = await runtime.executeOutcome(firstCall)
+        try #require(firstResult.disposition == .observed && firstResult.text.hasPrefix("ok: wrote"))
+        try #require(accepted && owner.current())
+        #expect(owner.scope.storage.generation == original.storage.generation)
+        #expect(owner.scope.storage.schemaVersion > original.storage.schemaVersion)
+        #expect(try sql.scalar("PRAGMA schema_version") as? Int64 == owner.scope.storage.schemaVersion)
+        #expect(runtime.executor.projectRoot.utf8.elementsEqual(root.utf8) && !runtime.executor.isProjectless)
+        #expect(runtime.executor.undoManager == nil && runtime.executor.projectSearchScope == nil)
+        let afterEvent = try #require(LegacyServeEventScope.resolve(sessionID: f.a, originalRoot: f.home.path,
+            originallyProjectless: true, owner: owner))
+        #expect(!afterEvent.isProjectless && afterEvent.projectRoot.utf8.elementsEqual(root.utf8))
+        #expect(LegacyServeEventScope.resolve(sessionID: f.b, originalRoot: f.home.path,
+            originallyProjectless: true, owner: owner) == nil)
+        let selectedArtifact = f.project.appendingPathComponent("second.txt").path
+        let artifactArguments = ["path": selectedArtifact, "content": "not in display"]
+        #expect(TurnArtifactsLogic.timelineArguments(tool: "write_file", arguments: artifactArguments,
+            projectRoot: beforeEvent.projectRoot) == "{}")
+        #expect(TurnArtifactsLogic.timelineArguments(tool: "write_file", arguments: artifactArguments,
+            projectRoot: afterEvent.projectRoot) == NativeToolCall.jsonArguments(["path": selectedArtifact]))
+        try ProjectTodoStore.saveItems([["id": "project", "content": "Selected checklist marker", "status": "pending"]],
+            projectPath: afterEvent.projectRoot, sessionID: f.a, isProjectless: afterEvent.isProjectless, database: f.db)
+        let projectTodos = ProjectTodoStore.loadItems(projectPath: afterEvent.projectRoot, sessionID: f.a,
+            isProjectless: afterEvent.isProjectless, database: f.db)
+        let oldTodos = ProjectTodoStore.loadItems(projectPath: beforeEvent.projectRoot, sessionID: f.a,
+            isProjectless: beforeEvent.isProjectless, database: f.db)
+        #expect(projectTodos.map { $0["content"] as? String } == ["Selected checklist marker"])
+        #expect(oldTodos.map { $0["content"] as? String } == ["Standalone checklist sentinel"])
+        #expect(owner.current())
+        #expect(state.repeatCache.cachedResult(for: read) == nil)
+        #expect(!state.approvedCalls.contains(DirectTurnEngineState.fingerprint(secondWrite)))
+        #expect(!state.destructiveApproved.contains(DirectTurnEngineState.fingerprint(secondWrite)))
+
+        let reply = turn.replyTransport(console: nil)
+        let readText = try await reply(firstResult.text)
+        let nextRead = try #require(WebToolProtocolEmulator.parseToolCalls(from: readText).first)
+        #expect(DirectTurnEngineState.fingerprint(nextRead) == DirectTurnEngineState.fingerprint(read))
+        let readVerdict = await runtime.approve(nextRead, afterExternalRead: false)
+        try #require(readVerdict == .allow)
+        let readResult = await runtime.executeOutcome(nextRead)
+        try #require(readResult.disposition == .observed && !readResult.cachedReplay)
+        #expect(readResult.text.contains(Self.content) && !readResult.text.contains("HOME_FIRST_CONTROL"))
+        let secondText = try await reply(readResult.text)
+        let nextWrite = try #require(WebToolProtocolEmulator.parseToolCalls(from: secondText).first)
+        #expect(DirectTurnEngineState.fingerprint(nextWrite) == DirectTurnEngineState.fingerprint(secondWrite))
+        let beforeApproval = presenter.approvals.count
+        let nextVerdict = await runtime.approve(nextWrite, afterExternalRead: false)
+        try #require(nextVerdict == .allow && presenter.approvals.count == beforeApproval + 1)
+        let secondResult = await runtime.executeOutcome(nextWrite)
+        try #require(secondResult.disposition == .observed && secondResult.text.hasPrefix("ok: wrote"))
+        #expect(try await reply(secondResult.text) == finalText)
+        #expect(pickerCount == 1)
+        #expect(try Data(contentsOf: f.project.appendingPathComponent("first.html")) == Data(Self.content.utf8))
+        #expect(try Data(contentsOf: f.project.appendingPathComponent("second.txt")) == Data("SELECTED_SECOND".utf8))
+        #expect(try Data(contentsOf: homeFirst) == Data("HOME_FIRST_CONTROL".utf8))
+        #expect(try Data(contentsOf: homeSecond) == Data("HOME_SECOND_CONTROL".utf8))
+        #expect(try f.db.getSessionDirectory(sessionId: f.a) == root)
+        #expect(try f.db.getSessionDirectory(sessionId: f.b) == Self.standalone)
+        let wire = NonDirectFixtureWire.receipts(host)
+        try #require(wire.count == 4)
+        #expect(wire.allSatisfy { $0.url == "http://\(host):8765\(path)" && $0.method == "POST" })
+        let bodies = [prompt, firstResult.text, readResult.text, secondResult.text]
+        for (receipt, body) in zip(wire, bodies) {
+            #expect(JSONValue.parsedIfJSON(receipt.body) == options.requestBody(parts: [.text(body)], parameters: parameters))
+        }
+        // A later unrelated DDL is not part of the one sanctioned namespace transition.
+        try sql.execute("CREATE TABLE synthetic_unrelated_projectless_ddl(marker INTEGER)")
+        #expect(!owner.current())
+        #expect(LegacyServeEventScope.resolve(sessionID: f.a, originalRoot: f.home.path,
+            originallyProjectless: true, owner: owner) == nil)
+        let stale = await runtime.executeOutcome(nextWrite)
+        #expect(stale.disposition == .cancelled)
+        #expect(try Data(contentsOf: f.project.appendingPathComponent("second.txt")) == Data("SELECTED_SECOND".utf8))
+        #expect(NonDirectFixtureWire.receipts(host).count == 4)
+    }
+
+    @Test("Cold registered Serve owner survives the actual post-first-response project-manager and snapshot open",
+          arguments: ContextMode.allCases)
+    func legacyColdRegisteredNamespace(_ mode: ContextMode) async throws {
+        let f = try Fixture(fileBacked: true)
+        defer { f.cleanup() }
+        let database = f.db
+        let connection = try #require(database.db)
+        let root = ChatSession.normalizedPath(f.project.path)
+        let registered = UUID().uuidString
+        try database.insertProject(id: root, name: "Synthetic registered", path: root)
+        try database.insertSession(id: registered, projectId: root, title: "Cold registered", directory: root)
+        let generation = try #require(database.startupReadReceipt)
+        let prefix = ProjectDatabaseManager.resolveNamespacePrefix(projectPath: root)
+        let snapshots = prefix + "_snapshots"
+        let memory = prefix + "_memory_chunks"
+        try #require(try connection.scalar("SELECT 1 FROM main.sqlite_master WHERE name=?", snapshots) == nil)
+        try #require(try connection.scalar("SELECT 1 FROM main.sqlite_master WHERE name=?", memory) == nil)
+
+        let activity = WorkspaceChatActivity()
+        f.store.currentSessionID = registered
+        let settled = try #require(try OrdinarySuccessorAdmission.capture(sessionID: registered,
+            directory: root, bridge: f.bridge, store: f.store, phases: f.phases, activity: activity))
+        let providerID = "synthetic-cold-serve"
+        let route = SendRouteResolver.route(selectedProviderID: providerID, selectedModel: "synthetic",
+            serverConnected: true, isACP: false, customProviders: [], localProviders: [],
+            serverProviderIDs: [providerID], credentialLookup: nil)
+        try #require(route == .mimoServe)
+        let captured = try OrdinarySuccessorAdmission.prepareProjectScope(settled, route: route,
+            mode: mode, database: database)
+        try OrdinarySuccessorAdmission.recheck(captured, sessionID: registered,
+            bridge: f.bridge, store: f.store, phases: f.phases, activity: activity)
+        #expect(captured.owner == settled.owner && captured.storage.generation == generation)
+        #expect(captured.storage.schemaVersion > settled.storage.schemaVersion)
+        #expect(try connection.scalar("SELECT 1 FROM main.sqlite_master WHERE name=?", snapshots) as? Int64 == 1)
+        #expect(try connection.scalar("SELECT 1 FROM main.sqlite_master WHERE name=?", memory) as? Int64 == 1)
+
+        // The exact projectless owner has no namespace to precreate; do not infer its fallback working directory.
+        let standalone = try database.readOrdinaryHistoryScope(sessionID: f.a, expectedDirectory: Self.standalone,
+            expectedGeneration: generation)
+        let unchanged = try OrdinarySuccessorAdmission.prepareProjectScope(standalone, route: route,
+            mode: mode, database: database)
+        #expect(unchanged.owner == standalone.owner && unchanged.storage == standalone.storage)
+
+        let owner = try LegacyServeStoredDispatchOwner(bridge: f.bridge, scope: captured)
+        let assistant = UUID().uuidString
+        let prompt = "Read one synthetic registered project file."
+        f.store.append(.init(role: .user, content: prompt, isFinished: true), to: registered)
+        let phase = f.phases.begin(sessionID: registered, assistantID: assistant)
+        f.store.append(.init(id: assistant, role: .assistant, content: "", isStreaming: true), to: registered)
+        let authorize: DirectRequestDispatch.Authorization = {
+            guard f.phases.isActive(phase), owner.current() else { throw DirectRouteInvalidated() }
+        }
+        let host = UUID().uuidString.lowercased() + ".cold-registered-serve.invalid"
+        let path = "/session/\(registered)/message"
+        let first = try Self.legacyTextResponse("COLD_REGISTERED_FIRST")
+        let reply = try Self.legacyTextResponse("COLD_REGISTERED_CONTINUED")
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NonDirectFixtureWire.self]
+        let session = URLSession(configuration: configuration)
+        NonDirectFixtureWire.register(host, [path: [first, reply]], hold: nil)
+        defer { session.invalidateAndCancel(); NonDirectFixtureWire.finish(host) }
+        let turn = SessionModelTurn(sessionID: registered, options: .init(agent: "build"),
+            client: .init(host: host, port: 8765, session: session),
+            parameters: .init(), authorizeDispatch: authorize, recordRequestTrace: { _ in })
+        let initial = try await turn.start(parts: [.text(prompt)])
+        try #require(SessionSendLogic.assistantResponse(from: initial)?.textContent == "COLD_REGISTERED_FIRST")
+        try #require(NonDirectFixtureWire.receipts(host).count == 1)
+
+        // This is the same pooled database open and snapshot/side-table schema path
+        // invoked by ProjectUndoManager after the first legacy response. Only its
+        // explicit synthetic file is supplied, never the process-global home.
+        let manager = try ProjectDatabaseManager.manager(forProjectPath: root, homeDirectory: f.home)
+        try ProjectSnapshotManager.createTable(db: manager.db, table: snapshots)
+        try ProjectSideTableSchema.createAll(db: manager.db, tablePrefix: prefix)
+        #expect(manager.databaseFileURL.path == database.dbPath)
+        #expect(try manager.db.scalar("PRAGMA schema_version") as? Int64 == captured.storage.schemaVersion)
+        #expect(owner.current())
+        do {
+            let relay = turn.replyTransport(console: nil)
+            let result = try await relay("COLD_REGISTERED_TOOL_RESULT")
+            #expect(result == "COLD_REGISTERED_CONTINUED")
+        } catch {
+            Issue.record("Owned Serve reply was refused after the first lazy namespace open: \(error)")
+        }
+        let receipts = NonDirectFixtureWire.receipts(host)
+        #expect(receipts.count == 2)
+        #expect(receipts.allSatisfy { $0.method == "POST" && $0.url == "http://\(host):8765\(path)" })
+        #expect(try database.getSessionDirectory(sessionId: f.a) == Self.standalone)
+        #expect(try database.getSessionDirectory(sessionId: f.b) == Self.standalone)
+    }
+
+    private static func legacyToolResponse(_ call: WebToolCall) throws -> Data {
+        let json = try JSONSerialization.data(withJSONObject: ["name": call.name, "args": call.arguments],
+            options: [.sortedKeys])
+        return try legacyTextResponse("```tool\n" + String(decoding: json, as: UTF8.self) + "\n```")
+    }
+
+    private static func legacyTextResponse(_ content: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["info": ["role": "assistant"],
+            "parts": [["type": "text", "text": content]]])
+    }
+
+    private enum LegacyToolRetirement: String, CaseIterable, Sendable {
+        case beforeApproval, duringVerdict, afterApproval, current
+    }
+
+    @MainActor private final class LegacyOwnerPresenter: TurnApprovalPresenter {
+        var approvals: [PendingToolApproval] = []
+        let retireDuringVerdict: () -> Void
+        init(retireDuringVerdict: @escaping () -> Void) { self.retireDuringVerdict = retireDuringVerdict }
+        func presentApprovals(_ approvals: [PendingToolApproval], assistantID: String) { self.approvals += approvals }
+        func awaitVerdict(_ approval: PendingToolApproval, assistantID: String) async -> Bool {
+            retireDuringVerdict()
+            return true
+        }
+        func presentQuestion(_ pending: PendingQuestionRequest?) {}
+    }
+
+    private final class LegacySyntheticMCP: MCPToolCalling {
+        let descriptor = MCPToolDescriptor(serverID: "fixture", name: "lookup", description: "synthetic",
+            inputSchemaJSON: #"{"type":"object","properties":{"synthetic":{"type":"string"}}}"#)
+        let dispatches = SendableBox(0)
+        func mcpDescriptor(forQualifiedName qualifiedName: String) -> MCPToolDescriptor? {
+            qualifiedName == descriptor.qualifiedName ? descriptor : nil
+        }
+        func mcpCall(qualifiedName: String, arguments: [String: String]) throws -> String {
+            dispatches.mutate { $0 += 1 }
+            return "SYNTHETIC_MCP_RESULT"
+        }
+    }
+
+    @Test("After actual legacy first POST, retiring captured owner vetoes approval/dispatch; live manual and MCP calls retain policy",
+        arguments: LegacyToolRetirement.allCases)
+    private func legacyLocalToolOwnerAfterPOST(_ retirement: LegacyToolRetirement) async throws {
+        let f = try Fixture()
+        defer { f.cleanup() }
+        let root = ChatSession.normalizedPath(f.project.path)
+        try #require(try f.db.bindSessionToProject(sessionId: f.a, projectId: root, directory: root,
+            projectNameIfMissing: "Synthetic", expectedStoredProjectID: Self.standalone) == .registeredAndBound)
+        let assistant = UUID().uuidString
+        let prompt = "Write a fixture file only."
+        let phase = f.begin(prompt, assistantID: assistant)
+        let generation = try #require(f.db.startupReadReceipt)
+        let scope = try f.db.readOrdinaryHistoryScope(sessionID: f.a, expectedDirectory: root, expectedGeneration: generation)
+        let owner = try LegacyServeStoredDispatchOwner(bridge: f.bridge, scope: scope)
+        let epoch = UUID()
+        let liveEpoch = SendableBox(epoch)
+        let authorize: DirectRequestDispatch.Authorization = {
+            guard f.phases.isActive(phase), owner.current(), liveEpoch.value == epoch else {
+                throw DirectRouteInvalidated()
+            }
+        }
+
+        let host = UUID().uuidString.lowercased() + ".legacy-local-tools.invalid"
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [NonDirectFixtureWire.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel(); NonDirectFixtureWire.finish(host) }
+        let path = "/session/\(f.a)/message"
+        let first = Data(#"{"info":{"role":"assistant"},"parts":[{"type":"text","text":"ordinary local action"}]}"#.utf8)
+        let next = Data(#"{"info":{"role":"assistant"},"parts":[{"type":"text","text":"original model continued"}]}"#.utf8)
+        NonDirectFixtureWire.register(host, [path: [first, next]], hold: nil)
+        let turn = SessionModelTurn(sessionID: f.a, options: .init(agent: "build"),
+            client: .init(host: host, port: 8765, session: session),
+            parameters: .init(), authorizeDispatch: authorize, recordRequestTrace: { _ in })
+        let initial = try await turn.start(parts: [.text(prompt)])
+        try #require(SessionSendLogic.assistantResponse(from: initial)?.textContent == "ordinary local action")
+        try #require(NonDirectFixtureWire.receipts(host).count == 1)
+        let presenter = LegacyOwnerPresenter {
+            if retirement == .duringVerdict { liveEpoch.set(UUID()) }
+        }
+        let mcp = LegacySyntheticMCP()
+        var executor = ProjectWebToolExecutor(projectRoot: root, sessionId: f.a, messageId: assistant,
+            accessLevel: .askBeforeChanges, homeDirectory: f.home,
+            services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: f.home)))
+        executor.mcpRuntime = mcp
+        let runtime = LocalTurnToolRuntime(executor: executor, state: .init(), presenter: presenter,
+            assistantID: assistant, sessionID: f.a, projectRoot: root, agentMode: .build,
+            accessLevel: { .askBeforeChanges }, phases: f.phases, turn: phase,
+            physicalOwnerCurrent: {
+                do { try authorize(); return true } catch { return false }
+            })
+        let target = f.project.appendingPathComponent("owned.txt")
+        let write = WebToolCall(name: "write_file", arguments: ["path": "owned.txt", "content": "physical marker"])
+        if retirement == .beforeApproval { liveEpoch.set(UUID()) }
+        let verdict = await runtime.approve(write, afterExternalRead: false)
+        switch retirement {
+        case .beforeApproval:
+            #expect(verdict != .allow && presenter.approvals.isEmpty)
+        case .duringVerdict:
+            #expect(verdict != .allow && presenter.approvals.count == 1)
+        case .afterApproval, .current:
+            try #require(verdict == .allow && presenter.approvals.count == 1)
+        }
+        if retirement == .afterApproval { liveEpoch.set(UUID()) }
+        #expect(f.phases.isActive(phase))
+        let result = await runtime.executeOutcome(write)
+        let relay = turn.replyTransport(console: nil)
+        if retirement == .current {
+            try #require(result.disposition == .observed && result.text.hasPrefix("ok: wrote"))
+            #expect(try Data(contentsOf: target) == Data("physical marker".utf8))
+            let mcpCall = WebToolCall(name: mcp.descriptor.qualifiedName, arguments: ["synthetic": "marker"])
+            try #require(await runtime.approve(mcpCall, afterExternalRead: false) == .allow)
+            let mcpResult = await runtime.executeOutcome(mcpCall)
+            #expect(mcpResult.disposition == .observed && mcpResult.text.contains("SYNTHETIC_MCP_RESULT"))
+            #expect(mcp.dispatches.value == 1 && presenter.approvals.count == 2)
+            #expect(try await relay(result.text) == "original model continued")
+            #expect(NonDirectFixtureWire.receipts(host).count == 2)
+        } else {
+            #expect(result.disposition == .cancelled)
+            #expect(!FileManager.default.fileExists(atPath: target.path))
+            let mcpCall = WebToolCall(name: mcp.descriptor.qualifiedName, arguments: ["synthetic": "marker"])
+            #expect(await runtime.approve(mcpCall, afterExternalRead: false) != .allow)
+            #expect(await runtime.executeOutcome(mcpCall).disposition == .cancelled)
+            #expect(mcp.dispatches.value == 0)
+            do {
+                _ = try await relay(result.text)
+                Issue.record("Retired owner got an extra model reply")
+            } catch {
+                #expect(error is DirectRouteInvalidated || error is CancellationError)
+            }
+            #expect(NonDirectFixtureWire.receipts(host).count == 1)
+        }
     }
 
     private func writePrivateFixture(_ f: Fixture, handoff: ProjectlessFirstWriteHandoff) async throws -> String {

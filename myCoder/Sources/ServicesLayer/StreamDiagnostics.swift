@@ -14,19 +14,37 @@ package enum StreamDiagnostics {
     package struct Sink: Sendable {
         package let isEnabled: @Sendable () -> Bool
         package let log: @Sendable (String) -> Void
+        package let logAgent: @Sendable (String) -> Void
 
-        /// - Input: diagnostic enable and write functions.
+        /// - Input: diagnostic enable and write functions, with an optional distinct agent channel.
         /// - Output: a sink used only to report stream diagnostics.
         /// - What: keeps the same live diagnostic path or an isolated test recorder.
         /// - Dependencies: none.
         package init(isEnabled: @escaping @Sendable () -> Bool,
-                     log: @escaping @Sendable (String) -> Void) {
+                     log: @escaping @Sendable (String) -> Void,
+                     logAgent: (@Sendable (String) -> Void)? = nil) {
             self.isEnabled = isEnabled
             self.log = log
+            self.logAgent = logAgent ?? log
         }
 
         package static let live = Sink(isEnabled: { StreamDiagnostics.isEnabled },
-                                       log: { StreamDiagnostics.log($0) })
+                                       log: { StreamDiagnostics.log($0) },
+                                       logAgent: { StreamDiagnostics.log($0, channel: .agent) })
+
+        package static let disabled = Sink(isEnabled: { false }, log: { _ in })
+
+        /// - Input: already formatted diagnostic metadata and its destination channel.
+        /// - Output: no record when the captured owner disables diagnostics.
+        /// - What: selects the owner's writer without accessing any other sink or preferences.
+        /// - Dependencies: isEnabled, log, logAgent.
+        package func record(_ line: String, channel: Channel = .sse) {
+            guard isEnabled() else { return }
+            switch channel {
+            case .sse: log(line)
+            case .agent: logAgent(line)
+            }
+        }
     }
     /// Канал диагностики: отдельные файлы для стрима и агентского цикла.
     package enum Channel: String {

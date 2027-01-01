@@ -53,6 +53,8 @@ package final class AppEnvironment: Observable {
 
     /// Живой журнал и история принадлежат этому окружению, а не процессу.
     nonisolated package let console: ChatConsole
+    /// Request diagnostics follow this exact service owner, not the selected tab or process defaults.
+    nonisolated package let requestDiagnostics: StreamDiagnostics.Sink
 
     /// Шина событий для внешнего API (long-poll).
     nonisolated package let events: AppEventBus
@@ -106,7 +108,9 @@ package final class AppEnvironment: Observable {
                  internalModelDefaults: UserDefaults = .standard, expectedTaskDatabase: DatabaseBridge = .shared,
                  markInterruptedTasks: Bool = false, codeGraph: CodeGraphAutoUpdater? = nil,
                  providerAccount: AppProviderAccountScope? = nil,
-                 workspaceServices: WorkspaceSharedServices? = nil) {
+                 workspaceServices: WorkspaceSharedServices? = nil,
+                 requestDiagnostics: StreamDiagnostics.Sink = .live) {
+        self.requestDiagnostics = requestDiagnostics
         let workspace = workspaceServices ?? WorkspaceSharedServices(database: expectedTaskDatabase.db)
         // A mistakenly supplied workspace must not route draft I/O to another database.
         // The ordinary process supplies an explicit matching owner and shares one writer.

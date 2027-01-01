@@ -97,7 +97,7 @@ struct NativeMountedPointQualityReviewTests {
         try #require(database.isInMemory && database.dbPath == ":memory:")
         let bridge = DatabaseBridge(db: database, projectHomeDirectory: home)
         let env = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridge,
-                                 workspaceServices: WorkspaceSharedServices(database: database))
+                                 workspaceServices: WorkspaceSharedServices(database: database), requestDiagnostics: .disabled)
         let state = AppState(defaults: defaults, databaseBridge: bridge, environment: env,
             uiServices: AppUIServices(ceo: CEOModeController(ports: .init(restore: { nil }))))
         try await OrdinaryNavigationTestIsolation.installVerifiedTransport(on: state)

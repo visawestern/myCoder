@@ -125,7 +125,7 @@ extension ChatPanelView {
         let capturedACPBridgeID = capturedACPSource == nil ? nil : ObjectIdentifier(appState.databaseBridge)
         let legacyServeSource: LegacyServeRetrySource? = route == .mimoServe
             ? .init(client: appState.mimoClient, bridge: ObjectIdentifier(appState.databaseBridge),
-                provider: capturedProviderID, model: capturedModelID, contextMode: collectionMode,
+                connectionEpoch: appState.server.routedRoleConnectionEpoch, provider: capturedProviderID, model: capturedModelID, contextMode: collectionMode,
                 agentMode: agentMode, routing: capturedRouting, options: sendOptions, parameters: capturedParameters,
                 selectionEpoch: appState.sessionRecords.selectionEpoch,
                 workspaceVisit: appState.tabs.workspaceSelectionGeneration,
@@ -249,6 +249,27 @@ extension ChatPanelView {
             return nil
         }
         guard composerLaunch?.acceptsPreparedOwner(predecessorScope) != false else { return nil }
+        let legacyServeStoredOwner: LegacyServeStoredDispatchOwner?
+        if legacyServeSource != nil, capturedRoutingMode != .perRole {
+            guard let predecessorScope else {
+                reportHeldOrdinaryPredecessor(OrdinarySuccessorAdmission.Hold.unresolved)
+                return nil
+            }
+            if retryPlan != nil {
+                guard let retained = LegacyServeRetryOwner.current?.storedOwner, retained.current(),
+                      retained.bridge === appState.databaseBridge, retained.scope.owner == predecessorScope.owner,
+                      retained.scope.storage == predecessorScope.storage else { return nil }
+                legacyServeStoredOwner = retained
+            } else {
+                do {
+                    legacyServeStoredOwner = try LegacyServeStoredDispatchOwner(bridge: appState.databaseBridge,
+                        scope: predecessorScope)
+                } catch {
+                    reportHeldOrdinaryPredecessor(error)
+                    return nil
+                }
+            }
+        } else { legacyServeStoredOwner = nil }
         let routedRegistry = captureRoutedReaderRegistry(routes: routedRoleRoutes, predecessor: predecessorScope,
             projectRoot: capturedProjectRoot, toolRoot: capturedToolRoot)
         // The context-assembly journal belongs to the chat that started the
@@ -423,6 +444,7 @@ extension ChatPanelView {
         result.capturedACPSource = capturedACPSource
         result.capturedACPBridgeID = capturedACPBridgeID
         result.legacyServeSource = legacyServeSource
+        result.legacyServeStoredOwner = legacyServeStoredOwner
         result.serveOrchestratorIntake = retryPlan == nil ? serveOrchestrator : LegacyServeRetryOwner.current?.serveOrchestrator
         result.capturedRoutedReaderRegistry = routedRegistry
         result.capturedRoutedRoleRoutes = routedRoleRoutes

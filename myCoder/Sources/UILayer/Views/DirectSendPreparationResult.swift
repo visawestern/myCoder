@@ -30,6 +30,7 @@ package struct DirectSendPreparationResult {
     package var capturedACPSource: CapturedACPSource?
     package var capturedACPBridgeID: ObjectIdentifier?
     var legacyServeSource: LegacyServeRetrySource?
+    var legacyServeStoredOwner: LegacyServeStoredDispatchOwner?
     var serveOrchestratorIntake: LegacyServeOrchestratorIntake?
     package var capturedRoutedWriterAuthorization: CapturedRoutedWriterAuthorization?
     package var capturedRoutedReaderRegistry: CapturedRoutedProjectRegistryWitness?

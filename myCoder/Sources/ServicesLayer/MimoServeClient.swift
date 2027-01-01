@@ -2,6 +2,27 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+/// Captured Serve requests must not silently retarget themselves to another
+/// host or path through a URLSession redirect. Nil authorization keeps the
+/// existing uncaptured transport's redirect policy unchanged.
+final class CapturedServeNoRedirect: NSObject, URLSessionTaskDelegate {
+    /// - Input: existing optional physical owner authorization.
+    /// - Output: per-task no-follow delegate only for an owned attempt.
+    /// - What: never introduce a global session or change the legacy nil path.
+    /// - Dependencies: URLSessionTaskDelegate.
+    static func delegate(for authorize: DirectRequestDispatch.Authorization?) -> CapturedServeNoRedirect? {
+        guard authorize != nil else { return nil }
+        return CapturedServeNoRedirect()
+    }
+
+    /// - Input: redirect proposed by the network stack for this exact task.
+    /// - Output: nil, no redirected request.
+    /// - What: preserve the captured original endpoint and body.
+    /// - Dependencies: URLSessionTaskDelegate.
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
+}
+
 // MARK: - Endpoint
 
 // MARK: - Client
@@ -222,7 +243,8 @@ open class MimoServeClient {
         recordRequestTrace("[MiMo REQ] POST bodyBytes=\(data.count)")
         if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
         do {
-            (responseData, response) = try await longRunningSession.data(for: request)
+            (responseData, response) = try await longRunningSession.data(for: request,
+                delegate: CapturedServeNoRedirect.delegate(for: authorizeDispatch))
         } catch {
             if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
             if ServeTransportFailureLogic.isConnectionFailure(error) {
@@ -311,7 +333,8 @@ open class MimoServeClient {
         // The optional host receipt is checked at the physical boundary. Existing
         // owner-validated busy recovery keeps its original default behavior.
         try await DirectRequestDispatch.check(authorizeDispatch)
-        let (_, response) = try await session.data(for: request)
+        let (_, response) = try await session.data(for: request,
+            delegate: CapturedServeNoRedirect.delegate(for: authorizeDispatch))
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {
             throw MimoServeError.httpError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? -1)
@@ -468,7 +491,8 @@ open class MimoServeClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request,
+                delegate: CapturedServeNoRedirect.delegate(for: authorizeDispatch))
         } catch {
             if let authorizeDispatch { try await DirectRequestDispatch.check(authorizeDispatch) }
             throw error

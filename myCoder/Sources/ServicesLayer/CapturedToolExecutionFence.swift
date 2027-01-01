@@ -7,6 +7,7 @@ import MyCoderCore
 final class CapturedToolExecutionFence: Sendable {
     enum Resolution: Sendable {
         case builtIn
+        case legacyRoute
         case mcp(CapturedTurnToolAdmission.MCPBinding)
         case denied(String)
         case cancelled
@@ -15,12 +16,12 @@ final class CapturedToolExecutionFence: Sendable {
             switch self {
             case .denied(let reason): return reason
             case .cancelled: return ToolCallSkipReason.cancelled.text
-            case .builtIn, .mcp: return nil
+            case .builtIn, .mcp, .legacyRoute: return nil
             }
         }
     }
 
-    private let boundary: CapturedTurnToolAdmission
+    private let boundary: CapturedTurnToolAdmission?
     private let mode: AgentMode
     private let isCurrent: @MainActor @Sendable () -> Bool
     private let refusal = Mutex<Resolution?>(nil)
@@ -29,12 +30,16 @@ final class CapturedToolExecutionFence: Sendable {
     /// - Output: a per-call guard and first typed no-dispatch refusal.
     /// - What: cannot borrow another attempt, approval, or live MCP target.
     /// - Dependencies: CapturedTurnToolAdmission, PlanModeToolPolicy.
-    init(boundary: CapturedTurnToolAdmission, mode: AgentMode,
+    init(boundary: CapturedTurnToolAdmission?, mode: AgentMode,
          isCurrent: @escaping @MainActor @Sendable () -> Bool) {
         self.boundary = boundary
         self.mode = mode
         self.isCurrent = isCurrent
     }
+
+    /// Legacy manual calls have no advertised membership witness, but can
+    /// still inherit their existing per-turn physical owner guard.
+    var isOwnerOnly: Bool { boundary == nil }
 
     /// - Input: actual call and current runtime.
     /// - Output: membership and mode match, or denial; never execution approval.
@@ -80,6 +85,7 @@ final class CapturedToolExecutionFence: Sendable {
     /// - Dependencies: current attempt check and the unchanged contract.
     func resolveForDispatch(_ call: WebToolCall, runtime: (any MCPToolCalling)?) async -> Resolution {
         guard !Task.isCancelled, await isCurrent(), !Task.isCancelled else { return .cancelled }
+        guard let boundary else { return .legacyRoute }
         return Self.resolve(call, boundary: boundary, mode: mode, runtime: runtime)
     }
 

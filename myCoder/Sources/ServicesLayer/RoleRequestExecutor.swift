@@ -254,9 +254,7 @@ package struct RoleRequestExecutor {
         // live metadata trace; the injected sink never reads global defaults.
         let recordRequestTrace: @Sendable (String) -> Void
         if let diagnostics = context.requestDomain?.diagnostics {
-            recordRequestTrace = { line in
-                if diagnostics.isEnabled() { diagnostics.log(line) }
-            }
+            recordRequestTrace = { diagnostics.record($0) }
         } else {
             recordRequestTrace = { StreamDiagnostics.log($0) }
         }

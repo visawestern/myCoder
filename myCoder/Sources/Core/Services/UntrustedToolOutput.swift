@@ -79,19 +79,20 @@ package enum UntrustedToolOutput {
 
     /// Оборачивает внешний вывод в маркеры недоверенных данных.
     ///
-    /// - Input: результат инструмента и метка источника.
+    /// - Input: результат, метка источника и факт вложения от физического обработчика хоста.
     /// - Output: `<untrusted source="…">\n…\n</untrusted>`; ошибка хоста
     ///   (`error…` в начале) получает строку `error:` перед обёрткой, чтобы
     ///   консоль, кэш повторов и доказательства по-прежнему видели отказ;
-    ///   хвостовой маркер картинки остаётся после обёртки, чтобы его нашли
-    ///   разборщики; результат без текста (одна картинка, пусто) не меняется.
+    ///   хвостовой маркер картинки остаётся после обёртки только при фактическом
+    ///   вложении хоста; внешний текст, имитирующий маркер, остаётся данными.
+    ///   Настоящее вложение без текста и пустой результат не меняются.
     /// - What: текст внутри обезвреживается (`neutralized`), атрибут
     ///   экранируется (`attributeValue`).
     /// - Dependencies: нет.
-    package static func wrap(_ output: String, source: String) -> String {
+    package static func wrap(_ output: String, source: String, hostAttachment: Bool = false) -> String {
         var text = output
         var imageTail = ""
-        if let range = output.range(of: imageMarker, options: .backwards),
+        if hostAttachment, let range = output.range(of: imageMarker, options: .backwards),
            isImageMarker(output[range.lowerBound...]) {
             text = String(output[..<range.lowerBound])
             imageTail = "\n" + String(output[range.lowerBound...])
@@ -173,8 +174,8 @@ package enum UntrustedToolOutput {
     /// - Input: хвост результата, начинающийся с `ATTACHED_IMAGE:`.
     /// - Output: true, если это настоящий маркер: `mime:base64` без пробелов
     ///   внутри и с декодируемыми данными.
-    /// - What: текст страницы со словом `ATTACHED_IMAGE:` не выносится за
-    ///   обёртку.
+    /// - What: проверить форму хвоста после отдельного фактического подтверждения хоста;
+    ///   сама форма не означает, что картинка действительно получена.
     /// - Dependencies: `Data(base64Encoded:)`.
     private static func isImageMarker(_ tail: Substring) -> Bool {
         let parts = tail.dropFirst(imageMarker.count)

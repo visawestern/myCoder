@@ -179,6 +179,25 @@ extension DatabaseManager {
             generation: witness.generation, connection: connection) == witness
     }
 
+    /// - Input: original standalone witness and destination after the checked in-place SQL binding.
+    /// - Output: the same physical session with a newly minted incarnation in the registered project.
+    /// - What: only the caller's immediate transaction can advance this owner; a fresh UI read cannot.
+    /// - Dependencies: original generation, row/creation identity and v18 incarnation witness.
+    func transitionedProjectlessBindingWitness(_ original: ComposerLaunchStorageWitness,
+        destination: OrdinaryStoredHistoryOwner, on connection: Connection) throws -> ComposerLaunchStorageWitness? {
+        guard original.manager == ObjectIdentifier(self), let old = original.savedOwner,
+              old.storedProjectID == ChatSession.standaloneProjectKey,
+              destination.storedProjectID != ChatSession.standaloneProjectKey,
+              destination.sessionID.utf8.elementsEqual(old.sessionID.utf8),
+              preparedReceipt(for: connection) == original.generation,
+              let next = try composerLaunchWitness(root: destination.storedProjectID, savedOwner: destination,
+                generation: original.generation, connection: connection),
+              next.savedRowID == original.savedRowID, next.savedCreation == original.savedCreation,
+              let before = original.sessionIncarnation, let after = next.sessionIncarnation, after > before
+        else { return nil }
+        return next
+    }
+
     /// - Input: exact generation and bounded read/write operation.
     /// - Output: work exclusively on its still prepared connection.
     /// - What: serialize with reset/reconnect, never retry against another DB.

@@ -75,7 +75,7 @@ package final class LegacyServeOrchestratorIntake {
             selectedProviderID: provider, providers: state.serverProviders, customProviders: state.customProviders,
             messageID: originalMessageID, accessLevel: .askBeforeChanges, localProviderIDs: state.localProviderIDs)
         let source = LegacyServeRetrySource(client: state.mimoClient, bridge: ObjectIdentifier(state.databaseBridge),
-            provider: provider, model: model, contextMode: .orchestrator, agentMode: .build,
+            connectionEpoch: state.server.routedRoleConnectionEpoch, provider: provider, model: model, contextMode: .orchestrator, agentMode: .build,
             routing: state.modelRoutingConfiguration, options: options,
             parameters: ModelParameterResolver.parameters(for: model, defaults: state.defaults),
             selectionEpoch: state.sessionRecords.selectionEpoch, workspaceVisit: state.tabs.workspaceSelectionGeneration,
