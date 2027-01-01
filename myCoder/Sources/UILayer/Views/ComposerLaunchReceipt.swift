@@ -22,6 +22,7 @@ package final class ComposerLaunchReceipt {
     private let queuedEdit: Bool
     private let choice: LaunchChoice
     private let originalHumanEdit: Bool
+    var boundFreshAPIEditor = false
     private var claimed = false
     private var consumedDraft = false
     private var committedWithoutSend = false

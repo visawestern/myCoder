@@ -21,6 +21,11 @@ extension ChatPanelView {
     ///   and a read failure never overwrites the composer with empty values.
     /// - Dependencies: `ChatDraftWriter`, `ChatDraftPayload`, the current session.
     package func loadDraft(for sessionID: String?) {
+        // The first API launch already bound its empty editor synchronously.
+        // SwiftUI can now deliver onChange before the detached handoff claims it.
+        if let sessionID, let launch = pendingComposerLaunch,
+           launch.boundFreshAPIEditor, launch.sessionID == sessionID,
+           draftComposerSessionID == sessionID, messageStore.currentSessionID == sessionID { return }
         parkQueuedEditIfLeaving(for: sessionID)
         // A same-chat refresh also retires the preceding editor binding.
         if WorkspaceSceneSelectionScope.sameBytes(draftComposerSessionID, sessionID) {
@@ -178,7 +183,7 @@ extension ChatPanelView {
     /// - What: a pending or failed read for a new chat must not leave the other chat's draft
     ///   in an editor that could submit it under the new chat ID.
     /// - Dependencies: the composers' draft owner, text and attachments.
-    private func assignDraftComposer(to sessionID: String?) {
+    func assignDraftComposer(to sessionID: String?) {
         guard !WorkspaceSceneSelectionScope.sameBytes(draftComposerSessionID, sessionID) else { return }
         draftEditorEpoch = UUID()
         isRestoringDraft = true

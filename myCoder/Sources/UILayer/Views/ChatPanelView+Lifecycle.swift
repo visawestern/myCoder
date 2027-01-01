@@ -35,7 +35,16 @@ extension ChatPanelView {
         // M1: routing configuration and executed-route journal are per chat.
         reloadModelRouting()
         prepareMarkdownPrewarmProfile()
-        if SessionReloadLogic.shouldReloadMessages(
+        // The API selected this freshly created, empty feed synchronously.
+        // Opening it again would detach it and invalidate the pending send.
+        let freshAPILaunch = pendingComposerLaunch?.boundFreshAPIEditor == true
+            && pendingComposerLaunch?.sessionID == sessionID && messageStore.currentSessionID == sessionID
+        if freshAPILaunch {
+            chatRowFrames = [:]
+            currentUserMessageID = nil
+            appState.environment.expectedTasks.load(sessionID: sessionID)
+            appState.scheduleGitRefresh(sessionID: sessionID)
+        } else if SessionReloadLogic.shouldReloadMessages(
             hasCachedMessages: messageStore.hasLoadedMessages(sessionID: sessionID)
         ) {
             loadSessionMessages(sessionID: sessionID)

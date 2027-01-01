@@ -10,13 +10,15 @@ final class APISendClaim {
     private var claimed = false
     private weak var owner: AppState?
     private(set) var outcome: ComposerSendAdmission?
+    let createdChatID: String?
     let provenance: ComposerSendProvenance
 
     /// - Input: environment that resolved the request and its explicitly attributed origin.
     /// - Output: a fresh claim; internal producers default to automatic, not human.
     /// - What: prevent foreign consumption and never infer human origin from a notification claim alone.
     /// - Dependencies: AppState and the trusted HTTP request entry point.
-    init(_ owner: AppState, provenance: ComposerSendProvenance = .hostAutomatic) {
+    init(_ owner: AppState, provenance: ComposerSendProvenance = .hostAutomatic, createdChatID: String? = nil) {
+        self.createdChatID = createdChatID
         self.owner = owner
         self.provenance = provenance
     }
@@ -60,14 +62,15 @@ extension MyCoderAPIServer {
     /// - Dependencies: SendRouteResolver, HeadlessDirectTurns, RotatingChatTransport.
     @MainActor
     static func deliver(_ resolved: ResolvedSendTarget, message: String, headless: Bool,
-                        state: AppState, directIO: HeadlessAPIDirectIO? = nil) -> Result<ResolvedSendTarget, APISendRefusal> {
+                        state: AppState, directIO: HeadlessAPIDirectIO? = nil,
+                        createsChat: Bool = false) -> Result<ResolvedSendTarget, APISendRefusal> {
         var target = resolved
         let env = state.environment
         let chat = target.chatID
         guard !env.isBusyInAnotherWindow(chat), !env.headlessTurns.isRunning(chat) else { return .failure(.busy) }
         target.previousID = state.databaseBridge.loadMessageTail(sessionId: chat, take: 1).last?.id
         if !headless {
-            let claim = APISendClaim(state, provenance: .apiHuman)
+            let claim = APISendClaim(state, provenance: .apiHuman, createdChatID: createsChat ? chat : nil)
             NotificationCenter.default.post(name: .apiSendRequested, object: env,
                 userInfo: ["message": message, "chatId": chat, "dispatchClaim": claim])
             if !claim.take(state) {

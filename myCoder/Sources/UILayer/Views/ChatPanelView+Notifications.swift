@@ -221,7 +221,19 @@ extension ChatPanelView {
         if let chatId, !chatId.isEmpty {
             messageStore.currentSessionID = chatId
         }
+        let fresh = origin == .apiHuman && claim?.createdChatID != nil && claim?.createdChatID == chatId
+        if fresh, let chatId, !chatId.isEmpty {
+            parkQueuedEditIfLeaving(for: chatId)
+            // This session was just created by this exact synchronous claim.
+            // A read still in flight belongs to the previous editor.
+            pendingDraftHydration = nil
+            unresolvedDraftHydration = nil
+            assignDraftComposer(to: chatId)
+        }
         let result = sendAutomaticallyWithAdmission(message, origin: origin)
+        if fresh, result == .accepted, pendingComposerLaunch?.sessionID == chatId {
+            pendingComposerLaunch?.boundFreshAPIEditor = true
+        }
         claim?.complete(result, for: appState)
     }
 

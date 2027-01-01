@@ -217,7 +217,8 @@ extension MyCoderAPIServer {
         }
         let target = resolveSendTargets(appState: appState, providerId: explicit.isEmpty ? nil : explicit,
                                         modelId: modelId, chatId: chatId, message: message)
-        return deliver(target, message: message, headless: headless, state: appState, directIO: directIO)
+        return deliver(target, message: message, headless: headless, state: appState, directIO: directIO,
+                       createsChat: requestedChatID == nil)
     }
 
     package struct ResolvedSendTarget {
