@@ -265,11 +265,12 @@ struct ProviderCascadeTests {
     }
 
     @Test("Agent resources loader returns empty when paths missing")
-    func agentResourcesEmpty() {
+    func agentResourcesEmpty() throws {
         let tempHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         #expect(AgentResourcesLoader.loadMCPServers(homeDirectory: tempHome).isEmpty)
         #expect(AgentResourcesLoader.loadSkills(homeDirectory: tempHome).isEmpty)
-        #expect(AgentResourcesLoader.loadCommands(homeDirectory: tempHome).isEmpty)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
+        #expect(try AgentResourcesLoader.loadCommands(homeDirectory: tempHome, state: state).isEmpty)
     }
 
     @Test("Plus menu hides tool hooks when tools unavailable")

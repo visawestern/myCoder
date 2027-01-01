@@ -351,6 +351,8 @@ extension DatabaseManager {
         try ProjectRemoteTargetSchema.dropForExplicitReset(on: db)
         try db.execute("DROP TABLE IF EXISTS projects")
         try db.execute("DROP TABLE IF EXISTS providers")
+        try db.execute("DROP TABLE IF EXISTS main.command_disabled_names_v1")
+        try db.execute("DROP TABLE IF EXISTS main.command_disabled_settings_owner_v1")
         try db.execute("DROP TABLE IF EXISTS migration_backup_launch")
         try db.execute("DROP TABLE IF EXISTS schema_version")
         try db.execute("DROP TABLE IF EXISTS messages_fts")
@@ -359,6 +361,7 @@ extension DatabaseManager {
         try createIndexes(on: db)
         try createFTS5Index(on: db)
         try runMigrationsIfNeeded(on: db)
+        try CommandDisabledSQLiteStore.prepare(on: db)
         try publishPreparedReceiptAfterReset(on: db)
     }
 

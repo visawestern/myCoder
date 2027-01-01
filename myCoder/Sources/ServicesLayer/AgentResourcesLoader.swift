@@ -171,8 +171,8 @@ package enum AgentResourcesLoader {
     /// - Output: пользовательские команды.
     /// - What: делегирует `CommandFileManager.load`.
     /// - Dependencies: `CommandFileManager`.
-    package static func loadCommands(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [CommandEntry] {
-        CommandFileManager.load(homeDirectory: homeDirectory)
+    package static func loadCommands(homeDirectory: URL, state: any CommandDisabledStateStore) throws -> [CommandEntry] {
+        try CommandFileManager.load(homeDirectory: homeDirectory, state: state)
     }
 
     /// - Input: навыки и запрос.

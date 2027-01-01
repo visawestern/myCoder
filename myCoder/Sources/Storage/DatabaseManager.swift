@@ -375,6 +375,10 @@ package final class DatabaseManager: @unchecked Sendable {
             createOptionalPassiveUserAnchorIndex(on: connection)
         }
         let receipt = allStepsSucceeded ? verifyStartupReads(on: connection) : nil
+        if receipt != nil {
+            do { try CommandDisabledSQLiteStore.prepare(on: connection) }
+            catch { AppLog.reportFailure("Prepare disabled command settings", error: error) }
+        }
         // Keep degraded reads possible as before, but never treat a non-nil
         // handle alone as evidence. Publish both under the same lock.
         connectionLock.withLock {

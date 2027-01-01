@@ -127,7 +127,7 @@ package enum SlashCommandRegistry {
     /// - Output: [SlashCommand]
     /// - What: Merge built-in commands with custom `.md` commands from the loader. Built-ins win on name conflict (custom with the same name is dropped). Disabled custom commands are excluded (SET-07).
     /// - Dependencies: `CommandEntry`, `AgentResourcesLoader.loadCommands`, `SlashCommand`, `Custom`
-    package static func allCommands(custom: [CommandEntry] = AgentResourcesLoader.loadCommands()) -> [SlashCommand] {
+    package static func allCommands(custom: [CommandEntry]) -> [SlashCommand] {
         let builtIns = builtInCommands
         let builtInNames = Set(builtIns.map { $0.name })
         let customs: [SlashCommand] = custom.compactMap { entry in
@@ -195,7 +195,7 @@ package enum SlashCommandRegistry {
     /// - What: Resolve a parsed command against the registry.
     /// - Dependencies: `ParsedCommand`, `SlashCommand`
     package static func resolve(_ parsed: ParsedCommand, in commands: [SlashCommand]) -> SlashCommand? {
-        commands.first { $0.name == parsed.name }
+        commands.first { $0.name.utf8.elementsEqual(parsed.name.utf8) }
     }
 
     // MARK: - Usage history (in-memory, per-session; plan Блок 3 п.33)

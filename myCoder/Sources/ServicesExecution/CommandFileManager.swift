@@ -6,52 +6,26 @@ import MyCoderStorage
 /// command is a `.md` template in `~/.mycoder/commands/<name>.md` with an
 /// optional frontmatter block (name, description) and a body that is injected
 /// into the outgoing message when the command runs. Disabled state is a
-/// per-name flag in UserDefaults, mirroring the plugin disable pattern.
+/// per-name settings entry in the owning application SQLite database.
 package struct CommandEntry: Identifiable, Equatable {
     package let id: String
     package let name: String
     package let description: String
     package let path: String
+    /// A differing frontmatter name is display metadata, never a command/file identity.
+    package let frontmatterLabel: String?
     package var isEnabled: Bool
 
-    package init(id: String, name: String, description: String = "", path: String, isEnabled: Bool = true) {
+    package init(id: String, name: String, description: String = "", path: String, isEnabled: Bool = true,
+                 frontmatterLabel: String? = nil) {
         self.id = id
         self.name = name
         self.description = description
         self.path = path
+        self.frontmatterLabel = frontmatterLabel
         self.isEnabled = isEnabled
     }
 
-}
-
-/// Narrow disabled-name state used by command CRUD. The normal app still
-/// uses its existing UserDefaults key; isolated callers can supply local state.
-package protocol CommandDisabledStateStore {
-    /// - Input: the state owner. - Output: disabled command names.
-    /// - What: read without mutation. - Dependencies: the concrete state store.
-    func disabledCommandNames() -> [String]
-
-    /// - Input: complete replacement names. - Output: none.
-    /// - What: save only this owner's state. - Dependencies: the concrete state store.
-    func replaceDisabledCommandNames(_ names: [String])
-}
-
-extension UserDefaults: CommandDisabledStateStore {
-    /// - Input: the existing command preferences adapter.
-    /// - Output: disabled names as previously persisted.
-    /// - What: retain the original key and empty default.
-    /// - Dependencies: CommandFileManager.disabledKey.
-    package func disabledCommandNames() -> [String] {
-        stringArray(forKey: CommandFileManager.disabledKey) ?? []
-    }
-
-    /// - Input: updated disabled names.
-    /// - Output: none.
-    /// - What: retain the original default-store write.
-    /// - Dependencies: CommandFileManager.disabledKey.
-    package func replaceDisabledCommandNames(_ names: [String]) {
-        set(names, forKey: CommandFileManager.disabledKey)
-    }
 }
 
 /// CRUD + template-resolution store for user slash commands (SET-07).
@@ -59,7 +33,6 @@ extension UserDefaults: CommandDisabledStateStore {
 package enum CommandFileManager {
 
     package static let directoryName = "commands"
-    fileprivate static let disabledKey = "disabledCommands"
 
     // MARK: - Paths
 
@@ -109,22 +82,22 @@ package enum CommandFileManager {
     /// - Dependencies: isOwnedFile and CommandFileManager.isDisabled.
     package static func isAvailable(name: String, path: String,
                         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-                        isEnabled: (String) -> Bool = { !CommandFileManager.isDisabled($0) }) -> Bool {
+                        isEnabled: (String) -> Bool) -> Bool {
         isOwnedFile(name: name, path: path, homeDirectory: homeDirectory) && isEnabled(name)
     }
 
     // MARK: - Read
 
-    /// Load commands from `~/.mycoder/commands`, parsing frontmatter for a
-    /// display name and description. Files without frontmatter use the
-    /// filename as the name.
-    /// - Input: `homeDirectory` — URL, `fileManager` — FileManager, `defaults` — настройки команд.
+    /// Load commands from `~/.mycoder/commands`; the exact filename is the
+    /// slash trigger. Frontmatter supplies optional display metadata only.
+    /// - Input: `homeDirectory` — URL, `fileManager` — FileManager, `state` — владелец настроек команд.
     /// - Output: [CommandEntry]
-    /// - What: Load commands from `~/.mycoder/commands`, parsing frontmatter for a display name and description. Files without frontmatter use the filename as the name.
+    /// - What: load exact filename triggers, optional labels/descriptions and owner-bound disabled state.
     /// - Dependencies: `FileManager.default`, `FileManager`, `CommandEntry`, `isDisabled`.
     package static func load(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                      fileManager: FileManager = .default,
-                     defaults: any CommandDisabledStateStore = UserDefaults.standard) -> [CommandEntry] {
+                     state: any CommandDisabledStateStore) throws -> [CommandEntry] {
+        let disabled = Set(try state.disabledCommandNames().map { Data($0.utf8) })
         let dir = commandsDirectory(homeDirectory: homeDirectory)
         guard isOwnedDirectory(homeDirectory: homeDirectory),
               let files = try? fileManager.contentsOfDirectory( // best-effort: an absent or unreadable command directory supplies no commands.
@@ -142,16 +115,27 @@ package enum CommandFileManager {
             guard owned.lastPathComponent.utf8.elementsEqual(file.lastPathComponent.utf8),
                   isOwnedFile(name: filename, path: owned.path, homeDirectory: homeDirectory),
                   let content = OwnedCommandTemplateReader.read(name: filename, homeDirectory: homeDirectory) else { continue }
-            let (name, description) = frontmatter(in: content)
+            let (label, description) = frontmatter(in: content)
+            let distinctLabel: String? = label.flatMap { $0.utf8.elementsEqual(filename.utf8) ? nil : $0 }
             results.append(CommandEntry(
                 id: owned.path,
-                name: name ?? filename,
+                name: filename,
                 description: description ?? "",
                 path: owned.path,
-                isEnabled: !isDisabled(filename, defaults: defaults)
+                isEnabled: !disabled.contains(Data(filename.utf8)), frontmatterLabel: distinctLabel
             ))
         }
         return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// - Input: exact registry filename/path and original app directory.
+    /// - Output: bounded owned metadata/body only, no alias or foreign file read.
+    /// - What: a frontmatter label never changes the physical editor target.
+    /// - Dependencies: isOwnedFile and OwnedCommandTemplateReader.
+    package static func editorContents(name: String, path: String, homeDirectory: URL) -> (description: String, template: String)? {
+        guard isOwnedFile(name: name, path: path, homeDirectory: homeDirectory),
+              let content = OwnedCommandTemplateReader.read(name: name, homeDirectory: homeDirectory) else { return nil }
+        return (frontmatter(in: content).description ?? "", body(in: content))
     }
 
     /// Frontmatter `description:` and `name:` from a command file's leading
@@ -286,31 +270,48 @@ package enum CommandFileManager {
     /// Update an existing command file (name change renames the file).
     /// - Input: `oldName` — String, `name` — String, `description` — String, `template` — String, `homeDirectory` — URL, `fileManager` — FileManager
     /// - Output: нет
-    /// - What: Update an existing command file (name change renames the file).
-    /// - Dependencies: `FileManager.default`, `FileManager`, `CommandFileError.invalidName`, `CommandFileError.notFound`, `CommandFileError.duplicate`
+    /// - What: preserve the exact source and its disabled state across a committed rename; rollback only the original file.
+    /// - Dependencies: OwnedCommandDisabledStateStore and OwnedCommandFileRename.
     package static func update(from oldName: String,
                        name: String,
                        description: String,
                        template: String,
                        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-                       fileManager: FileManager = .default) throws {
+                       fileManager: FileManager = .default,
+                       state: OwnedCommandDisabledStateStore) throws {
         let oldClean = sanitized(name: oldName)
         let newClean = sanitized(name: name)
-        guard !newClean.isEmpty else { throw CommandFileError.invalidName }
+        guard !oldClean.isEmpty, oldClean.utf8.elementsEqual(oldName.utf8), !newClean.isEmpty else {
+            throw CommandFileError.invalidName
+        }
         let oldURL = fileURL(name: oldClean, homeDirectory: homeDirectory)
-        guard fileManager.fileExists(atPath: oldURL.path) else {
+        guard isOwnedFile(name: oldClean, path: oldURL.path, homeDirectory: homeDirectory),
+              let identity = OwnedCommandFileIdentity.capture(oldURL),
+              let original = OwnedCommandTemplateReader.read(name: oldClean, homeDirectory: homeDirectory) else {
             throw CommandFileError.notFound(oldClean)
         }
-        if oldClean != newClean {
-            let newURL = fileURL(name: newClean, homeDirectory: homeDirectory)
-            guard !fileManager.fileExists(atPath: newURL.path) else {
-                throw CommandFileError.duplicate(newClean)
+        let sameName = oldClean.utf8.elementsEqual(newClean.utf8)
+        let newURL = fileURL(name: newClean, homeDirectory: homeDirectory)
+        if !sameName, !OwnedCommandFileIdentity.absent(newURL) { throw CommandFileError.duplicate(newClean) }
+        let storedLabel = frontmatter(in: original).name
+        let label = storedLabel.flatMap { $0.utf8.elementsEqual(oldClean.utf8) ? nil : $0 } ?? newClean
+        let content = render(name: label, description: description, template: template)
+        guard content.utf8.count <= OwnedCommandTemplateReader.maximumBytes else { throw CommandFileError.fileChanged(oldClean) }
+        try state.performFileUpdate(from: oldClean, to: newClean) {
+            let rewrite = { try write(content: content, to: newURL, fileManager: fileManager) }
+            if sameName {
+                guard identity.matches(name: oldClean, home: homeDirectory, original: original) else {
+                    throw CommandFileError.fileChanged(oldClean)
+                }
+                try rewrite()
+            } else {
+                try OwnedCommandFileRename.perform(from: oldClean, to: newClean, home: homeDirectory,
+                    identity: identity, original: original, fileManager: fileManager, rewrite: rewrite)
             }
-            try fileManager.moveItem(at: oldURL, to: newURL)
+            guard sameName || OwnedCommandFileIdentity.absent(oldURL),
+                  let stored = OwnedCommandTemplateReader.read(name: newClean, homeDirectory: homeDirectory),
+                  stored.utf8.elementsEqual(content.utf8) else { throw CommandFileError.renameRecoveryRequired(newClean) }
         }
-        try write(content: render(name: newClean, description: description, template: template),
-                  to: fileURL(name: newClean, homeDirectory: homeDirectory),
-                  fileManager: fileManager)
     }
 
     /// Delete a command file. Returns false when it didn't exist.
@@ -318,16 +319,22 @@ package enum CommandFileManager {
     /// - Input: имя, домашний каталог, файловый менеджер и настройки команд.
     /// - Output: Bool
     /// - What: Delete a command file. Returns false when it didn't exist.
-    /// - Dependencies: `FileManager.default`, `FileManager`, `removeDisabled`.
+    /// - Dependencies: `FileManager.default`, `FileManager`, `CommandDisabledStateStore`.
     package static func delete(named name: String,
                        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                        fileManager: FileManager = .default,
-                       defaults: any CommandDisabledStateStore = UserDefaults.standard) throws -> Bool {
+                       state: any CommandDisabledStateStore) throws -> Bool {
         let clean = sanitized(name: name)
+        guard !clean.isEmpty, clean.utf8.elementsEqual(name.utf8) else { throw CommandFileError.invalidName }
         let url = fileURL(name: clean, homeDirectory: homeDirectory)
-        guard fileManager.fileExists(atPath: url.path) else { return false }
+        guard fileManager.fileExists(atPath: url.path),
+              isOwnedFile(name: clean, path: url.path, homeDirectory: homeDirectory) else { return false }
+        // Refuse before file deletion when the settings owner is unavailable.
+        _ = try state.disabledCommandNames()
         try fileManager.removeItem(at: url)
-        removeDisabled(clean, defaults: defaults)
+        // A later write failure is exposed; a retained disabled flag remains
+        // fail-closed rather than accidentally authorizing a recreated file.
+        _ = try state.changeDisabledCommandName(clean, disabled: false)
         return true
     }
 
@@ -352,53 +359,32 @@ package enum CommandFileManager {
 
     // MARK: - Enable / disable
 
-    /// - Input: имя команды и настройки команд.
-    /// - Output: true, если команда отключена.
-    /// - What: ищет в списке disabledKey.
+    /// - Input: exact name and explicit owner.
+    /// - Output: disabled when recorded or when owner cannot be read.
+    /// - What: fail closed for custom commands; built-ins are not affected.
     /// - Dependencies: CommandDisabledStateStore.
-    package static func isDisabled(_ name: String, defaults: any CommandDisabledStateStore = UserDefaults.standard) -> Bool {
-        let disabled = defaults.disabledCommandNames()
-        return disabled.contains(name)
-    }
-
-    /// Toggle a command's enabled state; returns the new state.
-    /// - Input: имя и настройки команд.
-    /// - Output: Bool
-    /// - What: Toggle a command's enabled state; returns the new state.
-    /// - Dependencies: CommandDisabledStateStore, isDisabled.
-    package static func toggleEnabled(name: String, defaults: any CommandDisabledStateStore = UserDefaults.standard) -> Bool {
-        var disabled = defaults.disabledCommandNames()
-        if disabled.contains(name) {
-            disabled.removeAll { $0 == name }
-        } else {
-            disabled.append(name)
+    package static func isDisabled(_ name: String, state: any CommandDisabledStateStore) -> Bool {
+        do { return try state.disabledCommandNames().contains { $0.utf8.elementsEqual(name.utf8) } }
+        catch {
+            AppLog.reportFailure("Read owned command settings", error: error)
+            return true
         }
-        defaults.replaceDisabledCommandNames(disabled)
-        return !isDisabled(name, defaults: defaults)
     }
 
-    /// - Input: имя, флаг и настройки команд.
-    /// - Output: нет.
-    /// - What: убирает или добавляет имя в список отключённых.
+    /// - Input: exact name and explicit owner.
+    /// - Output: the newly committed enabled state.
+    /// - What: toggles one name atomically, without rewriting a stale list.
     /// - Dependencies: CommandDisabledStateStore.
-    package static func setEnabled(_ name: String, enabled: Bool, defaults: any CommandDisabledStateStore = UserDefaults.standard) {
-        var disabled = defaults.disabledCommandNames()
-        if enabled {
-            disabled.removeAll { $0 == name }
-        } else if !disabled.contains(name) {
-            disabled.append(name)
-        }
-        defaults.replaceDisabledCommandNames(disabled)
+    package static func toggleEnabled(name: String, state: any CommandDisabledStateStore) throws -> Bool {
+        try !state.changeDisabledCommandName(name, disabled: nil)
     }
 
-    /// - Input: имя и настройки команд.
-    /// - Output: нет.
-    /// - What: удаляет имя из списка отключённых.
+    /// - Input: exact command name, target enabled state and owner.
+    /// - Output: none; propagates a refused durable mutation.
+    /// - What: commits only the addressed name.
     /// - Dependencies: CommandDisabledStateStore.
-    private static func removeDisabled(_ name: String, defaults: any CommandDisabledStateStore) {
-        var disabled = defaults.disabledCommandNames()
-        disabled.removeAll { $0 == name }
-        defaults.replaceDisabledCommandNames(disabled)
+    package static func setEnabled(_ name: String, enabled: Bool, state: any CommandDisabledStateStore) throws {
+        _ = try state.changeDisabledCommandName(name, disabled: !enabled)
     }
 
     /// Keep only `[a-zA-Z0-9-_]` (dashes/slashes would break the trigger).
@@ -431,6 +417,9 @@ package enum CommandFileError: LocalizedError, Equatable {
     case invalidName
     case duplicate(String)
     case notFound(String)
+    case settingsUnavailable
+    case fileChanged(String)
+    case renameRecoveryRequired(String)
 
     package var errorDescription: String? {
         switch self {
@@ -440,6 +429,12 @@ package enum CommandFileError: LocalizedError, Equatable {
             return "A command named /\(name) already exists."
         case .notFound(let name):
             return "Command /\(name) does not exist."
+        case .settingsUnavailable:
+            return "Command settings are unavailable."
+        case .fileChanged(let name):
+            return "Command /\(name) changed or is not an owned editable file."
+        case .renameRecoveryRequired(let name):
+            return "Command /\(name) needs recovery; the file or disabled setting could not be verified."
         }
     }
 }

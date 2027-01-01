@@ -147,7 +147,7 @@ extension AppState {
             ? []
             : ProjectFileIndexStore.load(projectPath: path).map(\.path)
         return InputDropdownDataSource.Context(
-            commands: SlashCommandRegistry.allCommands(),
+            commands: availableSlashCommands(state: commandDisabledState),
             installedSkills: skills,
             fileNames: fileNames,
             sessionTitles: sessionTitles,

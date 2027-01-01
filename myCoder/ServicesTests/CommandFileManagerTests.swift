@@ -29,12 +29,12 @@ struct CommandFileManagerTests {
     }
 
     @Test func createThenLoadReturnsEntryWithFrontmatter() throws {
-        let defaults = TestDefaults(#function)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         try CommandFileManager.create(name: "deploy", description: "Deploy to staging", template: "Deploy the app to staging with {{input}}", homeDirectory: home)
 
-        let loaded = CommandFileManager.load(homeDirectory: home, defaults: defaults)
+        let loaded = try CommandFileManager.load(homeDirectory: home, state: state)
         #expect(loaded.count == 1)
         #expect(loaded[0].name == "deploy")
         #expect(loaded[0].description == "Deploy to staging")
@@ -51,14 +51,15 @@ struct CommandFileManagerTests {
     }
 
     @Test func updateRenamesFileAndRewritesContent() throws {
-        let defaults = TestDefaults(#function)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         try CommandFileManager.create(name: "old", description: "Old desc", template: "Old body", homeDirectory: home)
 
-        try CommandFileManager.update(from: "old", name: "new", description: "New desc", template: "New body", homeDirectory: home)
+        try CommandFileManager.update(from: "old", name: "new", description: "New desc", template: "New body",
+            homeDirectory: home, state: state)
 
-        let loaded = CommandFileManager.load(homeDirectory: home, defaults: defaults)
+        let loaded = try CommandFileManager.load(homeDirectory: home, state: state)
         #expect(loaded.count == 1)
         #expect(loaded[0].name == "new")
         #expect(loaded[0].description == "New desc")
@@ -66,54 +67,128 @@ struct CommandFileManagerTests {
         #expect(body == "New body")
     }
 
+    @Test("Physical filename is the trigger and disabled rename preserves actual owned state, not a frontmatter alias")
+    func physicalFilenameAndDisabledRename() throws {
+        try #require(TestRunDetector.isRunningTests && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1")
+        try SyntheticFixtureDirectory.withDirectory { fixture in
+            let home = fixture.root
+            let db = DatabaseManager.createInMemory()
+            let state = OwnedCommandDisabledStateStore(database: db)
+            try CommandFileManager.create(name: "physical", description: "", template: "original", homeDirectory: home)
+            try CommandFileManager.create(name: "label", description: "", template: "separate command", homeDirectory: home)
+            let oldURL = CommandFileManager.fileURL(name: "physical", homeDirectory: home)
+            let other = CommandFileManager.fileURL(name: "label", homeDirectory: home)
+            let otherBytes = try Data(contentsOf: other)
+            try "---\nname: label\ndescription: a display label\n---\noriginal".write(to: oldURL, atomically: true, encoding: .utf8)
+            try CommandFileManager.setEnabled("physical", enabled: false, state: state)
+            let rows = try CommandFileManager.load(homeDirectory: home, state: state)
+            let physical = try #require(rows.first { $0.name == "physical" })
+            #expect(physical.frontmatterLabel == "label" && !physical.isEnabled)
+            #expect(rows.first { $0.name == "label" }?.isEnabled == true)
+            #expect(CommandFileManager.editorContents(name: physical.name, path: physical.path,
+                homeDirectory: home)?.template == "original")
+            #expect(CommandFileManager.editorContents(name: "label", path: physical.path, homeDirectory: home) == nil)
+            try CommandFileManager.update(from: physical.name, name: "renamed", description: "updated", template: "new {{input}}",
+                homeDirectory: home, state: state)
+            let reloaded = try CommandFileManager.load(homeDirectory: home, state: state)
+            let renamed = try #require(reloaded.first { $0.name == "renamed" })
+            #expect(renamed.frontmatterLabel == "label" && !renamed.isEnabled)
+            #expect(try state.disabledCommandNames() == ["renamed"])
+            #expect(!FileManager.default.fileExists(atPath: oldURL.path))
+            #expect(try Data(contentsOf: other) == otherBytes)
+            let disabledRegistry = SlashCommandRegistry.allCommands(custom: reloaded)
+            let denied = SlashCommandExecutor(hasGitRepo: false, commands: disabledRegistry, homeDirectory: home,
+                customIsEnabled: { !CommandFileManager.isDisabled($0, state: state) }, recordUsage: { _ in })
+            #expect(denied.execute("/renamed x") == .unknownCommand(name: "renamed", available: disabledRegistry.map(\.name).sorted()))
+            #expect(denied.execute("/label") == .injectInstruction("separate command"))
+            try CommandFileManager.setEnabled("renamed", enabled: true, state: state)
+            let enabledRegistry = SlashCommandRegistry.allCommands(custom: try CommandFileManager.load(homeDirectory: home, state: state))
+            let allowed = SlashCommandExecutor(hasGitRepo: false, commands: enabledRegistry, homeDirectory: home,
+                customIsEnabled: { !CommandFileManager.isDisabled($0, state: state) }, recordUsage: { _ in })
+            #expect(allowed.execute("/renamed x") == .injectInstruction("new x"))
+            #expect(try CommandFileManager.delete(named: renamed.name, homeDirectory: home, state: state))
+            #expect(try Data(contentsOf: other) == otherBytes)
+        }
+    }
+
     @Test func updateMissingFileThrows() throws {
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         #expect(throws: CommandFileError.notFound("ghost")) {
-            try CommandFileManager.update(from: "ghost", name: "new", description: "", template: "x", homeDirectory: home)
+            try CommandFileManager.update(from: "ghost", name: "new", description: "", template: "x", homeDirectory: home, state: state)
         }
     }
 
     @Test func deleteRemovesFile() throws {
-        let defaults = TestDefaults(#function)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         try CommandFileManager.create(name: "gone", description: "", template: "x", homeDirectory: home)
-        let deleted = try CommandFileManager.delete(named: "gone", homeDirectory: home, defaults: defaults)
+        let deleted = try CommandFileManager.delete(named: "gone", homeDirectory: home, state: state)
         #expect(deleted)
-        #expect(CommandFileManager.load(homeDirectory: home, defaults: defaults).isEmpty)
+        #expect(try CommandFileManager.load(homeDirectory: home, state: state).isEmpty)
     }
 
     @Test func toggleEnabledPersistsState() throws {
-        let defaults = TestDefaults(#function)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let name = "flaky-\(UUID().uuidString.prefix(8))"
         try CommandFileManager.create(name: name, description: "", template: "x", homeDirectory: home)
 
-        let newState = CommandFileManager.toggleEnabled(name: name, defaults: defaults)
+        let newState = try CommandFileManager.toggleEnabled(name: name, state: state)
         #expect(!newState)
-        let loaded = CommandFileManager.load(homeDirectory: home, defaults: defaults)
+        let loaded = try CommandFileManager.load(homeDirectory: home, state: state)
         #expect(loaded[0].isEnabled == false)
         // Toggle back on.
-        #expect(CommandFileManager.toggleEnabled(name: name, defaults: defaults))
+        #expect(try CommandFileManager.toggleEnabled(name: name, state: state))
     }
 
     @Test func disabledCommandsExcludedFromRegistry() throws {
-        let defaults = TestDefaults(#function)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let name = "shipit-\(UUID().uuidString.prefix(8))"
         try CommandFileManager.create(name: name, description: "", template: "Ship it", homeDirectory: home)
-        CommandFileManager.setEnabled(name, enabled: false, defaults: defaults)
+        try CommandFileManager.setEnabled(name, enabled: false, state: state)
 
-        let entries = CommandFileManager.load(homeDirectory: home, defaults: defaults)
+        let entries = try CommandFileManager.load(homeDirectory: home, state: state)
         let all = SlashCommandRegistry.allCommands(custom: entries)
         #expect(all.contains { $0.name == name } == false)
     }
 
+    @Test("Actual command registry and explicit send share the same database owner and refuse stale enabled entries")
+    func ownedDatabaseGatesActualCustomSend() throws {
+        try #require(TestRunDetector.isRunningTests)
+        try SyntheticFixtureDirectory.withDirectory { fixture in
+            let db = DatabaseManager.createInMemory()
+            let registryOwner = OwnedCommandDisabledStateStore(database: db)
+            let settingOwner = OwnedCommandDisabledStateStore(database: db)
+            let name = "owned-custom"
+            try CommandFileManager.create(name: name, description: "", template: "Read {{input}}", homeDirectory: fixture.root)
+            let commands = SlashCommandRegistry.allCommands(custom:
+                try CommandFileManager.load(homeDirectory: fixture.root, state: registryOwner))
+            let executor = SlashCommandExecutor(hasGitRepo: false, commands: commands, homeDirectory: fixture.root,
+                customIsEnabled: { !CommandFileManager.isDisabled($0, state: registryOwner) }, recordUsage: { _ in })
+            #expect(executor.execute("/owned-custom exact") == .injectInstruction("Read exact"))
+            try CommandFileManager.setEnabled(name, enabled: false, state: settingOwner)
+            let current = SlashCommandRegistry.allCommands(custom:
+                try CommandFileManager.load(homeDirectory: fixture.root, state: registryOwner))
+            #expect(!current.contains { $0.name == name })
+            #expect(executor.execute("/owned-custom exact") == .unknownCommand(name: name,
+                available: SlashCommandRegistry.builtInCommands.map(\.name).sorted()))
+            try CommandFileManager.setEnabled(name, enabled: true, state: settingOwner)
+            #expect(executor.execute("/owned-custom exact") == .injectInstruction("Read exact"))
+            db.disconnectForReset()
+            #expect(executor.execute("/owned-custom exact") == .unknownCommand(name: name,
+                available: SlashCommandRegistry.builtInCommands.map(\.name).sorted()))
+            #expect(executor.execute("/context") == .showContext)
+        }
+    }
+
     @Test func loadUsesFilenameWhenFrontmatterIsAbsentAndSortsByName() throws {
-        let defaults = TestDefaults(#function)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let dir = CommandFileManager.commandsDirectory(homeDirectory: home)
@@ -121,7 +196,7 @@ struct CommandFileManagerTests {
         try "plain body".write(to: dir.appendingPathComponent("zeta.md"), atomically: true, encoding: .utf8)
         try "plain body".write(to: dir.appendingPathComponent("Alpha.md"), atomically: true, encoding: .utf8)
 
-        let loaded = CommandFileManager.load(homeDirectory: home, defaults: defaults)
+        let loaded = try CommandFileManager.load(homeDirectory: home, state: state)
         #expect(loaded.map(\.name) == ["Alpha", "zeta"])
     }
 
@@ -145,7 +220,7 @@ struct CommandFileManagerTests {
     }
 
     @Test func invalidNamesAndDuplicatesThrowHonestErrors() throws {
-        let defaults = TestDefaults(#function)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         #expect(throws: CommandFileError.invalidName) {
@@ -156,49 +231,49 @@ struct CommandFileManagerTests {
             try CommandFileManager.create(name: "first", description: "", template: "y", homeDirectory: home)
         }
         #expect(throws: CommandFileError.invalidName) {
-            try CommandFileManager.update(from: "first", name: "???", description: "", template: "x", homeDirectory: home)
+            try CommandFileManager.update(from: "first", name: "???", description: "", template: "x", homeDirectory: home, state: state)
         }
         try CommandFileManager.create(name: "second", description: "", template: "x", homeDirectory: home)
         #expect(throws: CommandFileError.duplicate("second")) {
-            try CommandFileManager.update(from: "first", name: "second", description: "", template: "x", homeDirectory: home)
+            try CommandFileManager.update(from: "first", name: "second", description: "", template: "x", homeDirectory: home, state: state)
         }
-        #expect(try CommandFileManager.delete(named: "never-created", homeDirectory: home, defaults: defaults) == false)
+        #expect(try CommandFileManager.delete(named: "never-created", homeDirectory: home, state: state) == false)
         #expect(CommandFileError.invalidName.errorDescription?.contains("empty or contains unsupported") == true)
         #expect(CommandFileError.duplicate("x").errorDescription?.contains("/x") == true)
         #expect(CommandFileError.notFound("x").errorDescription?.contains("/x") == true)
     }
 
-    @Test func setEnabledBothDirections() {
-        let defaults = TestDefaults(#function)
+    @Test func setEnabledBothDirections() throws {
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
         let name = "toggle-\(UUID().uuidString.prefix(8))"
-        CommandFileManager.setEnabled(name, enabled: false, defaults: defaults)
-        #expect(CommandFileManager.isDisabled(name, defaults: defaults))
-        CommandFileManager.setEnabled(name, enabled: true, defaults: defaults)
-        #expect(!CommandFileManager.isDisabled(name, defaults: defaults))
-        CommandFileManager.setEnabled(name, enabled: false, defaults: defaults)
-        #expect(CommandFileManager.toggleEnabled(name: name, defaults: defaults))
-        CommandFileManager.setEnabled(name, enabled: true, defaults: defaults)
+        try CommandFileManager.setEnabled(name, enabled: false, state: state)
+        #expect(CommandFileManager.isDisabled(name, state: state))
+        try CommandFileManager.setEnabled(name, enabled: true, state: state)
+        #expect(!CommandFileManager.isDisabled(name, state: state))
+        try CommandFileManager.setEnabled(name, enabled: false, state: state)
+        #expect(try CommandFileManager.toggleEnabled(name: name, state: state))
+        try CommandFileManager.setEnabled(name, enabled: true, state: state)
     }
 
     @Test func deleteClearsOnlyTheSuppliedDomain() throws {
         let home = try makeTempHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let firstDefaults = TestDefaults(#function)
-        let secondDefaults = TestDefaults(#function)
+        let firstState = OwnedCommandDisabledStateStore(database: .createInMemory())
+        let secondState = OwnedCommandDisabledStateStore(database: .createInMemory())
         let name = "temporary-command"
         let other = "another-command"
         try CommandFileManager.create(name: name, description: "", template: "local fixture", homeDirectory: home)
 
-        CommandFileManager.setEnabled(name, enabled: false, defaults: firstDefaults)
-        CommandFileManager.setEnabled(other, enabled: false, defaults: firstDefaults)
-        #expect(CommandFileManager.load(homeDirectory: home, defaults: firstDefaults).first?.isEnabled == false)
-        #expect(CommandFileManager.load(homeDirectory: home, defaults: secondDefaults).first?.isEnabled == true)
+        try CommandFileManager.setEnabled(name, enabled: false, state: firstState)
+        try CommandFileManager.setEnabled(other, enabled: false, state: firstState)
+        #expect(try CommandFileManager.load(homeDirectory: home, state: firstState).first?.isEnabled == false)
+        #expect(try CommandFileManager.load(homeDirectory: home, state: secondState).first?.isEnabled == true)
 
-        CommandFileManager.setEnabled(name, enabled: false, defaults: secondDefaults)
-        #expect(try CommandFileManager.delete(named: name, homeDirectory: home, defaults: firstDefaults))
-        #expect(!CommandFileManager.isDisabled(name, defaults: firstDefaults))
-        #expect(CommandFileManager.isDisabled(other, defaults: firstDefaults))
-        #expect(CommandFileManager.isDisabled(name, defaults: secondDefaults))
+        try CommandFileManager.setEnabled(name, enabled: false, state: secondState)
+        #expect(try CommandFileManager.delete(named: name, homeDirectory: home, state: firstState))
+        #expect(!CommandFileManager.isDisabled(name, state: firstState))
+        #expect(CommandFileManager.isDisabled(other, state: firstState))
+        #expect(CommandFileManager.isDisabled(name, state: secondState))
     }
 
     @Test func frontmatterParsingHandlesQuotesAndMissingBlock() {

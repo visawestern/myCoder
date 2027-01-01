@@ -81,6 +81,7 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locCodebase, locCommands, locCommandsSubtitle, locBuiltInCommands
     case locCustomCommands, locNewCommand, locAddCommand, locEditCommand
     case locCommandName, locCommandTemplate, locCommandPlaceholdersHint, locCommandBodyEmptyWarning
+    case locCommandSettingsUnavailable
     case locDeleteCommandConfirmation, locConfiguration, locConfigureModelProvidersAndManageAvailableModels, locConfirmAndAdd
     case locConnectLocalAgentInstanceAnotherHost, locConnectTheLocalAgentAddCustomProvider, locConnectTheLocalAgentAddCustomProviderGetStarted, locCopyAll
     case locRawText, locFormatted, locCreate, locCreateProject

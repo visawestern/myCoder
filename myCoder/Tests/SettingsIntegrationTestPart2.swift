@@ -91,10 +91,11 @@ struct CommandsTabTests {
     }
 
     @Test("AgentResourcesLoader.loadCommands returns empty for non-existent directory")
-    func loadCommandsEmpty() {
+    func loadCommandsEmpty() throws {
         let tempHome = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
-        #expect(AgentResourcesLoader.loadCommands(homeDirectory: tempHome).isEmpty)
+        let state = OwnedCommandDisabledStateStore(database: .createInMemory())
+        #expect(try AgentResourcesLoader.loadCommands(homeDirectory: tempHome, state: state).isEmpty)
     }
 }
 

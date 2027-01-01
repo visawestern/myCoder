@@ -165,9 +165,12 @@ extension ChatPanelView {
         if messageText.hasPrefix("/") {
             let parsed = SlashCommandRegistry.parse(messageText)
             let builtIn = parsed.flatMap { BuiltInSlashCommand(rawValue: $0.name) }
+            let commandState = appState.commandDisabledState
             let executor = SlashCommandExecutor(
                 hasGitRepo: !(appState.selectedWorkspace?.path ?? "").isEmpty,
-                commands: builtIn == nil ? SlashCommandRegistry.allCommands() : SlashCommandRegistry.builtInCommands)
+                commands: builtIn == nil ? appState.availableSlashCommands(state: commandState) : SlashCommandRegistry.builtInCommands,
+                homeDirectory: appState.registryHomeDirectory,
+                customIsEnabled: { !CommandFileManager.isDisabled($0, state: commandState) })
             let action = executor.execute(messageText)
             switch action {
             case .setSessionGoal(let goal):

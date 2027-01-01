@@ -49,7 +49,7 @@ package struct SlashCommandExecutor {
     package init(hasGitRepo: Bool,
          commands: [SlashCommand] = SlashCommandRegistry.builtInCommands,
          homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-         customIsEnabled: @escaping (String) -> Bool = { !CommandFileManager.isDisabled($0) },
+         customIsEnabled: @escaping (String) -> Bool = { _ in false },
          recordUsage: @escaping (String) -> Void = { SlashCommandRegistry.recordUsage(name: $0) }) {
         self.hasGitRepo = hasGitRepo
         self.commands = commands

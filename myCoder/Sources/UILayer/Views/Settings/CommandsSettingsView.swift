@@ -15,12 +15,22 @@ extension ComposerCommandRequest {
     }
 }
 
+private struct OwnedCommandDeletion: Identifiable {
+    let entry: CommandEntry
+    let state: OwnedCommandDisabledStateStore
+    let home: URL
+    var id: String { entry.id }
+}
+
 package struct CommandsSettingsView: View {
     @EnvironmentObject package var appState: AppState
     @State private var searchQuery = ""
     @State private var commands: [CommandEntry] = []
     @State private var editor: CommandEditorModel?
-    @State private var commandToDelete: CommandEntry?
+    @State private var commandToDelete: OwnedCommandDeletion?
+    @State private var commandStateUnavailable = false
+    @State private var loadedCommandState: OwnedCommandDisabledStateStore?
+    @State private var loadedCommandHome: URL?
 
     private var filtered: [CommandEntry] {
         AgentResourcesLoader.filterEntries(commands, query: searchQuery) { $0.name }
@@ -68,16 +78,24 @@ package struct CommandsSettingsView: View {
                     .interfaceFont(size: 12, weight: .semibold)
                     .foregroundColor(Color.mimo.textMuted)
                 Spacer()
-                Button(action: { editor = CommandEditorModel() }) {
+                Button(action: {
+                    guard let state = loadedCommandState, let home = loadedCommandHome else { return }
+                    editor = CommandEditorModel(homeDirectory: home, commandState: state)
+                }) {
                     Label(L.t(AppLocalizationKey.locNewCommand), systemImage: "plus")
                         .interfaceFont(size: 12, weight: .medium)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .help(L.t(AppLocalizationKey.locNewCommand))
+                .disabled(commandStateUnavailable)
             }
 
-            if filtered.isEmpty {
+            if commandStateUnavailable {
+                Text(L.t(AppLocalizationKey.locCommandSettingsUnavailable))
+                    .interfaceFont(size: 12)
+                    .foregroundColor(Color.mimo.error)
+            } else if filtered.isEmpty {
                 settingsEmptyState(L.t(AppLocalizationKey.locNoUserCommands), subtitle: L.t(AppLocalizationKey.locAddCommand))
             } else {
                 ForEach(filtered) { command in
@@ -87,14 +105,19 @@ package struct CommandsSettingsView: View {
         }
         .onAppear(perform: reload)
         .sheet(item: $editor) { model in
-            CommandEditorSheet(model: model, onSaved: { reload() })
+            CommandEditorSheet(model: model, onSaved: { reload() }, homeDirectory: model.homeDirectory,
+                commandState: model.commandState)
         }
-        .alert(item: $commandToDelete) { entry in
+        .alert(item: $commandToDelete) { pending in
             Alert(
-                title: Text(L.t(AppLocalizationKey.locDeleteCommandConfirmation).replacingOccurrences(of: "{0}", with: entry.name)),
+                title: Text(L.t(AppLocalizationKey.locDeleteCommandConfirmation).replacingOccurrences(of: "{0}", with: pending.entry.name)),
                 primaryButton: .destructive(Text(L.t(AppLocalizationKey.locDelete))) {
-                    _ = try? CommandFileManager.delete(named: entry.name)
-                    reload()
+                    mutateCommandState {
+                        guard try CommandFileManager.delete(named: pending.entry.name,
+                            homeDirectory: pending.home, state: pending.state) else {
+                            throw CommandFileError.notFound(pending.entry.name)
+                        }
+                    }
                 },
                 secondaryButton: .cancel(Text(L.t(AppLocalizationKey.locCancel)))
             )
@@ -156,6 +179,9 @@ package struct CommandsSettingsView: View {
                     Text("/\(command.name)")
                         .interfaceFont(size: 13, weight: .medium)
                         .foregroundColor(command.isEnabled ? Color.mimo.textPrimary : Color.mimo.textSecondary)
+                    if let label = command.frontmatterLabel {
+                        Text(label).interfaceFont(size: 11).foregroundColor(Color.mimo.textMuted).lineLimit(1)
+                    }
                     if command.description.isEmpty == false {
                         Text(command.description)
                             .interfaceFont(size: 11)
@@ -174,7 +200,9 @@ package struct CommandsSettingsView: View {
             Button(L.t(AppLocalizationKey.locInsertCommand)) {
                 guard let current = ComposerCommandRequest.refreshedCustomSettingsAction(
                     offered: command, current: commands, isAvailable: {
-                        CommandFileManager.isAvailable(name: $0.name, path: $0.path)
+                        guard let state = loadedCommandState, let home = loadedCommandHome else { return false }
+                        return CommandFileManager.isAvailable(name: $0.name, path: $0.path,
+                            homeDirectory: home, isEnabled: { !CommandFileManager.isDisabled($0, state: state) })
                     }) else {
                     appState.shellActionNotice = String(format: AppLocalization.string(.terminalCommandNotFound,
                         language: appState.appLanguage), "/" + command.name)
@@ -184,22 +212,32 @@ package struct CommandsSettingsView: View {
             }
             .disabled(insertion == nil)
             Button(command.isEnabled ? L.t(AppLocalizationKey.locDisable) : L.t(AppLocalizationKey.locEnable)) {
-                CommandFileManager.setEnabled(command.name, enabled: !command.isEnabled)
-                reload()
+                mutateCommandState {
+                    guard let state = loadedCommandState, let home = loadedCommandHome,
+                          CommandFileManager.isAvailable(name: command.name, path: command.path,
+                            homeDirectory: home, isEnabled: { _ in true }) else {
+                        throw CommandFileError.settingsUnavailable
+                    }
+                    try CommandFileManager.setEnabled(command.name, enabled: !command.isEnabled, state: state)
+                }
             }
             .interfaceFont(size: 11)
             .buttonStyle(HandCursorButtonStyle())
             .foregroundColor(command.isEnabled ? Color.mimo.textSecondary : Color.mimo.success)
 
             Button(action: {
-                editor = CommandEditorModel(existing: command)
+                guard let state = loadedCommandState, let home = loadedCommandHome else { return }
+                editor = CommandEditorModel(existing: command, homeDirectory: home, commandState: state)
             }) {
                 Image(systemName: "pencil").interfaceFont(size: 12).foregroundColor(Color.mimo.textSecondary)
             }
             .buttonStyle(HandCursorButtonStyle())
             .help(L.t(AppLocalizationKey.locEdit))
 
-            Button(action: { commandToDelete = command }) {
+            Button(action: {
+                guard let state = loadedCommandState, let home = loadedCommandHome else { return }
+                commandToDelete = OwnedCommandDeletion(entry: command, state: state, home: home)
+            }) {
                 Image(systemName: "trash").interfaceFont(size: 12).foregroundColor(Color.mimo.error)
             }
             .buttonStyle(HandCursorButtonStyle())
@@ -216,7 +254,33 @@ package struct CommandsSettingsView: View {
     /// - What: перечитывает команды из файлов.
     /// - Dependencies: `CommandFileManager.load`.
     private func reload() {
-        commands = CommandFileManager.load()
+        do {
+            let state = appState.commandDisabledState, home = appState.registryHomeDirectory
+            commands = try CommandFileManager.load(homeDirectory: home, state: state)
+            loadedCommandState = state
+            loadedCommandHome = home
+            commandStateUnavailable = false
+        } catch {
+            commands = []
+            loadedCommandState = nil
+            loadedCommandHome = nil
+            commandStateUnavailable = true
+            AppLog.reportFailure("Load owned command settings", error: error)
+        }
+    }
+
+    /// - Input: one user-requested command settings mutation.
+    /// - Output: reloaded committed rows, or a visible unavailable state.
+    /// - What: a database refusal cannot masquerade as a successful toggle/delete.
+    /// - Dependencies: reload and the exact mutation.
+    private func mutateCommandState(_ action: () throws -> Void) {
+        do {
+            try action()
+            reload()
+        } catch {
+            commandStateUnavailable = true
+            AppLog.reportFailure("Modify owned command settings", error: error)
+        }
     }
 }
 
@@ -228,25 +292,34 @@ package struct CommandEditorModel: Identifiable {
     package var description: String = ""
     package var template: String = ""
     package let isEditing: Bool
+    package let homeDirectory: URL?
+    package let commandState: OwnedCommandDisabledStateStore?
 
-    package init() {
+    package init(homeDirectory: URL? = nil, commandState: OwnedCommandDisabledStateStore? = nil) {
         isEditing = false
+        self.homeDirectory = homeDirectory
+        self.commandState = commandState
     }
 
-    package init(existing: CommandEntry) {
+    package init(existing: CommandEntry, homeDirectory: URL? = nil, commandState: OwnedCommandDisabledStateStore? = nil) {
         isEditing = true
+        self.homeDirectory = homeDirectory
+        self.commandState = commandState
         existingName = existing.name
         name = existing.name
-        let (nameValue, descriptionValue) = CommandFileManager.frontmatter(of: URL(fileURLWithPath: existing.path))
-        description = descriptionValue ?? ""
-        template = CommandFileManager.body(of: URL(fileURLWithPath: existing.path))
-        _ = nameValue
+        if let homeDirectory, let contents = CommandFileManager.editorContents(name: existing.name,
+            path: existing.path, homeDirectory: homeDirectory) {
+            description = contents.description
+            template = contents.template
+        }
     }
 }
 
 package struct CommandEditorSheet: View {
     package let model: CommandEditorModel
     package let onSaved: () -> Void
+    package var homeDirectory: URL? = nil
+    package var commandState: OwnedCommandDisabledStateStore? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -336,11 +409,25 @@ package struct CommandEditorSheet: View {
             errorMessage = L.t(AppLocalizationKey.locCommandBodyEmptyWarning)
             return
         }
+        guard let homeDirectory, let commandState else {
+            errorMessage = L.t(AppLocalizationKey.locCommandSettingsUnavailable)
+            return
+        }
         do {
+            // A reset while this editor was open must not turn its old
+            // settings owner into an implicit fresh permission.
+            do { _ = try commandState.disabledCommandNames() }
+            catch {
+                AppLog.reportFailure("Save command for owned settings", error: error)
+                errorMessage = L.t(AppLocalizationKey.locCommandSettingsUnavailable)
+                return
+            }
             if model.isEditing, let oldName = model.existingName {
-                try CommandFileManager.update(from: oldName, name: trimmedName, description: description, template: template)
+                try CommandFileManager.update(from: oldName, name: trimmedName, description: description,
+                    template: template, homeDirectory: homeDirectory, state: commandState)
             } else {
-                try CommandFileManager.create(name: trimmedName, description: description, template: template)
+                try CommandFileManager.create(name: trimmedName, description: description,
+                    template: template, homeDirectory: homeDirectory)
             }
             onSaved()
             dismiss()
