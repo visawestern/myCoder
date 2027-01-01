@@ -114,8 +114,22 @@ package enum TurnArtifactsLogic {
     ///   `url(for:projectRoot:)`.
     package static func artifacts(from parts: [MessagePartContent],
                                   projectRoot: String = "",
-                                  homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path,
+                                  homeDirectory: @autoclosure () -> String = FileManager.default.homeDirectoryForCurrentUser.path,
                                   fileExists: (String) -> Bool = TurnArtifactsLogic.isExistingFile) -> [TurnArtifact] {
+        // Direct write/edit/patch reports have no relationship to the user
+        // account. Resolve shell home only when a successful shell report
+        // actually needs parsing, and snapshot it once for this invocation.
+        var resolvedHome: String?
+        /// - Input: the lazy home resolver for this invocation.
+        /// - Output: the captured shell home path.
+        /// - What: resolve once, and only when a shell report needs it.
+        /// - Dependencies: homeDirectory and the invocation-local snapshot.
+        func shellHome() -> String {
+            if let resolvedHome { return resolvedHome }
+            let value = homeDirectory()
+            resolvedHome = value
+            return value
+        }
         var seen = Set<String>()
         var result: [TurnArtifact] = []
         for part in parts {
@@ -123,7 +137,7 @@ package enum TurnArtifactsLogic {
                   let toolResult,
                   let origin = Self.source(forTool: name) else { continue }
             let raws = candidatePaths(source: origin, args: args, result: toolResult,
-                                      homeDirectory: homeDirectory)
+                                      homeDirectory: shellHome)
             for raw in raws {
                 guard let path = normalizedPath(raw, projectRoot: projectRoot, stripLegacyQuotes: origin != .shell),
                       !seen.contains(path) else { continue }
@@ -144,7 +158,7 @@ package enum TurnArtifactsLogic {
     static func candidatePaths(source: Source,
                                args: String,
                                result: String,
-                               homeDirectory: String) -> [String] {
+                               homeDirectory: () -> String) -> [String] {
         let values = arguments(args)
         switch source {
         case .fileArgument:
@@ -157,7 +171,7 @@ package enum TurnArtifactsLogic {
         case .shell:
             guard shellSucceeded(result),
                   let command = firstValue(values, keys: commandKeys) else { return [] }
-            return ShellCreatedFilesLogic.candidatePaths(in: command, homeDirectory: homeDirectory)
+            return ShellCreatedFilesLogic.candidatePaths(in: command, homeDirectory: homeDirectory())
         }
     }
 

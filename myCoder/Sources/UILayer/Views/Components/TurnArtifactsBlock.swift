@@ -9,10 +9,12 @@ import MyCoderServices
 package struct TurnArtifactsBlock: View {
     package let parts: [MessagePartContent]
     package let projectRoot: String
+    private let fixture: TurnArtifactsMountFixture?
 
-    package init(parts: [MessagePartContent], projectRoot: String) {
+    package init(parts: [MessagePartContent], projectRoot: String, fixture: TurnArtifactsMountFixture? = nil) {
         self.parts = parts
         self.projectRoot = projectRoot
+        self.fixture = fixture
     }
 
     package var body: some View {
@@ -24,10 +26,12 @@ package struct TurnArtifactsBlock: View {
             for: artifacts.map(\.path), projectRoot: projectRoot, preferRelativePaths: true)
         if !artifacts.isEmpty {
             DisclosureGroup {
-                Text(L.t("File availability does not verify edits, a commit or publication."))
+                let notice = L.t("File availability does not verify edits, a commit or publication.")
+                Text(notice)
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .modifier(ReportedFileMountWitness(fixture: fixture, component: .notice(notice)))
                 ForEach(artifacts, id: \.path) { artifact in
                     // External moves do not change the message. Refresh only
                     // visible rows without re-parsing the entire turn.
@@ -43,6 +47,7 @@ package struct TurnArtifactsBlock: View {
                 .interfaceFont(size: 11, weight: .semibold)
                 .foregroundColor(Color.mimo.textSecondary)
             }
+            .disclosureGroupStyle(ReportedFilesDisclosureStyle(count: artifacts.count, fixture: fixture))
             .padding(.top, 4)
         }
     }
@@ -82,11 +87,15 @@ package struct TurnArtifactsBlock: View {
                     ChatFileOpenLogic.open(fileURL: url, applicationURL: nil)
                 }
             } else {
-                Text(L.t("File unavailable"))
+                let title = L.t("File unavailable")
+                Text(title)
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textMuted)
+                    .modifier(ReportedFileMountWitness(fixture: fixture,
+                                                       component: .unavailable(path: artifact.path, title: title)))
             }
         }
+        .modifier(ReportedFileMountWitness(fixture: fixture, component: .row(artifact.path)))
     }
 
     /// - Input: иконка, подсказка, результат хода и действие.
@@ -100,7 +109,8 @@ package struct TurnArtifactsBlock: View {
         } label: {
             Image(systemName: icon).interfaceFont(size: 10)
         }
-        .buttonStyle(HandCursorButtonStyle())
+        .modifier(ReportedFileActionButtonStyle(fixture: fixture,
+                                                component: .action(path: artifact.path, title: help)))
         .accessibilityLabel(Text(help))
         .help(help)
     }
