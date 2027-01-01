@@ -52,6 +52,8 @@ extension SubagentRunner {
         /// Only captured expected-task owners may opt into checked child creation/persistence.
         package var expectedTaskChildOwner: ExpectedTaskChildOwner?
         var expectedTaskChild: ExpectedTaskChildExecution?
+        /// Local host receipt capture; never advertised to the worker model or its tools.
+        var expectedTaskTerminalEvidenceSink: ExpectedTaskTerminalEvidenceSink?
         package var requestQuotaProviders: [CustomProvider]?
         package var console: ChatConsole?
         /// Сервисы инструментов приложения: фоновые команды субагента видны

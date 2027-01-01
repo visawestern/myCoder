@@ -268,8 +268,8 @@ extension DatabaseManager {
     /// - What: verify physical row, incarnation and byte-exact assignment independently of task result slots.
     /// - Dependencies: existing exact owner and indexed child/assignment lookups.
     private func matchesExpectedChild(_ child: ExpectedTaskChildWitness, status: String, incarnation: Int64,
-        allowCancelled: Bool = false, on connection: Connection) throws -> Bool {
-        guard let phase = ExpectedTask.Status(rawValue: child.phaseRaw) else { return false }
+        allowCancelled: Bool = false, parentPhase: ExpectedTask.Status? = nil, on connection: Connection) throws -> Bool {
+        guard let phase = parentPhase ?? ExpectedTask.Status(rawValue: child.phaseRaw) else { return false }
         let active = try expectedChildParentRow(child.owner, phase: phase, on: connection)
         let cancelled: Int64?
         if allowCancelled { cancelled = try expectedChildParentRow(child.owner, phase: .cancelled, on: connection) }
@@ -336,6 +336,56 @@ extension DatabaseManager {
               row[0] as? Int64 == messageRow, row[1] as? Int64 == partRow,
               try statement.failableNext() == nil else { return false }
         return true
+    }
+
+    /// - Input: exact original parent/task and two opaque, distinct child terminal receipts.
+    /// - Output: true only for original worker and verifier under its committed parent.
+    /// - What: permit revalidation after the legitimate phase shift, never mint proof from child IDs or display strings.
+    /// - Dependencies: original checked child incarnation, assignment and byte-exact final raw reply.
+    func validateStrategyTerminalPair(_ owner: ExpectedTaskChildOwner, taskRow: Int64,
+        worker: ExpectedTaskChildTerminalReceipt, verifier: ExpectedTaskChildTerminalReceipt,
+        workerID: String, verifierID: String, workerText: String, verifierText: String,
+        on connection: Connection) throws -> Bool {
+        let final = verifierText.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.last { !$0.isEmpty }
+        guard final == "VERDICT: PASS", !workerID.utf8.elementsEqual(verifierID.utf8),
+              !workerText.isEmpty, workerText.utf8.count <= 262_144, verifierText.utf8.count <= 262_144,
+              !workerText.utf8.contains(0), !verifierText.utf8.contains(0),
+              try expectedChildParentRow(owner, phase: .done, on: connection) == taskRow
+        else { return false }
+        let slots = try connection.prepare("""
+            SELECT CAST(child_session_id AS BLOB),CAST(verify_session_id AS BLOB)
+            FROM main.expected_tasks WHERE rowid=? AND id=? COLLATE BINARY AND status='done' COLLATE BINARY LIMIT 2
+            """, taskRow, owner.taskID.uuidString)
+        guard let row = try slots.failableNext(), row.count == 2,
+              let workerSlot = row[0] as? Blob, let verifierSlot = row[1] as? Blob,
+              Data(workerSlot.bytes) == Data(workerID.utf8), Data(verifierSlot.bytes) == Data(verifierID.utf8),
+              try slots.failableNext() == nil
+        else { return false }
+        return try matchesStrategyTerminal(worker, owner: owner, taskRow: taskRow, phase: .runningParallel,
+            childID: workerID, text: workerText, on: connection)
+            && matchesStrategyTerminal(verifier, owner: owner, taskRow: taskRow, phase: .verifying,
+                childID: verifierID, text: verifierText, on: connection)
+    }
+
+    /// - Input: one opaque terminal receipt and its original expected phase.
+    /// - Output: exact current physical child and raw terminal reply match.
+    /// - What: reject role swaps, stitched/altered report text, replaced assignment, foreign owner or stale incarnation.
+    /// - Dependencies: existing child/parent/reply proof.
+    private func matchesStrategyTerminal(_ terminal: ExpectedTaskChildTerminalReceipt, owner: ExpectedTaskChildOwner,
+        taskRow: Int64, phase: ExpectedTask.Status, childID: String, text: String, on connection: Connection) throws -> Bool {
+        let child = terminal.child
+        let bytes = Data(text.utf8)
+        guard terminal.status == "done", child.taskRowID == taskRow, child.phaseRaw == phase.rawValue,
+              child.childID.utf8.elementsEqual(childID.utf8), child.owner.taskID == owner.taskID,
+              child.owner.createdAtSeconds == owner.createdAtSeconds, child.owner.scope.owner == owner.scope.owner,
+              child.owner.scope.storage == owner.scope.storage, child.owner.persisted == owner.persisted,
+              child.owner.route == owner.route, child.owner.authoredText.utf8.elementsEqual(owner.authoredText.utf8),
+              let reply = terminal.reply, reply.childID.utf8.elementsEqual(childID.utf8),
+              reply.bytes == bytes.count, reply.digest == Data(SHA256.hash(data: bytes))
+        else { return false }
+        return try matchesExpectedChild(child, status: "done", incarnation: terminal.incarnation,
+            parentPhase: .done, on: connection) && matchesExpectedReply(reply, on: connection)
     }
 
     /// - Input: exact assistant response receipt and retained transaction.

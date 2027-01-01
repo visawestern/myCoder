@@ -208,6 +208,51 @@ struct ExpectedTaskChildCASWireTests {
         #expect(try sql.scalar("SELECT count(*) FROM message_parts") as? Int64 == 0)
     }
 
+    @MainActor private final class EvidenceBox {
+        var values: [ExpectedTaskTerminalEvidence] = []
+    }
+
+    @Test("Actual checked child produces a terminal receipt only for its durable original response",
+          arguments: [false, true])
+    func actualTerminalEvidenceCapture(replacedChild: Bool) async throws {
+        let f = try Fixture()
+        let wire = Wire(replaceChildIn: replacedChild ? f.db : nil)
+        let box = EvidenceBox()
+        var context = try f.context(wire)
+        context.expectedTaskTerminalEvidenceSink = { box.values.append($0) }
+        let result = await ExpectedTaskDispatcher.defaultWorker(description: "Fixture worker",
+            prompt: f.assignment, context: context)
+        #expect(await wire.posts == 1)
+        if replacedChild {
+            #expect(result.failed && box.values.isEmpty)
+        } else {
+            #expect(!result.failed && box.values.count == 1)
+            let evidence = try #require(box.values.first)
+            #expect(evidence.childID == result.childID && evidence.text == Wire.response)
+            #expect(try f.db.isExpectedTaskChildTerminalCurrent(evidence.receipt))
+        }
+    }
+
+    @Test("The exact checked terminal receipt cannot be delivered twice")
+    func terminalEvidenceOneUse() async throws {
+        let f = try Fixture()
+        let wire = Wire()
+        let context = try f.context(wire)
+        let (child, owned) = try #require(SubagentRunner.makeExpectedTaskChild(description: "Fixture worker",
+            prompt: f.assignment, context: context))
+        let result = await SubagentRunner.runChild(child, description: "Fixture worker",
+            prompt: f.assignment, context: owned)
+        try #require(!result.failed)
+        let execution = try #require(owned.expectedTaskChild)
+        let box = EvidenceBox()
+        let sink: ExpectedTaskTerminalEvidenceSink = { box.values.append($0) }
+        let accepted = execution.deliverSuccessfulTerminalEvidence(to: sink)
+        #expect(accepted)
+        let duplicate = execution.deliverSuccessfulTerminalEvidence(to: sink)
+        #expect(!duplicate)
+        #expect(box.values.count == 1 && box.values.first?.text == Wire.response)
+    }
+
     private actor Wire: DirectChatTransport {
         static let response = "Verified fixture report."
         private(set) var posts = 0

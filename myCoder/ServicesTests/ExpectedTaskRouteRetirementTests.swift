@@ -155,4 +155,93 @@ struct ExpectedTaskRouteRetirementTests {
             else { #expect(durable.reason == nil) }
         }
     }
+
+    enum DispatchImageMutation: CaseIterable, Equatable, Sendable {
+        case launchNote, verifierAuthorization, none
+    }
+
+    @MainActor private final class DispatchMutationGate {
+        var changed = false
+    }
+
+    @Test("No actual worker or verifier POST can borrow a rewritten same-phase task image",
+          arguments: DispatchImageMutation.allCases)
+    func exactPhysicalDispatch(mutation: DispatchImageMutation) async throws {
+        let f = try Fixture(refuseFailure: false)
+        let gate = DispatchMutationGate()
+        let wire = DispatchWire()
+        let endpoint = try #require(URL(string: "https://exact-dispatch.invalid/v1"))
+        var context = SubagentRunner.Context(parentSessionID: f.session, projectKey: f.root, directory: f.root,
+            projectRoot: f.root, transport: .openAICompatible(baseURL: endpoint, apiKey: "", model: "fixture-model"),
+            allowedTools: [])
+        context.requestDatabase = f.bridge
+        context.expectedTaskChildOwner = f.owner
+        context.requestQuotaProviders = []
+        context.requestDiagnostics = .init(isEnabled: { false }, log: { _ in })
+        context.directTransport = wire
+        let tasks = f.store, owner = f.owner, id = f.task.id, session = f.session
+        context.requestAuthorization = {
+            if mutation == .verifierAuthorization, !gate.changed,
+               let actual = tasks.task(id: id), actual.status == .verifying {
+                gate.changed = true
+                let updated = tasks.update(id: id, sessionID: session, expected: actual, owner: owner) {
+                    $0.reason = "Newer verifier-phase image"
+                }
+                #expect(updated)
+            }
+            // The original route remains authorized in every case.
+        }
+        let dispatcher = ExpectedTaskDispatcher(store: tasks, maxConcurrent: 1)
+        var notes: [String] = []
+        dispatcher.noteSink = { _, note in
+            notes.append(note)
+            if mutation == .launchNote, note.contains("launched"), !gate.changed,
+               let actual = tasks.task(id: id) {
+                gate.changed = true
+                let updated = tasks.update(id: id, sessionID: session, expected: actual, owner: owner) {
+                    $0.reason = "Newer worker-phase image"
+                }
+                #expect(updated)
+            }
+        }
+        let handle = try #require(dispatcher.enqueue(taskID: id, sessionID: session,
+            context: context, prompt: "Implement fixture"))
+        await handle.value
+        let durable = try #require(f.persisted)
+        let children = try f.db.childSessions(parentId: f.session)
+        let posts = await wire.posts
+        if mutation == .none {
+            #expect(posts == 2 && children.count == 2)
+            #expect(durable.status == .done && notes.contains { $0.contains("finished and verified") })
+            #expect(!gate.changed)
+        } else {
+            #expect(gate.changed)
+            #expect(posts == (mutation == .launchNote ? 0 : 1))
+            #expect(children.count == (mutation == .launchNote ? 0 : 1))
+            #expect(durable.status == (mutation == .launchNote ? .runningParallel : .verifying))
+            #expect(durable.reason == (mutation == .launchNote ? "Newer worker-phase image" : "Newer verifier-phase image"))
+            #expect(durable.verifySessionID == nil && !notes.contains { $0.contains("✅") })
+        }
+    }
+
+    private actor DispatchWire: DirectChatTransport {
+        private(set) var posts = 0
+
+        func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
+            guard url == "https://exact-dispatch.invalid/v1/chat/completions", posts < 2,
+                  headers["Authorization"] == nil else { Issue.record("Unexpected fixture POST"); return nil }
+            posts += 1
+            let content = posts == 1 ? "Actual checked worker report." : "VERDICT: PASS"
+            do {
+                return (200, try JSONSerialization.data(withJSONObject: ["choices": [[
+                    "message": ["role": "assistant", "content": content], "finish_reason": "stop"
+                ]]]))
+            } catch { Issue.record(error); return nil }
+        }
+
+        func get(url: String, headers: [String: String]) async -> (Int, Data)? {
+            Issue.record("Unexpected fixture GET")
+            return nil
+        }
+    }
 }

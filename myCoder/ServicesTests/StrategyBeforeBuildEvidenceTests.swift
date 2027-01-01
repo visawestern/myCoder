@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -189,7 +190,7 @@ struct StrategyBeforeBuildEvidenceTests {
             if case .toolCall(let name, _, _, _) = part { return name }; return nil
         }
         #expect(workerToolNames == ["write_file", "web_search", "web_search"])
-        try storedPlan.verifyUnchanged()
+        try storedPlan.verifyUnchanged(expectedEvidence: verified ? (finished.id, worker, verifier, verdict) : nil)
     }
 
     /// A real stored plan (including a running node) is not replaced by an
@@ -243,7 +244,8 @@ struct StrategyBeforeBuildEvidenceTests {
             try verifyUnchanged()
         }
 
-        func verifyUnchanged() throws {
+        func verifyUnchanged(expectedEvidence: (taskID: UUID, workerID: String, verifierID: String,
+            verifierText: String)? = nil) throws {
             let latest = try store.latestRevision(projectID: root)
             let allRevisions = try store.revisions(projectID: root)
             let savedRequirements = try store.requirements(revisionID: base.id)
@@ -257,7 +259,24 @@ struct StrategyBeforeBuildEvidenceTests {
             #expect(savedNodes == nodes)
             #expect(savedEdges == edges)
             #expect(savedLinks == [link])
-            #expect(history == [entry])
+            guard let expectedEvidence else {
+                #expect(history == [entry])
+                return
+            }
+            try #require(history.count == 2)
+            #expect(history.filter { $0.id == entry.id } == [entry])
+            let event = try #require(history.first { $0.id != entry.id })
+            #expect(event.id == "strategy-evidence-" + expectedEvidence.taskID.uuidString)
+            #expect(event.projectID == root && event.entityType == "spec_revision" && event.entityID == base.id)
+            #expect(event.actor == "orchestrator" && event.action == "strategy_evidence_verified")
+            let payload = try #require(event.payloadJSON)
+            let record = try JSONDecoder().decode(StrategyEvidenceRecord.self, from: Data(payload.utf8))
+            #expect(record.baseRevisionID == base.id && record.taskID == expectedEvidence.taskID.uuidString)
+            #expect(record.workerID == expectedEvidence.workerID && record.verifierID == expectedEvidence.verifierID)
+            #expect(record.baseDigest.count == 32 && record.taskDigest.count == 32)
+            #expect(record.workerDigest == Data(SHA256.hash(data: Data(StrategySourceFixture.report.utf8))))
+            #expect(record.verifierDigest == Data(SHA256.hash(data: Data(expectedEvidence.verifierText.utf8))))
+            #expect(!payload.contains("OFFSITE_QUOTED_MARKER_311") && !payload.contains("ONLY_ORIGINAL_HUMAN_311"))
         }
     }
 

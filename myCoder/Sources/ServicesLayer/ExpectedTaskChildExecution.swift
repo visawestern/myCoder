@@ -2,6 +2,15 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 
+/// Host-only terminal evidence. A model result string never constructs this receipt.
+struct ExpectedTaskTerminalEvidence: Sendable {
+    let childID: String
+    let text: String
+    let receipt: ExpectedTaskChildTerminalReceipt
+}
+
+typealias ExpectedTaskTerminalEvidenceSink = @MainActor @Sendable (ExpectedTaskTerminalEvidence) -> Void
+
 /// Main-actor owner for one checked expected-task child, its physical request fence and durable replies.
 @MainActor
 final class ExpectedTaskChildExecution {
@@ -9,6 +18,8 @@ final class ExpectedTaskChildExecution {
     private let database: DatabaseBridge
     private let originalAuthorization: DirectRequestDispatch.Authorization
     private var lastReply: ExpectedTaskChildReplyReceipt?
+    private var lastReplyText: String?
+    private var successfulTerminal: ExpectedTaskChildTerminalReceipt?
     private var persistenceFailed = false
     private var retired = false
 
@@ -52,8 +63,10 @@ final class ExpectedTaskChildExecution {
     /// - Dependencies: atomic expected-task child reply append.
     func appendReply(_ text: String) throws {
         guard current() else { throw CancellationError() }
-        do { lastReply = try database.db.appendExpectedTaskChildReply(text, child: witness) }
-        catch {
+        do {
+            lastReply = try database.db.appendExpectedTaskChildReply(text, child: witness)
+            lastReplyText = text
+        } catch {
             persistenceFailed = true
             throw error
         }
@@ -78,13 +91,32 @@ final class ExpectedTaskChildExecution {
     /// - What: stale result never writes done or borrows a replacement child; a failed cleanup is not success.
     /// - Dependencies: expected-task child terminal CAS and post-notification receipt.
     func settle(failed: Bool) -> Bool {
+        successfulTerminal = nil
         let terminalFailed = failed || !current()
         do {
             let receipt = try database.db.settleExpectedTaskChild(witness, failed: terminalFailed, reply: lastReply)
             NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
             guard failed == terminalFailed else { return false }
             if !failed { try originalAuthorization() }
-            return try database.db.isExpectedTaskChildTerminalCurrent(receipt)
+            guard try database.db.isExpectedTaskChildTerminalCurrent(receipt) else { return false }
+            if !failed { successfulTerminal = receipt }
+            return true
+        } catch { return false }
+    }
+
+    /// - Input: host-owned one-use sink, never caller-supplied report text.
+    /// - Output: true only for a still-current committed successful child receipt.
+    /// - What: carry the physical terminal proof with its actual last saved reply; never reuse it.
+    /// - Dependencies: same original authorization, exact child terminal read and captured receipt.
+    func deliverSuccessfulTerminalEvidence(to sink: ExpectedTaskTerminalEvidenceSink) -> Bool {
+        guard let receipt = successfulTerminal, let text = lastReplyText else { return false }
+        successfulTerminal = nil
+        guard !Task.isCancelled else { return false }
+        do {
+            try originalAuthorization()
+            guard try database.db.isExpectedTaskChildTerminalCurrent(receipt) else { return false }
+            sink(.init(childID: witness.childID, text: text, receipt: receipt))
+            return true
         } catch { return false }
     }
 }
@@ -145,6 +177,11 @@ extension SubagentRunner {
             guard let (child, owned) = await makeExpectedTaskChild(description: description, prompt: prompt, context: context)
             else { return ("", CapturedSubagentGuidance.unavailable, true) }
             let result = await runChild(child, description: description, prompt: prompt, context: owned)
+            if !result.failed, let sink = owned.expectedTaskTerminalEvidenceSink {
+                guard let execution = owned.expectedTaskChild,
+                      await execution.deliverSuccessfulTerminalEvidence(to: sink)
+                else { return (child.id, CapturedSubagentGuidance.unavailable, true) }
+            }
             return (child.id, result.text, result.failed)
         }
         if let authorize = context.requestAuthorization {

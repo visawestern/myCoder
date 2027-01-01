@@ -214,7 +214,9 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         if let authorize = context.requestAuthorization {
             do {
                 try authorize()
-                return true
+                // Authorization alone can reenter the UI or validate only the route;
+                // the exact prior active image still owns this physical dispatch.
+                return store.isCommittedCurrent(task, owner: owner)
             } catch {
                 // A rejected captured route cannot authorize model work or its result.
             }
@@ -265,11 +267,14 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         guard admitsExpectedParent(context, task: runningTask) else { return }
         // A strategy objection is local history, not its model-facing role.
         let research = OrchestratorWorkOrder.challengesApproach(task.text)
+        let planEvidence = research ? ExpectedStrategyPlanCapture.prepare(task: runningTask, context: context, store: store) : nil
         let workerContext = research ? store.strategyResearchContext(task: task, context: context) : context
-        let outcome = await worker(research ? "Task: Independent strategy research" : "Task: \(task.text)", prompt, workerContext)
+        let workerInput = planEvidence?.capturing(workerContext, phase: .worker) ?? workerContext
+        let workerPrompt = planEvidence?.workerPrompt(prompt) ?? prompt
+        let outcome = await worker(research ? "Task: Independent strategy research" : "Task: \(task.text)", workerPrompt, workerInput)
         guard admitsExpectedParent(context, task: runningTask) else { return }
         await finishWorker(task: runningTask, context: context, workerContext: workerContext,
-            outcome: outcome, research: research, title: title, prompt: prompt)
+            outcome: outcome, research: research, title: title, prompt: prompt, planEvidence: planEvidence)
     }
 
     /// - Input: exact snapshot captured before the worker awaited.
@@ -277,7 +282,8 @@ package final class ExpectedTaskDispatcher: ObservableObject {
     /// - What: child result and next phase are one persisted mutation.
     /// - Dependencies: original owner, expected store and verifier.
     private func finishWorker(task: ExpectedTask, context: SubagentRunner.Context, workerContext: SubagentRunner.Context,
-        outcome: (childID: String, text: String, failed: Bool), research: Bool, title: String, prompt: String) async {
+        outcome: (childID: String, text: String, failed: Bool), research: Bool, title: String, prompt: String,
+        planEvidence: ExpectedStrategyPlanCapture?) async {
         let taskID = task.id, sessionID = task.sessionID, owner = context.expectedTaskChildOwner
         let committed = store.update(id: taskID, sessionID: sessionID, expected: task, owner: owner) { stored in
             if !outcome.childID.isEmpty { stored.childSessionID = outcome.childID }
@@ -304,13 +310,15 @@ package final class ExpectedTaskDispatcher: ObservableObject {
             }
             return
         }
+        let candidate = planEvidence?.candidate(from: outcome, task: verifying) ?? .none
+        let verifierInput = planEvidence?.capturing(workerContext, phase: .verifier) ?? workerContext
+        let check = ExpectedTaskVerificationLogic.verificationPrompt(task: task, result: outcome.text, assignment: prompt)
+        let verifiedPrompt = planEvidence?.verificationPrompt(check, candidate: candidate) ?? candidate.verifierPrompt(check)
         let verification = await worker(
-            research ? "Verify: Independent strategy research" : "Verify: \(task.text)",
-            ExpectedTaskVerificationLogic.verificationPrompt(task: task, result: outcome.text, assignment: prompt),
-            workerContext)
+            research ? "Verify: Independent strategy research" : "Verify: \(task.text)", verifiedPrompt, verifierInput)
         guard admitsExpectedParent(context, task: verifying) else { return }
         finishVerification(task: verifying, context: context, outcome: outcome,
-            verification: verification, research: research, title: title)
+            verification: verification, research: research, title: title, planEvidence: planEvidence, candidate: candidate)
     }
 
     /// - Input: exact pre-verifier task image and observed result.
@@ -319,11 +327,13 @@ package final class ExpectedTaskDispatcher: ObservableObject {
     /// - Dependencies: verification verdict and persisted task CAS.
     private func finishVerification(task: ExpectedTask, context: SubagentRunner.Context,
         outcome: (childID: String, text: String, failed: Bool),
-        verification: (childID: String, text: String, failed: Bool), research: Bool, title: String) {
+        verification: (childID: String, text: String, failed: Bool), research: Bool, title: String,
+        planEvidence: ExpectedStrategyPlanCapture?, candidate: StrategyPlanCandidateAttempt) {
         let taskID = task.id, sessionID = task.sessionID, owner = context.expectedTaskChildOwner
-        let verdict: VerificationVerdict = verification.failed
+        let ordinaryVerdict: VerificationVerdict = verification.failed
             ? .fail("verifier did not complete; see the verifier chat")
             : ExpectedTaskVerificationLogic.verdict(from: verification.text, strategy: research)
+        let verdict = candidate.verdict(ordinaryVerdict, verifierText: verification.text)
         guard store.update(id: taskID, sessionID: sessionID, expected: task, owner: owner, { stored in
             if !verification.childID.isEmpty { stored.verifySessionID = verification.childID }
             switch verdict {
@@ -338,10 +348,21 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         switch verdict {
         case .pass:
             guard let committed = currentTask(taskID: taskID, sessionID: sessionID, status: .done) else { return }
+            // Store evidence-only history against the original base before an outward callback.
+            // This never revises the graph or accepts a model's proposed changes.
+            let proposalSaved = planEvidence?.recordIfVerified(task: committed, worker: outcome, verifier: verification,
+                candidate: candidate) ?? false
             noteSink?(sessionID, "✅ Parallel sub-agent finished and verified: \(title).")
             if research, store.isCommittedCurrent(committed, owner: owner) {
-                publishEvidence(sessionID: sessionID,
-                    summary: "Independent comparison checked. Review the displayed evidence before choosing a strategy.",
+                let summary: String
+                if proposalSaved {
+                    summary = "Independent comparison checked. Typed plan proposal saved for review; active plan unchanged."
+                } else if case .valid = candidate {
+                    summary = "Independent comparison checked. Typed plan proposal could not be saved; active plan unchanged."
+                } else {
+                    summary = "Independent comparison checked. Review the displayed evidence before choosing a strategy."
+                }
+                publishEvidence(sessionID: sessionID, summary: summary,
                     source: "Worker \(outcome.childID); verifier \(verification.childID)", text: outcome.text)
             }
         case .fail:
