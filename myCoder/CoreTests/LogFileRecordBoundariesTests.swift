@@ -6,8 +6,9 @@ import Testing
 struct LogFileRecordBoundariesTests {
     @Test("Rotation normalizes oversized current logs and legacy archives at whole records")
     func rotationKeepsOnlyWholeRecords() throws {
-        let root = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixtureDirectory = try Self.makeDirectory()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let log = root.appendingPathComponent("console.log")
         let priorArchive = log.appendingPathExtension("1")
         let oversized = String(repeating: "🙂", count: 8) + "\nok\n"
@@ -23,8 +24,9 @@ struct LogFileRecordBoundariesTests {
 
     @Test("The next entry does not join a truncated emoji line", arguments: ["\n", "\r\n"])
     func clippingPreservesNewline(ending: String) throws {
-        let root = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixtureDirectory = try Self.makeDirectory()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let log = root.appendingPathComponent("stream.log")
 
         let limit: UInt64 = ending.utf8.count == 1 ? 10 : 11
@@ -39,8 +41,9 @@ struct LogFileRecordBoundariesTests {
 
     @Test("Clipping an unterminated payload does not invent a newline")
     func clippingWithoutTerminator() throws {
-        let root = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixtureDirectory = try Self.makeDirectory()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let log = root.appendingPathComponent("fragment.log")
         try LogFile.appendThrowing("abcdef", to: log, maxBytes: 5)
         #expect(try String(contentsOf: log, encoding: .utf8) == "ab…")
@@ -48,8 +51,9 @@ struct LogFileRecordBoundariesTests {
 
     @Test("Even very small file caps never expand an oversized record", arguments: [0, 1, 2])
     func tinyLimitsAreRespected(limit: Int) throws {
-        let root = try Self.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixtureDirectory = try Self.makeDirectory()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let log = root.appendingPathComponent("audit.log")
         try LogFile.appendThrowing("🙂 oversized\n", to: log, maxBytes: UInt64(limit))
 
@@ -63,10 +67,7 @@ struct LogFileRecordBoundariesTests {
         }
     }
 
-    private static func makeDirectory() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("log-boundary-" + UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
+    private static func makeDirectory() throws -> OwnedCoreFixtureDirectory {
+        try OwnedCoreFixtureDirectory.make()
     }
 }

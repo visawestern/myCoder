@@ -7,13 +7,11 @@ struct ResolvedPathEncodingTests {
     @Test("Existing and missing path components preserve Unicode through a symbolic link")
     func unicodePaths() throws {
         let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let fixture = try OwnedCoreFixtureDirectory.make()
+        defer { fixture.remove() }
+        let root = fixture.root
         let folder = root.appendingPathComponent("проект-🌱")
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer {
-            do { try files.removeItem(at: root) }
-            catch { Issue.record("Fixture cleanup failed: \(error)") }
-        }
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
         let alias = root.appendingPathComponent("ссылка")
         try files.createSymbolicLink(at: alias, withDestinationURL: folder)
         // Foundation can preserve /var while Darwin canonicalizes it to /private/var.

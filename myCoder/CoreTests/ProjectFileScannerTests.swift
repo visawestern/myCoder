@@ -6,11 +6,8 @@ import Foundation
 @Suite("Project file scanner (plan Раздел 7 Блок 3)")
 struct ProjectFileScannerTests {
 
-    private func makeProject() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mimo-scan-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
+    private func makeProject() throws -> OwnedCoreFixtureDirectory {
+        try OwnedCoreFixtureDirectory.make()
     }
 
     private func write(_ root: URL, _ rel: String, _ contents: String) throws {
@@ -20,7 +17,9 @@ struct ProjectFileScannerTests {
     }
 
     @Test func scanFindsFilesAndExcludesJunk() throws {
-        let root = try makeProject()
+        let fixtureDirectory = try makeProject()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         try write(root, "src/main.swift", "print(1)")
         try write(root, "README.md", "# hi")
         try write(root, ".git/config", "junk")
@@ -35,7 +34,9 @@ struct ProjectFileScannerTests {
     }
 
     @Test func recordsHaveHashSizeLanguage() throws {
-        let root = try makeProject()
+        let fixtureDirectory = try makeProject()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         try write(root, "a.swift", "let x = 1")
         let rec = ProjectFileScanner.scan(root: root.path).first { $0.path == "a.swift" }
         let record = try #require(rec)
@@ -57,7 +58,9 @@ struct ProjectFileScannerTests {
     }
 
     @Test func incrementalUpdateDetectsChange() throws {
-        let root = try makeProject()
+        let fixtureDirectory = try makeProject()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         try write(root, "a.txt", "one")
         let first = ProjectFileScanner.scan(root: root.path)
         // Modify the file → incremental delta must contain it.
@@ -67,7 +70,9 @@ struct ProjectFileScannerTests {
     }
 
     @Test func incrementalUpdateDetectsRemoval() throws {
-        let root = try makeProject()
+        let fixtureDirectory = try makeProject()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         try write(root, "keep.txt", "k")
         try write(root, "gone.txt", "g")
         let first = ProjectFileScanner.scan(root: root.path)
@@ -77,7 +82,9 @@ struct ProjectFileScannerTests {
     }
 
     @Test func gitignorePatternExcludes() throws {
-        let root = try makeProject()
+        let fixtureDirectory = try makeProject()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         try write(root, "app.log", "x")
         try write(root, "app.swift", "y")
         let records = ProjectFileScanner.scan(root: root.path, gitignorePatterns: ["*.log"])

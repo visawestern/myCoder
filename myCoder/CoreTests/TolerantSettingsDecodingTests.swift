@@ -20,12 +20,11 @@ struct TolerantSettingsDecodingTests {
 
     @Test("нечитаемые настройки сохраняются в резервный ключ")
     func unreadableSettingsAreBackedUp() throws {
-        let defaults = TestDefaults("tolerant-settings")
-        defer { defaults.removeDomain() }
+        let defaults = OwnedCoreSettingsBytes.make()
         let garbage = Data("not json".utf8)
         defaults.set(garbage, forKey: "com.mycoder.settings")
 
-        let settings = AppSettings.load(from: defaults)
+        let settings = AppSettings.load(storage: defaults)
         #expect(settings == AppSettings())
         #expect(defaults.data(forKey: AppSettings.unreadableBackupKey) == garbage)
     }

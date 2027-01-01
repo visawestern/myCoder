@@ -19,10 +19,10 @@ struct StreamFinishDiagnosticTests {
         "sample note from provider", String(repeating: "sample text ", count: 100)
     ])
     func unrecognizedLabelIsNotPersisted(fixture: String) throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("finish-diagnostic-\(UUID().uuidString)", isDirectory: true)
+        let fixtureDirectory = try OwnedCoreFixtureDirectory.make()
+        defer { fixtureDirectory.remove() }
+        let root = fixtureDirectory.root.appendingPathComponent("finish-diagnostic", isDirectory: true)
         let file = root.appendingPathComponent("diagnostics.log")
-        defer { try? FileManager.default.removeItem(at: root) }
 
         let ending = StreamSilenceLogic.endReason(done: false, finishReason: fixture, cancelled: false)
         let continuing = StreamFinishDiagnostic.continuationLine(

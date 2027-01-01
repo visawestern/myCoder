@@ -61,10 +61,9 @@ struct SecretRedactorTests {
 
     @Test("Файловый лог пишет уже замаскированную строку")
     func logFileMasksSecrets() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("redact-log-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixtureDirectory = try OwnedCoreFixtureDirectory.make()
+        let directory = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let url = directory.appendingPathComponent("api.log")
         SecretRedactor.register(sampleKey)
         LogFile.append("request with \(sampleKey) failed\n", to: url)
@@ -76,10 +75,9 @@ struct SecretRedactorTests {
 
     @Test("File logs redact escaped secrets and keep unrelated JSON fields", arguments: [false, true])
     func escapedSecretsNeverReachFileRecords(withoutEscapingSlashes: Bool) throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("redact-escaped-log-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixtureDirectory = try OwnedCoreFixtureDirectory.make()
+        let directory = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let url = directory.appendingPathComponent("fixture.log")
         let suffix = "fake-only-\(UUID().uuidString)"
         let secret = "fixture\"\\/\n雪-" + suffix
@@ -125,10 +123,9 @@ struct SecretRedactorTests {
     /// Книга, п. 4.2: запись лога под `Mutex` — 1 000 параллельных строк.
     @Test("Параллельная запись в файловый лог не теряет строк")
     func concurrentLogAppendsKeepEveryLine() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("log-stress-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixtureDirectory = try OwnedCoreFixtureDirectory.make()
+        let directory = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let url = directory.appendingPathComponent("stress.log")
         await withTaskGroup(of: Void.self) { group in
             for index in 0..<1_000 {

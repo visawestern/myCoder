@@ -106,11 +106,19 @@ package struct AppSettings: Codable, Equatable {
     /// - What: Load from an injected defaults domain (tests use a dedicated suite so parallel test runs never race on the shared `.standard` domain).
     /// - Dependencies: `UserDefaults`, `AppSettings`, `JSONDecoder`, `AppSettings.self`
     package static func load(from defaults: UserDefaults) -> AppSettings {
-        guard let data = defaults.data(forKey: userDefaultsKey) else { return AppSettings() }
-        guard let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
+        load(storage: .userDefaults(defaults))
+    }
+
+    /// - Input: explicit settings byte owner.
+    /// - Output: decoded settings or normal defaults.
+    /// - What: preserve original unreadable bytes at the existing backup key before returning defaults.
+    /// - Dependencies: JSONDecoder and RawSettingsDataAccess.
+    package static func load(storage: RawSettingsDataAccess) -> AppSettings {
+        guard let data = storage.data(forKey: userDefaultsKey) else { return AppSettings() }
+        guard let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else { // best-effort: malformed settings are backed up verbatim before returning defaults.
             // Not a settings object at all: keep the bytes before the next
             // save overwrites them with defaults (audit 2026-12-11, F56).
-            defaults.set(data, forKey: unreadableBackupKey)
+            storage.set(data, forKey: unreadableBackupKey)
             return AppSettings()
         }
         return settings
@@ -130,8 +138,16 @@ package struct AppSettings: Codable, Equatable {
     /// - What: Save to an injected defaults domain (see load(from:)).
     /// - Dependencies: `UserDefaults`, `JSONEncoder`
     package func save(to defaults: UserDefaults) {
-        if let data = try? JSONEncoder().encode(self) {
-            defaults.set(data, forKey: Self.userDefaultsKey)
+        save(storage: .userDefaults(defaults))
+    }
+
+    /// - Input: explicit settings byte owner.
+    /// - Output: none.
+    /// - What: write the same encoded settings under the existing key.
+    /// - Dependencies: JSONEncoder and RawSettingsDataAccess.
+    package func save(storage: RawSettingsDataAccess) {
+        if let data = try? JSONEncoder().encode(self) { // best-effort: failed encoding leaves the existing settings bytes untouched.
+            storage.set(data, forKey: Self.userDefaultsKey)
         }
     }
 }

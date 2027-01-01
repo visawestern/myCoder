@@ -22,9 +22,21 @@ extension ModelParameterEditorOpening {
         providerID: String,
         defaults: UserDefaults
     ) {
+        openParameters(modelID: modelID, providerID: providerID, storage: .userDefaults(defaults))
+    }
+
+    /// - Input: selected model/provider and explicit parameter bytes.
+    /// - Output: none; updates the existing editor.
+    /// - What: keep owner selection before the same real model lookup and replace all transient fields.
+    /// - Dependencies: ModelCallParametersStore and ModelCallParameters.editorFields.
+    package func openParameters(
+        modelID: String,
+        providerID: String,
+        storage: RawSettingsDataAccess
+    ) {
         parameterModelID = modelID
         parameterProviderID = providerID
-        let fields = ModelCallParametersStore.parameters(for: modelID, defaults: defaults).editorFields
+        let fields = ModelCallParametersStore.parameters(for: modelID, storage: storage).editorFields
         parameterTemperature = fields.temperature
         parameterMaxTokens = fields.maxTokens
         parameterTopP = fields.topP

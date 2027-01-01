@@ -46,11 +46,8 @@ struct LogBudgetTests {
 
     /// - Input: нет. - Output: временный «дом» (папка логов ещё не создана).
     /// - What: у каждого теста своя папка. - Dependencies: FileManager.
-    static func makeHome() throws -> URL {
-        let home = FileManager.default.temporaryDirectory
-            .appendingPathComponent("log-budget-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        return home
+    static func makeHome() throws -> OwnedCoreFixtureDirectory {
+        try OwnedCoreFixtureDirectory.make()
     }
 
     /// - Input: папка. - Output: сумма размеров всех обычных файлов под ней.
@@ -85,8 +82,9 @@ struct LogBudgetTests {
 
     @Test("пять журналов пишут одновременно: сумма ≤ бюджета после каждого шага, свежие строки на месте")
     func concurrentFamiliesStayWithinBudget() async throws {
-        let home = try Self.makeHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixtureDirectory = try Self.makeHome()
+        let home = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let logs = MyCoderPaths.logsDir(homeDirectory: home)
         // Пять колец по 10 000 байт вместе дали бы 50 000; бюджет — 12 000.
         let budget = LogBudget(root: logs, maxTotalBytes: 12_000)
@@ -118,8 +116,9 @@ struct LogBudgetTests {
 
     @Test("сначала удаляются самые старые архивы любых семейств, свежие файлы целы")
     func oldestArchivesGoFirst() throws {
-        let home = try Self.makeHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixtureDirectory = try Self.makeHome()
+        let home = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let logs = MyCoderPaths.logsDir(homeDirectory: home)
         let now = Date()
         let oldestArchive = logs.appendingPathComponent("api-server.log.2")
@@ -148,8 +147,9 @@ struct LogBudgetTests {
 
     @Test("перезапуск: новый процесс на той же папке сразу держит бюджет, свежие строки прошлого запуска целы")
     func restartEnforcesBudget() throws {
-        let home = try Self.makeHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixtureDirectory = try Self.makeHome()
+        let home = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let logs = MyCoderPaths.logsDir(homeDirectory: home)
         let budget = LogBudget(root: logs, maxTotalBytes: 6_000)
         let api = logs.appendingPathComponent("api-server.log")
@@ -193,8 +193,9 @@ struct LogBudgetTests {
 
     @Test("один журнал больше бюджета: остаётся свежий хвост из целых строк")
     func singleOversizedJournalKeepsWholeFreshLines() throws {
-        let home = try Self.makeHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixtureDirectory = try Self.makeHome()
+        let home = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
         let logs = MyCoderPaths.logsDir(homeDirectory: home)
         let budget = LogBudget(root: logs, maxTotalBytes: 1_000)
         let url = logs.appendingPathComponent("diagnostics/sse.log")
@@ -218,9 +219,8 @@ struct LogBudgetTests {
     }
 
     @Test("бюджет по умолчанию: вся папка ~/.mycoder/logs, 50 МБ; файлы вне неё не затрагиваются")
-    func defaultBudgetCoversAppLogsFolder() {
-        let home = FileManager.default.temporaryDirectory
-            .appendingPathComponent("log-budget-home-\(UUID().uuidString)", isDirectory: true)
+    func defaultBudgetCoversAppLogsFolder() throws {
+        let home = try OwnedCoreFixtureDirectory.absentChild("log-budget-home-\(UUID().uuidString)", isDirectory: true)
         let logs = MyCoderPaths.logsDir(homeDirectory: home)
         let expected = LogBudget.pathKey(logs)
         let inside = [

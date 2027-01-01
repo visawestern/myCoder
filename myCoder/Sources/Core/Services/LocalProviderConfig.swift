@@ -211,13 +211,7 @@ package enum LocalProviderLogic {
     /// - What: Persist local providers to UserDefaults (plan Блок 4 п.38).
     /// - Dependencies: `LocalProviderConfig`, `UserDefaults`, `JSONEncoder`, `NotificationCenter.default`
     package static func save(_ providers: [LocalProviderConfig], defaults: UserDefaults = .standard) {
-        if let proposed = try? JSONEncoder().encode(providers),
-           let data = ArchivedProviderRows.preserving(
-               previous: defaults.data(forKey: storageKey), proposed: proposed, typeKey: "kind",
-               active: { LocalProviderKind(rawValue: $0)?.supportsDirectAPI == true }) {
-            defaults.set(data, forKey: storageKey)
-        }
-        NotificationCenter.default.post(name: .providersChanged, object: nil)
+        save(providers, storage: .userDefaults(defaults))
     }
 
     /// - Input: `defaults`.
@@ -225,28 +219,7 @@ package enum LocalProviderLogic {
     /// - What: декодирует JSON-массив по storageKey.
     /// - Dependencies: `storageKey`, `JSONSerialization`, `LocalProviderConfig`.
     package static func load(defaults: UserDefaults = .standard) -> [LocalProviderConfig] {
-        guard let data = defaults.data(forKey: storageKey),
-              let raw = try? JSONSerialization.jsonObject(with: data) as? [Any] else {
-            return []
-        }
-        // Decode one entry at a time so a legacy provider kind that no longer
-        // exists (localAgent / acp / openAICompatible) is dropped without
-        // wiping every other configured local provider.
-        let decoder = JSONDecoder()
-        var providers: [LocalProviderConfig] = []
-        for item in raw {
-            guard let row = item as? [String: Any],
-                  let itemData = try? JSONSerialization.data(withJSONObject: row) else { continue }
-            if let provider = try? decoder.decode(LocalProviderConfig.self, from: itemData) {
-                providers.append(provider)
-            } else if let id = row["id"] as? String, let tag = row["kind"] as? String,
-                      let kind = LocalProviderKind(rawValue: tag), !kind.supportsDirectAPI {
-                // Even a damaged old row reserves its ID; do not route it to a different account.
-                providers.append(LocalProviderConfig(id: id, kind: kind, name: row["name"] as? String,
-                                                     host: "", port: 0, isEnabled: false))
-            }
-        }
-        return providers
+        load(storage: .userDefaults(defaults))
     }
 
     /// Persist an edited local provider (host, port, credentials, models).
@@ -255,14 +228,7 @@ package enum LocalProviderLogic {
     /// - What: Persist an edited local provider (host, port, credentials, models).
     /// - Dependencies: `LocalProviderConfig`, `UserDefaults`
     package static func update(_ config: LocalProviderConfig, defaults: UserDefaults = .standard) {
-        guard config.kind.supportsDirectAPI else { return }
-        var providers = load(defaults: defaults)
-        if let index = providers.firstIndex(where: { $0.id == config.id }) {
-            providers[index] = config
-        } else {
-            providers.append(config)
-        }
-        save(providers, defaults: defaults)
+        update(config, storage: .userDefaults(defaults))
     }
 
     /// Delete a local provider and return the remaining list.
@@ -272,10 +238,7 @@ package enum LocalProviderLogic {
     /// - What: Delete a local provider and return the remaining list.
     /// - Dependencies: `UserDefaults`, `LocalProviderConfig`
     package static func remove(id: String, defaults: UserDefaults = .standard) -> [LocalProviderConfig] {
-        var providers = load(defaults: defaults)
-        providers.removeAll { $0.id == id && $0.kind.supportsDirectAPI }
-        save(providers, defaults: defaults)
-        return providers
+        remove(id: id, storage: .userDefaults(defaults))
     }
 
     /// Disable or re-enable a local provider without deleting it.
@@ -284,10 +247,7 @@ package enum LocalProviderLogic {
     /// - What: Disable or re-enable a local provider without deleting it.
     /// - Dependencies: `UserDefaults`
     package static func setEnabled(id: String, isEnabled: Bool, defaults: UserDefaults = .standard) {
-        var providers = load(defaults: defaults)
-        guard let index = providers.firstIndex(where: { $0.id == id && $0.kind.supportsDirectAPI }) else { return }
-        providers[index].isEnabled = isEnabled
-        save(providers, defaults: defaults)
+        setEnabled(id: id, isEnabled: isEnabled, storage: .userDefaults(defaults))
     }
 
     /// Current switch state of one local provider, read from the config so a
@@ -297,7 +257,7 @@ package enum LocalProviderLogic {
     /// - What: Current switch state of one local provider, read from the config so a card never shows the value it was created with.
     /// - Dependencies: `UserDefaults`
     package static func isEnabled(id: String, defaults: UserDefaults = .standard) -> Bool {
-        load(defaults: defaults).first(where: { $0.id == id && $0.kind.supportsDirectAPI })?.isEnabled ?? false
+        isEnabled(id: id, storage: .userDefaults(defaults))
     }
 
     /// Remove one model from a local provider's stored catalog.
@@ -306,10 +266,7 @@ package enum LocalProviderLogic {
     /// - What: Remove one model from a local provider's stored catalog.
     /// - Dependencies: `UserDefaults`
     package static func removeModel(_ modelID: String, from providerID: String, defaults: UserDefaults = .standard) {
-        var providers = load(defaults: defaults)
-        guard let index = providers.firstIndex(where: { $0.id == providerID && $0.kind.supportsDirectAPI }) else { return }
-        providers[index].models.removeAll { $0 == modelID }
-        save(providers, defaults: defaults)
+        removeModel(modelID, from: providerID, storage: .userDefaults(defaults))
     }
 
     /// Merge local providers into the unified provider option list alongside

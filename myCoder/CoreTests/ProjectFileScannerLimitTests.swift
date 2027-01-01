@@ -11,10 +11,9 @@ struct ProjectFileScannerLimitTests {
 
     @Test("Сканер уважает maxRecords")
     func scanRespectsMaxRecords() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("scan-limit-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixtureDirectory = try OwnedCoreFixtureDirectory.make()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
 
         // 50 маленьких файлов.
         for i in 0..<50 {
@@ -37,10 +36,9 @@ struct ProjectFileScannerLimitTests {
 
     @Test("Сканер уважает maxReadBytes (байтовый бюджет)")
     func scanRespectsMaxReadBytes() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("scan-bytes-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixtureDirectory = try OwnedCoreFixtureDirectory.make()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
 
         // 3 файла по 100 байт каждый.
         let payload = String(repeating: "x", count: 100)
@@ -66,10 +64,9 @@ struct ProjectFileScannerLimitTests {
 
     @Test("Усечение текста не теряет файл, если разрезало многобайтовый символ")
     func truncationSplitsMultibyteCharacter() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("scan-utf8-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixtureDirectory = try OwnedCoreFixtureDirectory.make()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
 
         // Ровно на границе кэпа (96 КБ) начинается двухбайтовая «я»:
         // префикс обрезает её посередине. Строгий UTF-8 decode вернул бы nil,
@@ -90,10 +87,9 @@ struct ProjectFileScannerLimitTests {
 
     @Test("Сканер хранит урезанный текст (не полный файл)")
     func scanStoresTruncatedSearchableText() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("scan-trunc-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixtureDirectory = try OwnedCoreFixtureDirectory.make()
+        let root = fixtureDirectory.root
+        defer { fixtureDirectory.remove() }
 
         // 200 КБ текста — больше кэпа хранимого текста (96 КБ).
         let big = String(repeating: "let line = 1\n", count: 12_000) // ~156 КБ

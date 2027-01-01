@@ -6,25 +6,34 @@ import Testing
 @Suite("BoundedProcessRunner")
 struct BoundedProcessRunnerTests {
     @Test("вывод 200 КБ не вешает процесс")
-    func largeOutput() {
+    func largeOutput() throws {
+        let fixture = try OwnedCoreFixtureDirectory.make()
+        defer { fixture.remove() }
         let r = BoundedProcessRunner.run(executable: "/bin/sh",
-            arguments: ["-c", "head -c 200000 /dev/zero | tr '\\0' 'x'"], timeout: 10)
+            arguments: ["-c", "/usr/bin/head -c 200000 /dev/zero | /usr/bin/tr '\\0' 'x'"],
+            workingDirectory: fixture.root.path, timeout: 10)
         #expect(!r.timedOut)
         #expect(r.exitCode == 0)
         #expect(r.stdout.utf8.count == 200_000)
     }
 
     @Test("таймаут убивает процесс")
-    func timeout() {
-        let r = BoundedProcessRunner.run(executable: "/bin/sh", arguments: ["-c", "sleep 30"], timeout: 1)
+    func timeout() throws {
+        let fixture = try OwnedCoreFixtureDirectory.make()
+        defer { fixture.remove() }
+        let r = BoundedProcessRunner.run(executable: "/bin/sleep", arguments: ["30"],
+            workingDirectory: fixture.root.path, timeout: 1)
         #expect(r.timedOut)
         #expect(r.exitCode == 124)
     }
 
     @Test("вывод 3 МБ обрезается до лимита")
-    func truncation() {
+    func truncation() throws {
+        let fixture = try OwnedCoreFixtureDirectory.make()
+        defer { fixture.remove() }
         let r = BoundedProcessRunner.run(executable: "/bin/sh",
-            arguments: ["-c", "head -c 3000000 /dev/zero | tr '\\0' 'x'"], timeout: 10)
+            arguments: ["-c", "/usr/bin/head -c 3000000 /dev/zero | /usr/bin/tr '\\0' 'x'"],
+            workingDirectory: fixture.root.path, timeout: 10)
         #expect(r.truncated)
         #expect(r.stdout.utf8.count <= BoundedProcessRunner.maxStreamBytes)
     }
@@ -46,7 +55,9 @@ struct BoundedProcessRunnerTests {
 
     @Test("Fast child exit drains the last bytes from both busy pipes",
           arguments: [(35_333, 750_677), (999_999, 1_000_000), (1_000_001, 1_000_000)])
-    func drainsBusyPipes(lengths: (Int, Int)) {
+    func drainsBusyPipes(lengths: (Int, Int)) throws {
+        let fixture = try OwnedCoreFixtureDirectory.make()
+        defer { fixture.remove() }
         let (stdoutBytes, stderrBytes) = lengths
         let body = #"""
         BEGIN {
@@ -58,7 +69,8 @@ struct BoundedProcessRunnerTests {
         }
         """#
         let r = BoundedProcessRunner.run(executable: "/usr/bin/awk",
-            arguments: ["-v", "o=\(stdoutBytes)", "-v", "e=\(stderrBytes)", body], timeout: 10)
+            arguments: ["-v", "o=\(stdoutBytes)", "-v", "e=\(stderrBytes)", body],
+            workingDirectory: fixture.root.path, timeout: 10)
         let cap = BoundedProcessRunner.maxStreamBytes
         #expect(r.launchError == nil && !r.timedOut && r.exitCode == 0)
         #expect(r.stdout == String(repeating: "o", count: min(stdoutBytes, cap)))
@@ -67,10 +79,12 @@ struct BoundedProcessRunnerTests {
     }
 
     @Test("Failed launch discards the readers without reporting a timeout")
-    func failedLaunch() {
-        let executable = FileManager.default.temporaryDirectory
-            .appendingPathComponent("absent-\(UUID().uuidString)").path
-        let r = BoundedProcessRunner.run(executable: executable, arguments: [], timeout: 10)
+    func failedLaunch() throws {
+        let fixture = try OwnedCoreFixtureDirectory.make()
+        defer { fixture.remove() }
+        let executable = fixture.root.appendingPathComponent("absent-\(UUID().uuidString)").path
+        let r = BoundedProcessRunner.run(executable: executable, arguments: [],
+            workingDirectory: fixture.root.path, timeout: 10)
         #expect(r.launchError != nil && !r.timedOut && r.exitCode == -1)
         #expect(r.stdout.isEmpty && r.stderr.isEmpty && !r.truncated)
     }

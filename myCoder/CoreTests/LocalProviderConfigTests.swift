@@ -36,17 +36,17 @@ struct LocalProviderConfigTests {
     }
 
     @Test func persistenceRoundTrip() {
-        let defaults = TestDefaults("test-local-providers")
+        let defaults = OwnedCoreSettingsBytes.make()
         let providers = [LocalProviderConfig(kind: .ollama), LocalProviderConfig(kind: .strata)]
-        LocalProviderLogic.save(providers, defaults: defaults)
-        let loaded = LocalProviderLogic.load(defaults: defaults)
+        LocalProviderLogic.save(providers, storage: defaults)
+        let loaded = LocalProviderLogic.load(storage: defaults)
         #expect(loaded.count == 2)
         #expect(loaded.contains { $0.kind == .ollama })
         #expect(loaded.contains { $0.kind == .strata })
     }
 
     @Test func loadDropsRemovedLegacyKindsWithoutWipingOthers() throws {
-        let defaults = TestDefaults("test-local-legacy")
+        let defaults = OwnedCoreSettingsBytes.make()
         let legacy = """
         [
           {"id":"legacy","kind":"localAgent","host":"127.0.0.1","port":4096,"isEnabled":true,"models":["m"],"username":""},
@@ -54,7 +54,7 @@ struct LocalProviderConfigTests {
         ]
         """
         defaults.set(Data(legacy.utf8), forKey: LocalProviderLogic.storageKey)
-        let loaded = LocalProviderLogic.load(defaults: defaults)
+        let loaded = LocalProviderLogic.load(storage: defaults)
         #expect(loaded.count == 1)
         #expect(loaded.first?.kind == .ollama)
         #expect(defaults.data(forKey: LocalProviderLogic.storageKey) == Data(legacy.utf8))

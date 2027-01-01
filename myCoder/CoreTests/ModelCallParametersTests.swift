@@ -15,27 +15,27 @@ struct ModelCallParametersTests {
     }
 
     @Test func persistPerModel() {
-        let d = TestDefaults("model-params")
-        ModelCallParametersStore.set(ModelCallParameters(temperature: 0.5, maxTokens: 2048), for: "gpt-4o", defaults: d)
-        let loaded = ModelCallParametersStore.parameters(for: "gpt-4o", defaults: d)
+        let d = OwnedCoreSettingsBytes.make()
+        ModelCallParametersStore.set(ModelCallParameters(temperature: 0.5, maxTokens: 2048), for: "gpt-4o", storage: d)
+        let loaded = ModelCallParametersStore.parameters(for: "gpt-4o", storage: d)
         #expect(loaded.temperature == 0.5)
         #expect(loaded.maxTokens == 2048)
         // A different model is independent.
-        #expect(ModelCallParametersStore.parameters(for: "claude", defaults: d).temperature == nil)
+        #expect(ModelCallParametersStore.parameters(for: "claude", storage: d).temperature == nil)
     }
 
     @Test func settingEmptyRemovesEntry() {
-        let d = TestDefaults("model-params")
-        ModelCallParametersStore.set(ModelCallParameters(temperature: 0.5), for: "m", defaults: d)
-        #expect(!ModelCallParametersStore.loadAll(defaults: d).isEmpty)
-        ModelCallParametersStore.set(ModelCallParameters(), for: "m", defaults: d)  // all nil
-        #expect(ModelCallParametersStore.loadAll(defaults: d).isEmpty)
+        let d = OwnedCoreSettingsBytes.make()
+        ModelCallParametersStore.set(ModelCallParameters(temperature: 0.5), for: "m", storage: d)
+        #expect(!ModelCallParametersStore.loadAll(storage: d).isEmpty)
+        ModelCallParametersStore.set(ModelCallParameters(), for: "m", storage: d)  // all nil
+        #expect(ModelCallParametersStore.loadAll(storage: d).isEmpty)
     }
 
     @Test func whitespaceSystemPromptDoesNotCreateEntry() {
-        let d = TestDefaults("model-params")
-        ModelCallParametersStore.set(ModelCallParameters(systemPrompt: "  \n\t "), for: "m", defaults: d)
-        #expect(ModelCallParametersStore.loadAll(defaults: d).isEmpty)
+        let d = OwnedCoreSettingsBytes.make()
+        ModelCallParametersStore.set(ModelCallParameters(systemPrompt: "  \n\t "), for: "m", storage: d)
+        #expect(ModelCallParametersStore.loadAll(storage: d).isEmpty)
     }
 
     @Test func requestFragmentOnlyIncludesSetKeys() {

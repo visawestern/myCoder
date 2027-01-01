@@ -30,11 +30,10 @@ struct AppLogAttemptTests {
     @Test("Only agreeing owner-only scratch roots issue fresh private log scopes")
     func conflictingOrRedirectedScratchIsRejected() throws {
         let manager = FileManager.default
-        let root = URL(fileURLWithPath: "/tmp", isDirectory: true)
-            .appendingPathComponent("mc-log-proof-" + UUID().uuidString, isDirectory: true)
+        let fixture = try OwnedCoreFixtureDirectory.make()
+        defer { fixture.remove() }
+        let root = fixture.root
         let ownerOnly: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
-        try manager.createDirectory(at: root, withIntermediateDirectories: false, attributes: ownerOnly)
-        defer { try? manager.removeItem(at: root) }
         let scratch = root.appendingPathComponent("scratch", isDirectory: true)
         let other = root.appendingPathComponent("other", isDirectory: true)
         try manager.createDirectory(at: scratch, withIntermediateDirectories: false, attributes: ownerOnly)

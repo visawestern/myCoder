@@ -73,11 +73,7 @@ package enum ModelCallParametersStore {
     /// - What: декодирует JSON по storageKey.
     /// - Dependencies: `storageKey`, `JSONDecoder`.
     package static func loadAll(defaults: UserDefaults = .standard) -> [String: ModelCallParameters] {
-        guard let data = defaults.data(forKey: storageKey),
-              let map = try? JSONDecoder().decode([String: ModelCallParameters].self, from: data) else {
-            return [:]
-        }
-        return map
+        loadAll(storage: .userDefaults(defaults))
     }
 
     /// - Input: карта и defaults.
@@ -85,9 +81,7 @@ package enum ModelCallParametersStore {
     /// - What: кодирует JSON и пишет по storageKey.
     /// - Dependencies: `storageKey`, `JSONEncoder`.
     package static func saveAll(_ map: [String: ModelCallParameters], defaults: UserDefaults = .standard) {
-        if let data = try? JSONEncoder().encode(map) {
-            defaults.set(data, forKey: storageKey)
-        }
+        saveAll(map, storage: .userDefaults(defaults))
     }
 
     /// - Input: id модели и defaults.
@@ -95,7 +89,7 @@ package enum ModelCallParametersStore {
     /// - What: достаёт из карты и нормализует.
     /// - Dependencies: `loadAll`, `normalized`.
     package static func parameters(for modelID: String, defaults: UserDefaults = .standard) -> ModelCallParameters {
-        normalized(loadAll(defaults: defaults)[modelID] ?? ModelCallParameters())
+        parameters(for: modelID, storage: .userDefaults(defaults))
     }
 
     /// - Input: параметры, id модели, defaults.
@@ -103,14 +97,52 @@ package enum ModelCallParametersStore {
     /// - What: нормализует и сохраняет кастомизированные параметры, иначе удаляет.
     /// - Dependencies: `loadAll`, `saveAll`, `normalized`.
     package static func set(_ params: ModelCallParameters, for modelID: String, defaults: UserDefaults = .standard) {
-        var map = loadAll(defaults: defaults)
+        set(params, for: modelID, storage: .userDefaults(defaults))
+    }
+
+    /// - Input: explicit raw model parameter owner.
+    /// - Output: decoded parameter map or empty map.
+    /// - What: decode the same exact JSON key without fallback.
+    /// - Dependencies: JSONDecoder and ModelCallParameters.
+    package static func loadAll(storage: RawSettingsDataAccess) -> [String: ModelCallParameters] {
+        guard let data = storage.data(forKey: storageKey),
+              let map = try? JSONDecoder().decode([String: ModelCallParameters].self, from: data) else { // best-effort: missing or malformed map reads empty; no write is performed by load.
+            return [:]
+        }
+        return map
+    }
+
+    /// - Input: parameter map and owner.
+    /// - Output: none.
+    /// - What: write same JSON encoding to exact existing key.
+    /// - Dependencies: JSONEncoder and RawSettingsDataAccess.
+    package static func saveAll(_ map: [String: ModelCallParameters], storage: RawSettingsDataAccess) {
+        if let data = try? JSONEncoder().encode(map) { // best-effort: encoding failure preserves the prior saved parameter map.
+            storage.set(data, forKey: storageKey)
+        }
+    }
+
+    /// - Input: model ID and owner.
+    /// - Output: normalized stored model parameters.
+    /// - What: read only the existing model entry or defaults.
+    /// - Dependencies: loadAll and normalized.
+    package static func parameters(for modelID: String, storage: RawSettingsDataAccess) -> ModelCallParameters {
+        normalized(loadAll(storage: storage)[modelID] ?? ModelCallParameters())
+    }
+
+    /// - Input: model parameters, ID and owner.
+    /// - Output: none.
+    /// - What: preserve trimming and empty-entry removal before storing.
+    /// - Dependencies: loadAll, normalized and saveAll.
+    package static func set(_ params: ModelCallParameters, for modelID: String, storage: RawSettingsDataAccess) {
+        var map = loadAll(storage: storage)
         let value = normalized(params)
         if value.isCustomized {
             map[modelID] = value
         } else {
             map.removeValue(forKey: modelID)
         }
-        saveAll(map, defaults: defaults)
+        saveAll(map, storage: storage)
     }
 
     /// Build the request body fragment for a provider call (only set keys).
