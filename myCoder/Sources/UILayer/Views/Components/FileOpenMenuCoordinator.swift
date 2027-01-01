@@ -28,7 +28,8 @@ package final class FileOpenMenuCoordinator: NSObject, QLPreviewPanelDataSource 
     ///   Reveal, containing folder, Quick Look, Terminal and copy actions;
     ///   directories get Finder/Terminal/copy actions.
     /// - Dependencies: `ChatFileOpenLogic`, `L`, `FileManager`, `NSMenu`, `Quartz`.
-    package func presentOpenWithMenu(for rawPath: String, at screenPoint: NSPoint) {
+    package func presentOpenWithMenu(for rawPath: String, at screenPoint: NSPoint,
+                                    browserAction: BrowserFileMenuAction? = nil) {
         // S11: ссылка своей схемы или file:// — в обычный путь, иначе
         // Quick Look, Finder и «Открыть с помощью» получали чужой адрес.
         let absolutePath = ChatFileLinkLogic.plainFilePath(rawPath)
@@ -96,11 +97,13 @@ package final class FileOpenMenuCoordinator: NSObject, QLPreviewPanelDataSource 
         if ChatFileOpenLogic.isPreviewableInBrowser(fileURL) {
             let browserItem = NSMenuItem(
                 title: localize("Open in Internal Browser"),
-                action: #selector(openInInternalBrowser(_:)),
+                action: browserAction == nil ? nil : #selector(openInInternalBrowser(_:)),
                 keyEquivalent: ""
             )
-            browserItem.target = self
-            browserItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
+            browserItem.target = browserAction == nil ? nil : self
+            browserItem.isEnabled = browserAction != nil
+            browserItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil,
+                                                           browserAction: browserAction)
             openWithMenu.addItem(browserItem)
         }
 
@@ -348,18 +351,15 @@ package final class FileOpenMenuCoordinator: NSObject, QLPreviewPanelDataSource 
         panel.reloadData()
     }
 
-    /// Открывает файл во внутреннем браузере приложения.
-    ///
-    /// - Input: пункт меню с `FileOpenTarget`.
-    /// - Output: none.
-    /// - What: постит уведомление; панель браузера поднимает ChatPanelView.
-    /// - Dependencies: `NotificationCenter`.
-    @objc private func openInInternalBrowser(_ sender: NSMenuItem) {
+    /// The actual menu item owns its one-use origin and exact file URL.
+    /// There is no path-only global notification or second file chooser.
+    /// - Input: Selected native NSMenuItem.
+    /// - Output: No return value; at most one captured browser action.
+    /// - What: Dispatch the original target URL through its original owner.
+    /// - Dependencies: FileOpenTarget and BrowserFileMenuAction.
+    @MainActor @objc private func openInInternalBrowser(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? FileOpenTarget else { return }
-        NotificationCenter.default.post(
-            name: Notification.Name("openFileInInternalBrowser"),
-            object: nil,
-            userInfo: ["path": target.fileURL.path])
+        target.browserAction?.perform(fileURL: target.fileURL)
     }
 
     /// Явный выбор приложения для открытия файла.
@@ -440,17 +440,3 @@ package final class FileOpenMenuCoordinator: NSObject, QLPreviewPanelDataSource 
         previewURL as NSURL?
     }
 }
-
-package final class FileOpenTarget: NSObject {
-    package let fileURL: URL
-    package let applicationURL: URL?
-    /// Путь от корня проекта для «Копировать относительный путь».
-    package let relativePath: String?
-
-    package init(fileURL: URL, applicationURL: URL?, relativePath: String? = nil) {
-        self.fileURL = fileURL
-        self.applicationURL = applicationURL
-        self.relativePath = relativePath
-    }
-}
-

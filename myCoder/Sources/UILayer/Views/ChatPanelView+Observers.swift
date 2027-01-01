@@ -228,13 +228,6 @@ extension ChatPanelView {
     /// - Dependencies: `NotificationCenter`, `handleImportedFiles`.
     package func chatNotificationObserversB<Content: View>(_ content: Content) -> some View {
         content
-            .onReceive(NotificationCenter.default.publisher(
-                for: Notification.Name("openFileInInternalBrowser"))) { notification in
-                guard let window = NSApp.keyWindow,
-                      appState.workspaceSceneActionAdmission.allowsActiveBackend(for: window, state: appState)
-                else { return }
-                handleOpenFileInInternalBrowser(notification)
-            }
             .onReceive(NotificationCenter.default.publisher(for: .composerCommand, object: appState.environment)) { note in
                 receiveComposerCommandNotification(note)
             }

@@ -83,6 +83,7 @@ extension PathClickTextView {
     /// - What: only the renderer calls this during native dismantle.
     /// - Dependencies: pool weak registry.
     func retirePoolMountForNativeReturn() {
+        retireBrowserFileMenuOrigin()
         renderPool?.liveFragments.retire(self)
     }
 

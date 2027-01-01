@@ -385,17 +385,6 @@ extension ChatPanelView {
     }
 
 
-    /// The menu already resolved the file. Never present a second picker.
-    /// - Input: file notification
-    /// - Output: none
-    /// - What: Open the supplied path in its captured browser tab.
-    /// - Dependencies: AppState
-    package func handleOpenFileInInternalBrowser(_ notification: Notification) {
-        guard let path = notification.userInfo?["path"] as? String,
-              let target = appState.prepareBrowserFile(URL(fileURLWithPath: path)) else { return }
-        let cast = appState.webBrowserCast
-        Task { await cast.navigate(to: target.url, displayName: target.url.lastPathComponent, for: target.config) }
-    }
 }
 
 /// Текущий текст заметки оркестратора, пока модель думает (F7).

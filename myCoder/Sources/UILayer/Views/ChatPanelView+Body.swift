@@ -195,6 +195,7 @@ extension ChatPanelView {
                                 structuralStamp: structuralStamp ?? ordinaryStamp, lazyStamp: lazyStamp,
                                 proseOpeningTicket: proseOpeningTicket, usesLegacyScrollProbe: usesLegacyScrollProbe) }
         )
+        .environment(\.browserFileMenuCapture, browserFileMenuCapture(for: passiveCapture))
         .onDisappear {
             if let proseOpeningTicket {
                 passiveStructuralUIServices?.visibleProseOpeningTiming.cancel(intentID: proseOpeningTicket.intentID)
