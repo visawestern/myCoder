@@ -27,15 +27,19 @@ package final class ScreencastController: ObservableObject {
     /// Capture this before enqueueing input; a stopped cast has no receipt.
     package var inputReceipt: UUID? { inputFeedbackGeneration }
 
+    package typealias CaptureFrame = @MainActor (AntiBrowserAutomationBridge) async throws -> (data: Data, cssSize: CGSize?)
     private let bridge: AntiBrowserAutomationBridge
+    private let captureFrame: CaptureFrame
     private var task: Task<Void, Never>?
     /// Сколько снимков подряд не удалось (0 после успешного кадра).
     private var consecutiveFailures = 0
     /// Текст последней ошибки, записанной в лог (nil — ошибок нет).
     private var lastLoggedFailure: String?
 
-    package init(bridge: AntiBrowserAutomationBridge) {
+    package init(bridge: AntiBrowserAutomationBridge,
+                 captureFrame: @escaping CaptureFrame = { try await $0.screenshotFrame() }) {
         self.bridge = bridge
+        self.captureFrame = captureFrame
     }
 
     /// - Input: нет.
@@ -50,13 +54,14 @@ package final class ScreencastController: ObservableObject {
         if inputFeedbackGeneration == nil { inputFeedbackGeneration = UUID() }
         isActive = true
         let bridge = bridge
+        let captureFrame = captureFrame
         // `self` is looked up weakly on every frame: holding it for the whole
         // loop kept the controller (and its bridge) alive forever when the
         // view went away without `stop()`, so `deinit` never cancelled the
         // loop (audit 2026-12-11, F57).
         task = Task { [weak self] in
             while !Task.isCancelled {
-                let outcome = await ScreencastController.capture(bridge)
+                let outcome = await ScreencastController.capture(bridge, using: captureFrame)
                 // No strong `self` across the sleep: the controller may go
                 // away between frames, and its `deinit` cancels this loop.
                 guard !Task.isCancelled, let failures = self?.apply(outcome) else { return }
@@ -100,15 +105,15 @@ package final class ScreencastController: ObservableObject {
         }
     }
 
-    /// - Input: мост вкладки.
+    /// - Input: мост вкладки и принадлежавший контроллеру источник кадров.
     /// - Output: картинка с CSS-размером или ошибка снимка.
     /// - What: один снимок и его декодирование; кадр, который не открывается
     ///   как картинка, тоже ошибка, а не тихий пропуск.
     /// - Dependencies: `screenshotFrame`, `NSImage`.
-    private static func capture(_ bridge: AntiBrowserAutomationBridge) async
+    private static func capture(_ bridge: AntiBrowserAutomationBridge, using captureFrame: CaptureFrame) async
         -> Result<(image: CGImage, cssSize: CGSize?), Error> {
         do {
-            let shot = try await bridge.screenshotFrame()
+            let shot = try await captureFrame(bridge)
             guard let image = NSImage(data: shot.data)?
                 .cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                 return .failure(ScreencastFrameError(byteCount: shot.data.count))

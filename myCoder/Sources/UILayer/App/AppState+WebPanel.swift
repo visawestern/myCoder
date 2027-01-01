@@ -17,15 +17,8 @@ extension AppState {
     package func showWebBrowserPanel(for config: WebProviderConfig,
                              projectID: String,
                              chatID: String) {
-        webBrowserPanelConfig = WebBrowserPanelConfig(
-            providerID: config.id,
-            providerName: config.displayName,
-            projectID: projectID,
-            chatID: chatID
-        )
-        webBrowserLastProviderID = config.id
-        // Selecting a tab never starts capture; manual capture survives hide.
-        webBrowserCast.activate(webBrowserPanelConfig)
+        openWebBrowserPanel(WebBrowserPanelConfig(providerID: config.id, providerName: config.displayName,
+            projectID: projectID, chatID: chatID))
     }
 
     /// Capture the destination before launching asynchronous navigation.
@@ -36,33 +29,20 @@ extension AppState {
     /// - What: Reuse only the owning chat and project tab.
     /// - Dependencies: ChatFileOpenLogic
     package func prepareBrowserFile(_ url: URL) -> (url: URL, config: WebBrowserPanelConfig)? {
-        guard url.isFileURL, ChatFileOpenLogic.isPreviewableInBrowser(url) else { return nil }
-        let config = Self.reusableBrowserCast(
-            webBrowserPanelConfig ?? webBrowserCast.config,
-            workspace: selectedWorkspace, session: selectedSession
-        ) ?? WebBrowserPanelConfig(
-            providerID: "local-file", providerName: "Local file",
-            projectID: Self.localFileBrowserProjectID(workspace: selectedWorkspace, session: selectedSession),
-            chatID: selectedSession?.id ?? "local-file"
-        )
-        openWebBrowserPanel(config)
-        guard ownsVisibleBrowserTab(config) else { return nil }
-        return (url, config)
+        webSession.browserPanel.prepareFile(url, workspace: selectedWorkspace, session: selectedSession)
     }
 
-    /// Show a specific browser tab (the CHROMECAST thumbnail was clicked).
+    /// Show a specific browser tab explicitly selected by the owning panel.
     /// Reuses the same live AntiBrowser tab — no new page, no new login.
     ///
     /// - Parameter config: tab identity to surface.
     @MainActor
     /// - Input: `config` — WebBrowserPanelConfig
     /// - Output: нет
-    /// - What: Show a specific browser tab (the CHROMECAST thumbnail was clicked). Reuses the same live AntiBrowser tab — no new page, no new login.
+    /// - What: Show a specific browser tab explicitly selected by the owning panel. Reuses the same live AntiBrowser tab — no new page, no new login.
     /// - Dependencies: `WebBrowserPanelConfig`
     package func openWebBrowserPanel(_ config: WebBrowserPanelConfig) {
-        guard webBrowserCast.activate(config) else { return }
-        webBrowserPanelConfig = config
-        webBrowserLastProviderID = config.providerID
+        webSession.browserPanel.open(config)
     }
 
     /// - Input: origin captured by the visible browser controls.
@@ -71,8 +51,7 @@ extension AppState {
     /// - Dependencies: reusableBrowserCast.
     @MainActor
     package func ownsVisibleBrowserTab(_ origin: WebBrowserPanelConfig) -> Bool {
-        webBrowserPanelConfig == origin && webBrowserCast.config == origin
-            && Self.reusableBrowserCast(origin, workspace: selectedWorkspace, session: selectedSession) == origin
+        webSession.browserPanel.ownsVisible(origin, workspace: selectedWorkspace, session: selectedSession)
     }
 
     /// - Input: captured visible tab.
@@ -113,9 +92,7 @@ extension AppState {
     /// - Dependencies: `WebSessionState`.
     @MainActor
     private func hideWebBrowserPanel(in window: NSWindow?) {
-        guard webBrowserPanelConfig != nil else { return }
-        webSession.browserPanelHiddenByWindow = window
-        webBrowserPanelConfig = nil
+        webSession.browserPanel.hide(in: window)
     }
 
     /// - Input: видимая панель, живой показ и текущие проект/чат.
@@ -133,20 +110,7 @@ extension AppState {
     /// - Dependencies: `WebSessionState`, `reusableBrowserCast`.
     @MainActor
     package func webBrowserToggleAction(in window: NSWindow?) -> WebBrowserToggleAction? {
-        if webBrowserPanelConfig != nil { return .hide }
-        guard let window else { return nil }
-        if let owner = webSession.browserPanelHiddenByWindow, owner !== window { return nil }
-        let current = Self.reusableBrowserCast(
-            webBrowserCast.config, workspace: selectedWorkspace, session: selectedSession
-        )
-        if let current { return .show(current) }
-        guard let session = selectedSession else { return nil }
-        return .show(WebBrowserPanelConfig(
-            providerID: AntiBrowserSessionProvider.id,
-            providerName: AntiBrowserSessionProvider.displayName,
-            projectID: selectedWorkspace?.id ?? "global",
-            chatID: session.id
-        ))
+        webSession.browserPanel.toggleAction(in: window, workspace: selectedWorkspace, session: selectedSession)
     }
 
     /// - Input: живой показ, текущие проект и чат.
@@ -156,28 +120,22 @@ extension AppState {
     package static func reusableBrowserCast(
         _ config: WebBrowserPanelConfig?, workspace: Workspace?, session: ChatSession?
     ) -> WebBrowserPanelConfig? {
-        guard let config else { return nil }
-        let projectID: String
-        let chatID: String
-        switch config.providerID {
-        case AntiBrowserSessionProvider.id:
-            projectID = workspace?.id ?? "global"
-            chatID = session?.id ?? "provider-default"
-        case "local-file":
-            projectID = localFileBrowserProjectID(workspace: workspace, session: session)
-            chatID = session?.id ?? "local-file"
-        default:
-            // The only other historical identifiers were web model accounts.
-            return nil
-        }
-        guard config.projectID.utf8.elementsEqual(projectID.utf8),
-              config.chatID.utf8.elementsEqual(chatID.utf8) else { return nil }
-        return config
+        WebBrowserPanelPresentation.reusable(config, workspace: workspace, session: session)
+    }
+
+    /// - Input: the exact thumbnail configured by the current sidebar.
+    /// - Output: restores only that existing cast without reopening its file.
+    /// - What: recheck current chat and original window before making the panel visible.
+    /// - Dependencies: WebBrowserPanelPresentation, NSApp.
+    @MainActor
+    package func restoreBrowserCast(_ config: WebBrowserPanelConfig) {
+        webSession.browserPanel.restoreThumbnail(config, in: NSApp?.keyWindow,
+            workspace: selectedWorkspace, session: selectedSession)
     }
 
     /// Hide a visible browser panel or re-open it for the current chat.
-    /// The AntiBrowser tab itself is never closed: hiding only stops showing
-    /// the cast, so login and an in-flight stream survive.
+    /// The browser tab itself is never closed: hiding removes only the
+    /// visible panel; its live capture, login and stream survive.
     @MainActor
     /// - Input: нет
     /// - Output: нет
@@ -193,13 +151,7 @@ extension AppState {
     /// - Dependencies: `webBrowserToggleAction(in:)`.
     @MainActor
     package func toggleWebBrowserPanel(in window: NSWindow?) {
-        guard let action = webBrowserToggleAction(in: window) else { return }
-        switch action {
-        case .show(let config):
-            openWebBrowserPanel(config)
-        case .hide:
-            hideWebBrowserPanel(in: window)
-        }
+        webSession.browserPanel.toggle(in: window, workspace: selectedWorkspace, session: selectedSession)
     }
 
     /// - Input: current workspace and the owning chat, which can be standalone.
@@ -207,7 +159,7 @@ extension AppState {
     /// - What: uses the same namespace when opening, restoring and retargeting the cast.
     /// - Dependencies: Workspace, ChatSession.
     private static func localFileBrowserProjectID(workspace: Workspace?, session: ChatSession?) -> String {
-        workspace?.id ?? session?.directory ?? ""
+        WebBrowserPanelPresentation.localFileProjectID(workspace: workspace, session: session)
     }
 
     /// - Input: selected chat and the ordinary browser's project namespace.

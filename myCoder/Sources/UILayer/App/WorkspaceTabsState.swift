@@ -37,20 +37,6 @@ package final class WorkspaceTabsState {
     // Сеттер не private: запись журнала живёт в AppState+WebPanel (лимит
     // 600 строк основного файла), других мест записи нет.
     package var webBrowserActionJournal: [WebBrowserActionRecord] = WebBrowserActionJournal.load()
-    /// User directive 2026-09-09: the web provider's live browser page must be
-    /// VISIBLE inside the chat as a mini-preview while a web provider is
-    /// selected — no hidden offscreen window. The panel shows the AntiBrowser
-    /// cast of the provider's tab, which keeps its login, conversation and
-    /// in-flight stream across requests; switching chats points the panel at
-    /// that chat's tab, exactly like opening another tab of the same site.
-    /// Non-web providers leave the panel untouched (it keeps showing the last
-    /// web provider's page).
-    package var webBrowserPanelConfig: WebBrowserPanelConfig? = nil
-    /// Last web provider whose panel was shown. Hiding the panel clears
-    /// `webBrowserPanelConfig` but keeps this id, so the top-bar Browser
-    /// button can re-open the same tab (login and stream intact) even when the
-    /// composer currently points at a non-web provider.
-    package var webBrowserLastProviderID: String? = nil
 
     /// - Input: нет.
     /// - Output: состояние по умолчанию.
@@ -97,12 +83,6 @@ extension AppState {
         get { tabs.webBrowserActionJournal }
         set { tabs.webBrowserActionJournal = newValue }
     }
-    package var webBrowserPanelConfig: WebBrowserPanelConfig? {
-        get { tabs.webBrowserPanelConfig }
-        set { tabs.webBrowserPanelConfig = newValue }
-    }
-    package var webBrowserLastProviderID: String? {
-        get { tabs.webBrowserLastProviderID }
-        set { tabs.webBrowserLastProviderID = newValue }
-    }
+    package var webBrowserPanelConfig: WebBrowserPanelConfig? { webSession.browserPanel.visibleConfig }
+    package var webBrowserLastProviderID: String? { webSession.browserPanel.lastProviderID }
 }

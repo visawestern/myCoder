@@ -29,7 +29,7 @@ package struct ChromecastSection: View {
                 RightPanelSpoilerBody(isCollapsed: spoiler.isCollapsed(.chromecast)) {
                     ChromecastThumbnail(store: appState.webBrowserCast,
                                         config: config) {
-                        appState.openWebBrowserPanel(config)
+                        appState.restoreBrowserCast(config)
                     }
                 }
             }

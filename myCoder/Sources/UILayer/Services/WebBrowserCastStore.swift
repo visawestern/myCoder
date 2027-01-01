@@ -145,15 +145,27 @@ package final class WebBrowserCastStore: ObservableObject {
     }
 
     private let resolveBridge: @MainActor (String) -> AntiBrowserAutomationBridge
+    private let navigateBridge: @MainActor (AntiBrowserAutomationBridge, String) async throws -> Void
+    private let captureFrame: ScreencastController.CaptureFrame
     private var tabs = BrowserCastTabRegistry<Resource>()
 
-    /// - Input: the requested key's client bridge resolver.
+    /// - Input: exact bridge resolver and the per-store navigation/frame transport.
     /// - Output: one independent cast store.
-    /// - What: allows a local inert alias fixture without opening a browser.
-    /// - Dependencies: AntiBrowserTabManager.
-    package init(resolveBridge: @escaping @MainActor (String) -> AntiBrowserAutomationBridge = {
-        AntiBrowserTabManager.shared.bridge(tabKey: $0)
-    }) {
+    /// - What: production uses the same AntiBrowser bridge; inert fixtures replace only transport, never presentation behavior.
+    /// - Dependencies: AntiBrowserTabManager and ScreencastController.
+    package init(
+        navigateBridge: @escaping @MainActor (AntiBrowserAutomationBridge, String) async throws -> Void = {
+            try await $0.navigate(to: $1)
+        },
+        captureFrame: @escaping ScreencastController.CaptureFrame = {
+            try await $0.screenshotFrame()
+        },
+        resolveBridge: @escaping @MainActor (String) -> AntiBrowserAutomationBridge = {
+            AntiBrowserTabManager.shared.bridge(tabKey: $0)
+        }
+    ) {
+        self.navigateBridge = navigateBridge
+        self.captureFrame = captureFrame
         self.resolveBridge = resolveBridge
     }
     @Published package private(set) var config: WebBrowserPanelConfig?
@@ -276,7 +288,7 @@ package final class WebBrowserCastStore: ObservableObject {
         if resource.bridge != nil { return prepared }
         resource.navigationError = nil
         resource.bridge = prepared
-        resource.controller = ScreencastController(bridge: prepared)
+        resource.controller = ScreencastController(bridge: prepared, captureFrame: captureFrame)
         if tabs.selected == WebBrowserCastLogic.identity(for: requested) {
             bridge = prepared
             controller = resource.controller
@@ -320,7 +332,7 @@ package final class WebBrowserCastStore: ObservableObject {
         }
         guard let scopedBridge = prepareBridge(for: requested, resource: resource) else { return }
         do {
-            try await scopedBridge.navigate(to: url.absoluteString)
+            try await navigateBridge(scopedBridge, url.absoluteString)
             finishNavigation(nil, resource: resource, for: key, navigationID: navigationID)
             if !Task.isCancelled, tabs[key] === resource, resource.navigation.canStartFileCast(after: navigationID) {
                 setCasting(true, for: requested)

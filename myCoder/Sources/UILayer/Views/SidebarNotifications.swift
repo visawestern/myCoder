@@ -27,27 +27,8 @@ package struct SidebarFooterView: View {
             
             Spacer()
             
-            Button(action: { appState.showNotifications = true }) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "bell")
-                        .interfaceFont(size: 14)
-                        .foregroundColor(Color.mimo.textSecondary)
-                    
-                    if appState.notificationService.unreadCount > 0 {
-                        Text("\(appState.notificationService.unreadCount)")
-                            .interfaceFont(size: 9, weight: .bold)
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Color.mimo.error)
-                            .clipShape(Capsule())
-                            .offset(x: 6, y: -6)
-                    }
-                }
-            }
-            .buttonStyle(HandCursorButtonStyle())
-            .help(L.t("Notifications (%d unread)", appState.notificationService.unreadCount))
-            
+            NotificationBellButton(service: appState.notificationService, isPresented: $appState.showNotifications)
+
             Button(action: { appState.openSettings() }) {
                 Image(systemName: "gearshape")
                     .interfaceFont(size: 14)
@@ -68,21 +49,98 @@ package struct SidebarFooterView: View {
     }
 }
 
+/// The production bell, directly observing the shared service rather than
+/// relying on an unrelated AppState redraw. Presentation belongs to its host.
+@MainActor
+struct NotificationBellButton: View {
+    @ObservedObject var service: NotificationService
+    @Binding var isPresented: Bool
+    var controlReceipt: MountedControlReceiptPort? = nil
+
+    init(service: NotificationService, isPresented: Binding<Bool>, controlReceipt: MountedControlReceiptPort? = nil) {
+        self.service = service
+        _isPresented = isPresented
+        self.controlReceipt = controlReceipt
+    }
+
+    var body: some View {
+        let count = service.unreadCount
+        Button(action: { isPresented = true }) {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "bell")
+                    .interfaceFont(size: 14)
+                    .foregroundColor(Color.mimo.textSecondary)
+                if count > 0 {
+                    Text("\(count)")
+                        .interfaceFont(size: 9, weight: .bold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color.mimo.error)
+                        .clipShape(Capsule())
+                        .mountedControlReceipt("notifications.badge", text: String(count), port: controlReceipt)
+                        .offset(x: 6, y: -6)
+                }
+            }
+        }
+        .mountedControlButtonStyle("notifications.bell", port: controlReceipt)
+        .help(L.t("Notifications (%d unread)", count))
+        .accessibilityIdentifier("notifications.bell")
+        .accessibilityValue(Text(String(count)))
+    }
+}
+
 package struct NotificationsSheet: View {
     @EnvironmentObject package var appState: AppState
-    @Environment(\.dismiss) private var dismiss
-    
-    @State private var showsArchive = false
+    @Binding private var isPresented: Bool
+    private let outsideOwner: NotificationOutsideClickOwner
+
+    package init(isPresented: Binding<Bool>, outsideOwner: NotificationOutsideClickOwner) {
+        _isPresented = isPresented
+        self.outsideOwner = outsideOwner
+    }
 
     package var body: some View {
-        let service = appState.notificationService
+        NotificationsSheetContent(service: appState.notificationService, isPresented: $isPresented,
+                                  outsideOwner: outsideOwner) { notification in
+            NotificationRow(notification: notification)
+                .environmentObject(appState)
+                .environment(appState.environment)
+                .environment(appState.uiServices)
+        }
+    }
+}
+
+/// The actual sheet's presentation and read lifecycle, independent of the
+/// application/router. Only routing of action-bearing rows is delegated.
+@MainActor
+struct NotificationsSheetContent<Row: View>: View {
+    @ObservedObject var service: NotificationService
+    @Binding var isPresented: Bool
+    let outsideOwner: NotificationOutsideClickOwner
+    var controlReceipt: MountedControlReceiptPort? = nil
+    let row: (AppNotification) -> Row
+    @State private var showsArchive = false
+
+    init(service: NotificationService, isPresented: Binding<Bool>, outsideOwner: NotificationOutsideClickOwner,
+         controlReceipt: MountedControlReceiptPort? = nil, @ViewBuilder row: @escaping (AppNotification) -> Row) {
+        self.service = service
+        _isPresented = isPresented
+        self.outsideOwner = outsideOwner
+        self.controlReceipt = controlReceipt
+        self.row = row
+    }
+
+    var body: some View {
         let items = showsArchive ? service.archivedNotifications : service.sortedNotifications
         VStack(spacing: 0) {
             // Header
             HStack {
-                Text(L.t(AppLocalizationKey.locNotifications1))
+                let title = L.t(AppLocalizationKey.locNotifications1)
+                Text(title)
                     .interfaceFont(size: 18, weight: .semibold)
                     .foregroundColor(Color.mimo.textPrimary)
+                    .mountedControlReceipt("notifications.sheet.title", text: title, port: controlReceipt)
                 Spacer()
                 Button { showsArchive.toggle() } label: {
                     Label(L.t(AppLocalizationKey.locArchivedCount, service.archivedNotifications.count),
@@ -92,11 +150,12 @@ package struct NotificationsSheet: View {
                 .interfaceFont(size: 12)
                 .foregroundColor(showsArchive ? Color.mimo.brand : Color.mimo.textSecondary)
                 .accessibilityValue(Text(showsArchive ? L.t(AppLocalizationKey.locArchived) : L.t(AppLocalizationKey.locNotifications1)))
-                Button(action: { dismiss() }) {
+                Button(action: { isPresented = false }) {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundColor(Color.mimo.textMuted)
                 }
-                .buttonStyle(HandCursorButtonStyle())
+                .mountedControlButtonStyle("notifications.sheet.close", port: controlReceipt)
+                .accessibilityIdentifier("notifications.sheet.close")
             }
             .padding(20)
             
@@ -123,10 +182,7 @@ package struct NotificationsSheet: View {
                 ScrollView {
                     LazyVStack(spacing: 1) {
                         ForEach(items) { notification in
-                            NotificationRow(notification: notification)
-                                .environmentObject(appState)
-                                .environment(appState.environment)
-                                .environment(appState.uiServices)
+                            row(notification)
                         }
                     }
                     .padding(.vertical, 4)
@@ -139,6 +195,12 @@ package struct NotificationsSheet: View {
         }
         .frame(width: 380, height: 400)
         .background(Color.mimo.background)
+        .background {
+            NotificationOutsideClickAttachment(owner: outsideOwner, isPresented: $isPresented)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -146,11 +208,72 @@ package struct NotificationRow: View {
     @EnvironmentObject package var appState: AppState
     @Environment(\.dismiss) private var dismiss
     package let notification: AppNotification
-    /// Guards against a host delivering both the row tap and the inner action
-    /// button for the same click, which would route (and scroll) twice.
-    @State private var lastRoutedAt = Date.distantPast
-    
+
     package var body: some View {
+        NotificationRowContent(notification: notification,
+                               markRead: { appState.notificationService.markAsRead(notification.id) },
+                               route: routeAction)
+    }
+
+    /// - Input: admitted action from the actual row.
+    /// - Output: none.
+    /// - What: routes the existing action and dismisses only successful chat navigation.
+    /// - Dependencies: AppState navigation and NotificationActionRoutingLogic.
+    private func routeAction(_ action: NotificationAction) {
+        let sessionWasFound: Bool
+        switch action {
+        case .openSession(let sessionID):
+            guard let session = appState.sessionForNavigation(id: sessionID) else {
+                return
+            }
+            appState.selectSession(session)
+            sessionWasFound = true
+        case .openMessage(let sessionID, let messageID):
+            // Open the chat AND ask the panel to scroll to the message that
+            // raised the alert — opening at the newest message hid the card.
+            guard let session = appState.sessionForNavigation(id: sessionID) else {
+                return
+            }
+            appState.selectSession(session)
+            appState.requestMessageFocus(sessionID: sessionID, messageID: messageID)
+            sessionWasFound = true
+        case .openSettings:
+            appState.openSettings()
+            sessionWasFound = false
+        case .openGit:
+            appState.showGoal = true
+            sessionWasFound = false
+        case .custom:
+            sessionWasFound = false
+        }
+        if NotificationActionRoutingLogic.shouldDismissSheet(
+            after: action,
+            sessionWasFound: sessionWasFound
+        ) {
+            dismiss()
+        }
+    }
+}
+
+/// The production row's visible markup and admission throttle. Routing and
+/// reading belong to the injected owner, not a global app state.
+@MainActor
+struct NotificationRowContent: View {
+    let notification: AppNotification
+    let markRead: @MainActor () -> Void
+    let route: @MainActor (NotificationAction) -> Void
+    var controlReceipt: MountedControlReceiptPort? = nil
+    @State private var lastRoutedAt = Date.distantPast
+
+    init(notification: AppNotification, markRead: @escaping @MainActor () -> Void,
+         route: @escaping @MainActor (NotificationAction) -> Void, controlReceipt: MountedControlReceiptPort? = nil) {
+        self.notification = notification
+        self.markRead = markRead
+        self.route = route
+        self.controlReceipt = controlReceipt
+    }
+
+    var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: notification.type.icon)
                 .interfaceFont(size: 14)
@@ -163,6 +286,7 @@ package struct NotificationRow: View {
                     Text(notification.title)
                         .interfaceFont(size: 12, weight: .semibold)
                         .foregroundColor(notification.isRead ? Color.mimo.textMuted : Color.mimo.textPrimary)
+                        .mountedControlReceipt("notifications.row.\(notification.id)", text: notification.title, port: controlReceipt)
                     Spacer()
                     if !notification.isRead {
                         Circle()
@@ -193,7 +317,7 @@ package struct NotificationRow: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture {
-            appState.notificationService.markAsRead(notification.id)
+            markRead()
             // Tapping the alert body is the same intent as its action button:
             // open the chat (and the exact tool call, when anchored).
             if let action = notification.action {
@@ -255,40 +379,8 @@ package struct NotificationRow: View {
         let now = Date()
         guard now.timeIntervalSince(lastRoutedAt) > 0.3 else { return }
         lastRoutedAt = now
-        // Child buttons do not reliably propagate the row tap gesture on every
-        // macOS SwiftUI host, so action routing explicitly marks the item read.
-        appState.notificationService.markAsRead(notification.id)
-        let sessionWasFound: Bool
-        switch action {
-        case .openSession(let sessionID):
-            guard let session = appState.sessionForNavigation(id: sessionID) else {
-                return
-            }
-            appState.selectSession(session)
-            sessionWasFound = true
-        case .openMessage(let sessionID, let messageID):
-            // Open the chat AND ask the panel to scroll to the message that
-            // raised the alert — opening at the newest message hid the card.
-            guard let session = appState.sessionForNavigation(id: sessionID) else {
-                return
-            }
-            appState.selectSession(session)
-            appState.requestMessageFocus(sessionID: sessionID, messageID: messageID)
-            sessionWasFound = true
-        case .openSettings:
-            appState.openSettings()
-            sessionWasFound = false
-        case .openGit:
-            appState.showGoal = true
-            sessionWasFound = false
-        case .custom:
-            sessionWasFound = false
-        }
-        if NotificationActionRoutingLogic.shouldDismissSheet(
-            after: action,
-            sessionWasFound: sessionWasFound
-        ) {
-            dismiss()
-        }
+        // Child buttons do not reliably propagate the row tap gesture.
+        markRead()
+        route(action)
     }
 }

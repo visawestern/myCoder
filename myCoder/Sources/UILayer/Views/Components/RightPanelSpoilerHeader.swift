@@ -30,6 +30,7 @@ package struct RightPanelSpoilerHeader<Accessories: View>: View {
     package let onToggle: () -> Void
     /// Кнопки секции, остающиеся видимыми в свёрнутом состоянии.
     package let accessories: () -> Accessories
+    private let controlReceipt: MountedControlReceiptPort?
 
     /// Единый инициализатор с аксессуарами.
     ///
@@ -51,6 +52,7 @@ package struct RightPanelSpoilerHeader<Accessories: View>: View {
         isCollapsed: Bool,
         count: Int? = nil,
         titleSize: CGFloat = 14,
+        controlReceipt: MountedControlReceiptPort? = nil,
         onToggle: @escaping () -> Void,
         @ViewBuilder accessories: @escaping () -> Accessories
     ) {
@@ -63,6 +65,7 @@ package struct RightPanelSpoilerHeader<Accessories: View>: View {
         self.titleSize = titleSize
         self.onToggle = onToggle
         self.accessories = accessories
+        self.controlReceipt = controlReceipt
     }
 
     package var body: some View {
@@ -88,7 +91,7 @@ package struct RightPanelSpoilerHeader<Accessories: View>: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(HandCursorButtonStyle())
+            .mountedControlButtonStyle("rightPanelSpoiler.\(section.rawValue)", port: controlReceipt)
             .help(isCollapsed ? L.t(AppLocalizationKey.locPanelExpandSection)
                               : L.t(AppLocalizationKey.locPanelCollapseSection))
             .accessibilityLabel(title)

@@ -15,13 +15,6 @@ package struct TerminalSection: View {
     package let spoiler: RightPanelSpoilerBinding
     private let notifications: NotificationCenter
     private let readSnapshot: (@Sendable (String) async -> [BackgroundCommandTask])?
-    @State private var snapshot: TerminalActivitySnapshot?
-    @State private var latestRead: TerminalActivityRead?
-    @State private var isMounted = false
-    @State private var expandedID: String?
-    @State private var copiedCommandID: String?
-    @State private var copiedOutputID: String?
-
     /// - Input: section disclosure state and the optional offline display fixture.
     /// - Output: a section using the owning app's command center by default.
     /// - What: the fixture supplies only rows and notifications; it cannot execute commands.
@@ -46,8 +39,76 @@ package struct TerminalSection: View {
         )
     }
 
+    /// - Input: the exact command center captured by this view.
+    /// - Output: the injected reader or an explicitly Sendable actor-backed reader.
+    /// - What: resolve outside SwiftUI's result builder without implicit closure conversion.
+    /// - Dependencies: readSnapshot and BackgroundCommandCenter.
+    private func terminalReader(commands: BackgroundCommandCenter) -> (@Sendable (String) async -> [BackgroundCommandTask]) {
+        let custom: (@Sendable (String) async -> [BackgroundCommandTask])? = readSnapshot
+        return { @Sendable sessionID in
+            if let custom { return await custom(sessionID) }
+            return await commands.activeSnapshot(sessionID: sessionID)
+        }
+    }
+
     package var body: some View {
-        let scope = activityScope
+        let commands = appState.environment.toolServices.backgroundCommands
+        let read: @Sendable (String) async -> [BackgroundCommandTask] = terminalReader(commands: commands)
+        TerminalSectionContent(
+            spoiler: spoiler, notifications: notifications, renderedScope: activityScope,
+            liveScope: { activityScope }, readSnapshot: read,
+            openTerminal: { panelLayout.showTerminal = true },
+            stopTask: { id in await commands.cancel(id: id) },
+            removeTask: { id in _ = await commands.remove(id: id) }
+        )
+    }
+}
+
+/// Actual mounted terminal controls. The production wrapper supplies the
+/// live selected visit and command center; passive native fixtures supply
+/// only their own explicit owner.
+@MainActor
+struct TerminalSectionContent: View {
+    let spoiler: RightPanelSpoilerBinding
+    let notifications: NotificationCenter
+    let renderedScope: TerminalActivityScope?
+    let liveScope: @MainActor () -> TerminalActivityScope?
+    let readSnapshot: @Sendable (String) async -> [BackgroundCommandTask]
+    let openTerminal: @MainActor () -> Void
+    let stopTask: @Sendable (String) async -> Void
+    let removeTask: @Sendable (String) async -> Void
+    let controlReceipt: MountedControlReceiptPort?
+    @State private var snapshot: TerminalActivitySnapshot?
+    @State private var latestRead: TerminalActivityRead?
+    @State private var isMounted = false
+    @State private var expandedID: String?
+    @State private var copiedCommandID: String?
+    @State private var copiedOutputID: String?
+
+    /// - Input: rendered/current visit, commands and callbacks from the owning scene.
+    /// - Output: actual terminal content without choosing a global app state.
+    /// - What: separates presentation from application construction.
+    /// - Dependencies: RightPanelSpoilerBinding and owner-scoped command operations.
+    init(spoiler: RightPanelSpoilerBinding, notifications: NotificationCenter,
+         renderedScope: TerminalActivityScope?, liveScope: @escaping @MainActor () -> TerminalActivityScope?,
+         readSnapshot: @escaping @Sendable (String) async -> [BackgroundCommandTask],
+         openTerminal: @escaping @MainActor () -> Void,
+         stopTask: @escaping @Sendable (String) async -> Void,
+         removeTask: @escaping @Sendable (String) async -> Void,
+         controlReceipt: MountedControlReceiptPort? = nil) {
+        self.spoiler = spoiler
+        self.notifications = notifications
+        self.renderedScope = renderedScope
+        self.liveScope = liveScope
+        self.readSnapshot = readSnapshot
+        self.openTerminal = openTerminal
+        self.stopTask = stopTask
+        self.removeTask = removeTask
+        self.controlReceipt = controlReceipt
+    }
+
+    var body: some View {
+        let scope = renderedScope
         let tasks = snapshot?.visibleTasks(in: scope) ?? []
         VStack(alignment: .leading, spacing: 10) {
             RightPanelSpoilerHeader(
@@ -57,9 +118,10 @@ package struct TerminalSection: View {
                 tint: Color.mimo.violet,
                 isCollapsed: spoiler.isCollapsed(.terminal),
                 count: tasks.count,
+                controlReceipt: controlReceipt,
                 onToggle: { spoiler.toggle(.terminal) }
             ) {
-                Button(action: { panelLayout.showTerminal = true }) {
+                Button(action: openTerminal) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .interfaceFont(size: 10)
                         .foregroundColor(Color.mimo.textMuted)
@@ -105,9 +167,12 @@ package struct TerminalSection: View {
     @ViewBuilder
     private func terminalBody(_ tasks: [BackgroundCommandTask]) -> some View {
         if tasks.isEmpty {
-            Text(L.t(AppLocalizationKey.locTerminalEmpty))
+            let label = L.t(AppLocalizationKey.locTerminalEmpty)
+            Text(label)
                 .interfaceFont(size: 11)
                 .foregroundColor(Color.mimo.textMuted)
+                .accessibilityIdentifier("terminal.empty")
+                .mountedControlReceipt("terminal.empty", text: label, port: controlReceipt)
         }
         ForEach(tasks) { task in
             row(task)
@@ -181,7 +246,8 @@ package struct TerminalSection: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .buttonStyle(HandCursorButtonStyle())
+        .mountedControlButtonStyle("terminal.task.\(task.id).title", port: controlReceipt)
+        .accessibilityIdentifier("terminal.task.\(task.id).title")
     }
 
     /// Stop a running command. Input: task. Output: button view. Depends on
@@ -197,8 +263,9 @@ package struct TerminalSection: View {
                 .interfaceFont(size: 10)
                 .foregroundColor(Color.mimo.textMuted)
         }
-        .buttonStyle(HandCursorButtonStyle())
+        .mountedControlButtonStyle("terminal.task.\(task.id).stop", port: controlReceipt)
         .help(L.t(AppLocalizationKey.locTerminalCancel))
+        .accessibilityIdentifier("terminal.task.\(task.id).stop")
     }
 
     /// Copy the exact command line to the pasteboard. Input: task. Output:
@@ -259,17 +326,20 @@ package struct TerminalSection: View {
     /// - Dependencies: `BackgroundCommandTask`, `View`, `VStack`, `Text`, `Color.mimo`, `HStack`
     private func details(for task: BackgroundCommandTask) -> some View {
         let output = task.displayOutput
+        let outputLabel = output.isEmpty ? L.t("(no output)") : output
         return VStack(alignment: .leading, spacing: 4) {
             Text(task.displayCommand)
                 .interfaceFont(size: 10, design: .monospaced)
                 .foregroundColor(Color.mimo.textSecondary)
                 .lineLimit(2)
             HStack(alignment: .top, spacing: 4) {
-                Text(output.isEmpty ? L.t("(no output)") : output)
+                Text(outputLabel)
                     .interfaceFont(size: 10, design: .monospaced)
                     .foregroundColor(Color.mimo.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(12)
+                    .accessibilityIdentifier("terminal.task.\(task.id).output")
+                    .mountedControlReceipt("terminal.task.\(task.id).output", text: outputLabel, port: controlReceipt)
                 Button(action: {
                     guard copyToPasteboard(output) else { return }
                     markCopied(task.id, isOutput: true)
@@ -299,18 +369,12 @@ package struct TerminalSection: View {
     ///   former visit or lets an older read replace a newer snapshot.
     /// - Dependencies: AppEnvironment.toolServices.backgroundCommands.
     private func refresh() {
-        guard isMounted, let scope = activityScope else { return }
+        guard isMounted, let scope = liveScope() else { return }
         let request = TerminalActivityRead(scope: scope)
         latestRead = request
-        let commands = appState.environment.toolServices.backgroundCommands
         Task {
-            let visible: [BackgroundCommandTask]
-            if let readSnapshot {
-                visible = await readSnapshot(scope.sessionID)
-            } else {
-                visible = await commands.activeSnapshot(sessionID: scope.sessionID)
-            }
-            guard let received = request.delivered(visible, latest: latestRead, liveScope: activityScope),
+            let visible = await readSnapshot(scope.sessionID)
+            guard let received = request.delivered(visible, latest: latestRead, liveScope: liveScope()),
                   snapshot != received else { return }
             snapshot = received
         }
@@ -324,8 +388,7 @@ package struct TerminalSection: View {
     /// - What: Stop a running task. Input: task. Output: none. Depends on `BackgroundCommandCenter.cancel`; the changed notification refreshes the list when the process actually exits.
     /// - Dependencies: `BackgroundCommandTask`, `AppEnvironment.toolServices.backgroundCommands`
     private func stop(_ task: BackgroundCommandTask) {
-        let commands = appState.environment.toolServices.backgroundCommands
-        Task { await commands.cancel(id: task.id) }
+        Task { await stopTask(task.id) }
     }
 
     /// Remove a completed task. Input: task. Output: none. Depends on
@@ -335,8 +398,7 @@ package struct TerminalSection: View {
     /// - What: Remove a completed task. Input: task. Output: none. Depends on `BackgroundCommandCenter.remove`; the notification triggers `refresh`.
     /// - Dependencies: `BackgroundCommandTask`, `AppEnvironment.toolServices.backgroundCommands`
     private func remove(_ task: BackgroundCommandTask) {
-        let commands = appState.environment.toolServices.backgroundCommands
-        Task { _ = await commands.remove(id: task.id) }
+        Task { await removeTask(task.id) }
     }
 
     /// Put text on the system pasteboard. Input: arbitrary text. Output:

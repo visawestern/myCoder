@@ -7,6 +7,7 @@ package struct SidebarView: View {
     @Environment(WorkspaceSidebarPresentation.self) private var windowPresentation: WorkspaceSidebarPresentation?
     @State private var showNewProjectMenu = false
     @State private var newProjectAdmission: (() -> Bool)?
+    @State private var notificationOutsideOwner = NotificationOutsideClickOwner()
     
     package var body: some View {
         @Bindable var presentation = windowPresentation ?? appState.sidebar.presentation
@@ -130,7 +131,7 @@ package struct SidebarView: View {
             }
         }
         .popover(isPresented: notificationsVisibility, arrowEdge: .trailing) {
-            NotificationsSheet()
+            NotificationsSheet(isPresented: notificationsVisibility, outsideOwner: notificationOutsideOwner)
                 .environmentObject(appState)
                 .environment(appState.environment)
                 .environment(appState.uiServices)
