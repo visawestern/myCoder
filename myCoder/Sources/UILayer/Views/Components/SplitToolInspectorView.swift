@@ -29,7 +29,6 @@ package struct SplitToolInspectorView: View {
     @State private var resultMemo: [ToolResultReadReceipt: String] = [:]
     @State private var loadingReceipts: Set<ToolResultReadReceipt> = []
     @State private var attemptedReceipts: Set<ToolResultReadReceipt> = []
-    @AppStorage("com.mycoder.toolInspector.sidebarWidth") private var inspectorSidebarWidth: Double = 120
 
     package init(
         steps: [ToolCallInspectorStep],
@@ -249,36 +248,38 @@ package struct SplitToolInspectorView: View {
             if isExpanded, let selectedStep {
                 Divider()
 
-                HStack(alignment: .top, spacing: 0) {
-                    // Список шагов — отдельная вертикальная поверхность,
-                    // чтобы много шагов не обрезалось. Но у АКТИВНОГО тула
-                    // вложенного скролла нет: он перехватывал колесо и не
-                    // давал чату прокручиваться, пока модель работает.
-                    Group {
-                        if isActive {
-                            stepList(selected: selectedStep)
-                        } else {
-                            ScrollView(.vertical, showsIndicators: false) {
+                ToolInspectorResizableColumns { sidebarWidth in
+                    HStack(alignment: .top, spacing: 0) {
+                        // Список шагов — отдельная вертикальная поверхность,
+                        // чтобы много шагов не обрезалось. Но у АКТИВНОГО тула
+                        // вложенного скролла нет: он перехватывал колесо и не
+                        // давал чату прокручиваться, пока модель работает.
+                        Group {
+                            if isActive {
                                 stepList(selected: selectedStep)
+                            } else {
+                                ScrollView(.vertical, showsIndicators: false) {
+                                    stepList(selected: selectedStep)
+                                }
                             }
                         }
-                    }
-                    .frame(width: inspectorSidebarWidth, alignment: .top)
-                    .frame(minHeight: 120, maxHeight: isActive ? nil : 320, alignment: .top)
-                    .background(Color.mimo.surface.opacity(0.55))
+                        .frame(width: sidebarWidth.wrappedValue, alignment: .top)
+                        .frame(minHeight: 120, maxHeight: isActive ? nil : 320, alignment: .top)
+                        .background(Color.mimo.surface.opacity(0.55))
 
-                    ColumnResizeHandle(width: $inspectorSidebarWidth)
+                        ColumnResizeHandle(width: sidebarWidth)
 
-                    Group {
-                        if isActive {
-                            inspectorDetail(for: selectedStep)
-                        } else {
-                            ScrollView {
+                        Group {
+                            if isActive {
                                 inspectorDetail(for: selectedStep)
+                            } else {
+                                ScrollView {
+                                    inspectorDetail(for: selectedStep)
+                                }
                             }
                         }
+                        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: isActive ? nil : 320)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 120, maxHeight: isActive ? nil : 320)
                 }
 
                 Divider()

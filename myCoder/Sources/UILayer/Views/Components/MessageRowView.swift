@@ -336,11 +336,14 @@ package struct MessageRow: View {
             }
         } else if let timeline = MessageDisplayLogic.browserScreenshotTimeline(message) {
             ForEach(Array(timeline.enumerated()), id: \.offset) { index, segment in
-                if case .part(.image(let data, let type)) = segment {
-                    MessageImageCollageView(images: [ClipboardImage(base64: data, mimeType: type)], browserScreenshots: true)
-                } else {
-                    segmentView(segment, index: index)
+                Group {
+                    if case .part(.image(let data, let type)) = segment {
+                        MessageImageCollageView(images: [ClipboardImage(base64: data, mimeType: type)], browserScreenshots: true)
+                    } else {
+                        segmentView(segment, index: index)
+                    }
                 }
+                .modifier(BrowserScreenshotSegmentLayout(index: index, segment: segment))
             }
         } else {
             let segments = contentSegments
