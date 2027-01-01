@@ -24,7 +24,28 @@ package struct BrowserCastTabIdentity: Hashable, Sendable {
     /// - What: scopes selection lists without collapsing sibling tabs.
     /// - Dependencies: none.
     package func sharesOwner(with other: Self) -> Bool {
-        provider == other.provider && project == other.project && chat == other.chat
+        provider.utf8.elementsEqual(other.provider.utf8)
+            && project.utf8.elementsEqual(other.project.utf8)
+            && chat.utf8.elementsEqual(other.chat.utf8)
+    }
+
+    /// - Input: two immutable tab identities.
+    /// - Output: true only for identical owner bytes and the same sibling ID.
+    /// - What: prevent Unicode normalization from aliasing two owned resources.
+    /// - Dependencies: sharesOwner, UUID.
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.sharesOwner(with: rhs) && lhs.tab == rhs.tab
+    }
+
+    /// - Input: the hasher for this exact tab identity.
+    /// - Output: owner bytes and sibling identity combined consistently with equality.
+    /// - What: hash the same byte-distinct fields used by the registry lookup.
+    /// - Dependencies: Data, Hasher.
+    package func hash(into hasher: inout Hasher) {
+        hasher.combine(Data(provider.utf8))
+        hasher.combine(Data(project.utf8))
+        hasher.combine(Data(chat.utf8))
+        hasher.combine(tab)
     }
 
     /// - Input: none.
@@ -134,5 +155,56 @@ package struct BrowserCastTabRegistry<Resource> {
         entry.isCasting = active
         entries[tab] = entry
         return entry.resource
+    }
+}
+
+/// A preview may start capture only for the still-current navigation.
+package struct BrowserCastNavigationState {
+    package private(set) var currentID: UUID?
+    private var fileCastPending = false
+
+    package init() {}
+
+    /// - Input: new request identity and the explicit local-preview intent.
+    /// - Output: a navigation that supersedes the previous one.
+    /// - What: associates pending auto-capture only with the new request.
+    /// - Dependencies: UUID.
+    package mutating func begin(_ id: UUID, startsFileCast: Bool) {
+        currentID = id
+        fileCastPending = startsFileCast
+    }
+
+    /// - Input: an explicit capture command, even when already in that state.
+    /// - Output: no pending implicit start; the navigation can still finish.
+    /// - What: both manual start and stop supersede the preview's auto-start.
+    /// - Dependencies: fileCastPending.
+    package mutating func suppressFileCast() {
+        fileCastPending = false
+    }
+
+    /// - Input: a close attempt, successful or not.
+    /// - Output: the prior navigation and its auto-start are retired.
+    /// - What: a late callback cannot revive a closing tab.
+    /// - Dependencies: currentID, fileCastPending.
+    package mutating func invalidate() {
+        currentID = nil
+        fileCastPending = false
+    }
+
+    /// - Input: identity of the completed navigation.
+    /// - Output: whether this exact request may still start file capture.
+    /// - What: an old or manually suppressed start never reaches the controller.
+    /// - Dependencies: currentID, fileCastPending.
+    package func canStartFileCast(after id: UUID) -> Bool {
+        currentID == id && fileCastPending
+    }
+
+    /// - Input: identity of the navigation whose work ended.
+    /// - Output: only the matching current navigation is released.
+    /// - What: late cleanup cannot clear newer navigation or capture intent.
+    /// - Dependencies: currentID, invalidate.
+    package mutating func finish(_ id: UUID) {
+        guard currentID == id else { return }
+        invalidate()
     }
 }

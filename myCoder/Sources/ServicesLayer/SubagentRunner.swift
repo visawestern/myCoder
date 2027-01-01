@@ -22,7 +22,7 @@ package enum SubagentRunner {
         "code_search", "read_symbol"
     ]
 
-    package static let maxToolIterations = 6
+    package static let maxToolIterations = 24
 
     /// - Input: инструменты, которые подагент получил в контракте.
     /// - Output: строки консоли: заголовок с числом и перечень имён, каждая
@@ -52,6 +52,10 @@ package enum SubagentRunner {
     }
 
     package struct Context {
+        /// Strictly scoped external search for an independently assigned expected-task strategy review.
+        var strategySearchAuthorization: ExpectedTaskStrategySearchAuthorization?
+        /// Test-only transport injection; production remains the native web_search implementation.
+        var strategySearchFetch: ((URL) async throws -> String)?
         package let parentSessionID: String
         package let projectKey: String
         package let directory: String
@@ -163,6 +167,8 @@ package enum SubagentRunner {
         let toolList = WebEmulatedTool.allCases.filter { allowedTools.contains($0.rawValue) }
         let toolContract = toolList.isEmpty ? "" : """
 
+        Use project-relative paths. Batch independent reads. Reserve the final round for an evidence-based report.
+        Explicitly mark any check unavailable under this read-only contract as unverified.
         ## Your tools
         Call these tools with a ```tool JSON block; the host executes them and returns a tool_result:
         \(ToolInstructionGuide.build(tools: toolList, agentMode: context.capturedGuidance?.mode ?? .build))
@@ -188,6 +194,7 @@ package enum SubagentRunner {
             services: context.toolServices
         )
         executor.automaticDiagnostics = true
+        executor.webSearchFetch = context.strategySearchFetch
         // A worker in an isolated worktree may only touch that worktree.
         executor.workerWorktreeRoot = context.workingRoot
 
@@ -202,7 +209,8 @@ package enum SubagentRunner {
                 allowedTools: allowedTools,
                 executor: executor,
                 approvalRequest: context.approvalRequest,
-                guidance: context.capturedGuidance, capturedChild: context.capturedChild, childID: child.id),
+                guidance: context.capturedGuidance, capturedChild: context.capturedChild, childID: child.id,
+                strategySearchAuthorization: context.strategySearchAuthorization),
             approvals: SubagentAutoApproval()
         )
         let outcome: (text: String, failed: Bool)
@@ -213,7 +221,16 @@ package enum SubagentRunner {
                     DirectChatMessage(role: "user", content: assignedText)
                 ], model: "subagent"),
                 maxIterations: maxToolIterations
-            ) { _ in }
+            ) { event in
+                guard case .toolFinished(let tool, let id, let result) = event,
+                      context.capturedGuidance == nil, !Task.isCancelled else { return }
+                let part = MessagePartContent.toolCall(name: tool, args: "", result: result, callID: id)
+                await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    DatabaseBridge.shared.saveMessage(Message(role: .assistant, content: "", parts: [part],
+                                                             isFinished: true), sessionId: child.id)
+                }
+            }
             guard await guidedChildCurrent(child.id, context: context) else { throw CancellationError() }
             outcome = (try await transport.response.completedText(completion), false)
         } catch {
@@ -311,6 +328,7 @@ private struct SubagentToolExecutor: TurnToolExecuting {
     let guidance: CapturedSubagentGuidance?
     let capturedChild: CapturedGuidedSubagentChildWitness?
     let childID: String
+    let strategySearchAuthorization: ExpectedTaskStrategySearchAuthorization?
 
     /// - Input: вызов инструмента.
     /// - Output: результат или отказ текстом.
@@ -326,6 +344,9 @@ private struct SubagentToolExecutor: TurnToolExecuting {
         }
         if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: boundaryRoot) {
             return "denied: \(outside) is outside the project. A sub-agent may only read inside the project; ask the parent agent."
+        }
+        if canonicalName == WebEmulatedTool.webSearch.rawValue, let authority = strategySearchAuthorization {
+            return await executor.executeStrategySearch(call, authority: authority, childID: childID)
         }
         if let guidance {
             guard let witness = capturedChild, await guidance.childCurrent(childID, witness: witness) else {
@@ -386,11 +407,15 @@ private actor SubagentPromptTransport: ChatTransport {
             return Message(role: role, content: content)
         }
         guard await SubagentRunner.guidedChildCurrent(childID, context: context) else { throw CancellationError() }
-        let result = try await SubagentRunner.callModel(conversation: conversation, context: context, childID: childID)
+        var input = conversation
+        if request.messages.filter({ $0.role == "assistant" }).count >= SubagentRunner.maxToolIterations - 1 {
+            input.append(Message(role: .user, content: "Final round. Report verified findings and missing evidence now. No tool calls."))
+        }
+        let result = try await SubagentRunner.callModel(conversation: input, context: context, childID: childID)
         if context.capturedGuidance != nil {
             try await SubagentRunner.persistGuidedChildReply(result.content, childID: childID, context: context)
         } else {
-            DatabaseBridge.shared.saveMessage(Message(role: .assistant, content: result.content), sessionId: childID)
+            DatabaseBridge.shared.saveMessage(Message(role: .assistant, content: result.content, isFinished: true), sessionId: childID)
         }
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
         let events = response.events(content: result.content, finishReason: result.finishReason)

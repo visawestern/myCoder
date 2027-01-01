@@ -438,7 +438,9 @@ extension TaskGuidanceProfileSelection {
         if classify(text, softwareScope: true)?.isExecutionOriented == true { return true }
         if matches(text, ["сделай 3d html", "создай 3d html", "создай html", "сделай html",
                           "создай файл", "измени файл", "create a file", "create an html file",
-                          "write a file", "edit the file"]) { return true }
+                          "write a file", "edit the file", "сделай standalone", "создай standalone",
+                          "сделай один html", "доработай", "реализуй", "исправь", "добавь в файл",
+                          "build a standalone", "create a standalone", "implement", "update the file"]) { return true }
         // A compound request may start with a check, then explicitly direct
         // the agent to write a named project file.
         return matches(text, ["check", "проверь"]) && text.contains("/")

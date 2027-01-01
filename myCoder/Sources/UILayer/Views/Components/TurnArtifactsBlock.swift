@@ -23,10 +23,7 @@ package struct TurnArtifactsBlock: View {
         let labels = ReportedFilePathLabels.labels(
             for: artifacts.map(\.path), projectRoot: projectRoot, preferRelativePaths: true)
         if !artifacts.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L.t("Reported files"))
-                    .interfaceFont(size: 10, weight: .semibold)
-                    .foregroundColor(Color.mimo.textMuted)
+            DisclosureGroup {
                 Text(L.t("File availability does not verify edits, a commit or publication."))
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textSecondary)
@@ -38,6 +35,13 @@ package struct TurnArtifactsBlock: View {
                         row(artifact, displayPath: labels[artifact.path] ?? "…")
                     }
                 }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(L.t("Reported files"))
+                    Text("\(artifacts.count)")
+                }
+                .interfaceFont(size: 11, weight: .semibold)
+                .foregroundColor(Color.mimo.textSecondary)
             }
             .padding(.top, 4)
         }

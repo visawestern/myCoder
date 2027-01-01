@@ -58,6 +58,29 @@ struct ExecutorBridgeWiringTests {
         #expect(exact.bridge as? AntiBrowserAutomationBridge === first)
     }
 
+    @Test("Only a project-owned executor initializes its undo namespace")
+    func standaloneBridgeDoesNotInitializeUndoNamespace() {
+        let fallback = "/synthetic/standalone-fallback"
+        let project = "/synthetic/registered-project"
+        var openedPaths: [String] = []
+        let recordUndoOpen: (String) throws -> ProjectUndoManager = { path in
+            openedPaths.append(path)
+            throw ProjectUndoError.entryNotFound
+        }
+
+        let standalone = ProjectWebToolExecutor.bridged(
+            projectRoot: fallback, isProjectless: true, tabKey: nil,
+            services: ToolRuntimeServices(), makeUndoManager: recordUndoOpen)
+        #expect(standalone.projectRoot == fallback)
+        #expect(standalone.undoManager == nil)
+        #expect(openedPaths.isEmpty)
+
+        _ = ProjectWebToolExecutor.bridged(
+            projectRoot: project, tabKey: nil,
+            services: ToolRuntimeServices(), makeUndoManager: recordUndoOpen)
+        #expect(openedPaths == [project])
+    }
+
     @Test("Корень проекта и уровень доступа не теряются")
     func wiringKeepsExecutorSettings() {
         let executor = ProjectWebToolExecutor.bridged(

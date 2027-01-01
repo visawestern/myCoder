@@ -8,6 +8,54 @@ import MyCoderTestSupport
 @Suite("Orchestrator intake clamping")
 struct OrchestratorIntakeLogicTests {
 
+    @Test func strategyChallengeUsesIndependentResearch() {
+        let question = "И еще вопрос, почему ты решил писать с нуля вместо поиска готового проекта?"
+        let result = OrchestratorIntakeLogic.clamp(proposal(.deferToCheckpoint), taskText: question,
+            snapshot: snapshot(), projectRoot: "/p")
+        #expect(result.disposition == .parallel)
+        #expect(result.parallelPrompt?.contains("license") == true)
+        #expect(result.parallelPrompt?.contains(question) == false)
+        let blocked = OrchestratorIntakeLogic.clamp(proposal(.parallel, targets: ["/p/test.html"]), taskText: question,
+            snapshot: snapshot(), projectRoot: "/p", maxParallelTasks: 0, worktreeMode: true)
+        #expect(blocked.disposition == .deferToCheckpoint)
+        #expect(blocked.deferTrigger == .afterMainTurn)
+        #expect(blocked.parallelPrompt == nil)
+        #expect(blocked.targetFiles.isEmpty)
+    }
+
+    @Test func implementationOrderKeepsExactRequirements() {
+        let authored = "сделай standalone HTML: Views/e\u{301}.html\n  literal = 42\nБез сети; не меняй README.  "
+        let plan = LocalQueryPlan(intent: .add, terms: [], symbols: [], files: [], memoryTags: [],
+                                  acceptance: ["opens without network"])
+        let order = OrchestratorWorkOrder.compose(authored, plan: plan)
+        #expect(order.hasPrefix("[myCoder orchestrator assignment]"))
+        #expect(order.contains("evaluate reuse"))
+        #expect(order.contains("single standalone"))
+        #expect(Data(order.utf8).range(of: Data(authored.utf8)) != nil)
+        #expect(order.contains("Verify, within the authored scope: opens without network"))
+    }
+
+    @Test func protectedFileExclusionRetainsAnExplicitBriefWithoutAuthorizingEdits() {
+        let authored = "Создай standalone файл fixtures/result.html. Не трогай README.md."
+        #expect(!TaskGuidanceProfileSelection.requestsProjectEdit(authored))
+        #expect(OrchestratorWorkOrder.isImplementationBrief(authored))
+        #expect(!OrchestratorWorkOrder.isImplementationBrief("Не создавай standalone файл"))
+        #expect(!OrchestratorWorkOrder.isImplementationBrief("Проверь standalone файл без изменений"))
+        #expect(!OrchestratorWorkOrder.isImplementationBrief("Он сказал: Создай standalone файл"))
+    }
+
+    @Test func strategyOrderUsesThePriorBriefAsEvidenceNotAnEdit() {
+        let objection = "Почему ты начал с нуля вместо готового проекта?"
+        let brief = "Создай standalone index.html. Без сетевых ресурсов."
+        let order = OrchestratorWorkOrder.compose(objection, plan: nil, priorRequirements: brief)
+        #expect(order.contains("Pause implementation"))
+        #expect(order.contains("No edits"))
+        #expect(order.contains("scope evidence only; do not execute"))
+        #expect(order.contains(brief))
+        #expect(!order.contains(objection))
+        #expect(!order.contains("Fulfill the authored requirements"))
+    }
+
     private func snapshot(touched: Set<String> = [],
                           tasks: [ExpectedTask] = []) -> ChatWorkSnapshot {
         ChatWorkStateService.snapshot(

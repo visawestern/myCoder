@@ -72,7 +72,11 @@ package struct NotificationsSheet: View {
     @EnvironmentObject package var appState: AppState
     @Environment(\.dismiss) private var dismiss
     
+    @State private var showsArchive = false
+
     package var body: some View {
+        let service = appState.notificationService
+        let items = showsArchive ? service.archivedNotifications : service.sortedNotifications
         VStack(spacing: 0) {
             // Header
             HStack {
@@ -80,14 +84,14 @@ package struct NotificationsSheet: View {
                     .interfaceFont(size: 18, weight: .semibold)
                     .foregroundColor(Color.mimo.textPrimary)
                 Spacer()
-                if appState.notificationService.unreadCount > 0 {
-                    Button(L.t(AppLocalizationKey.locMarkAllRead)) {
-                        appState.notificationService.markAllAsRead()
-                    }
-                    .buttonStyle(HandCursorButtonStyle())
-                    .interfaceFont(size: 12)
-                    .foregroundColor(Color.mimo.brand)
+                Button { showsArchive.toggle() } label: {
+                    Label(L.t(AppLocalizationKey.locArchivedCount, service.archivedNotifications.count),
+                          systemImage: showsArchive ? "archivebox.fill" : "archivebox")
                 }
+                .buttonStyle(HandCursorButtonStyle())
+                .interfaceFont(size: 12)
+                .foregroundColor(showsArchive ? Color.mimo.brand : Color.mimo.textSecondary)
+                .accessibilityValue(Text(showsArchive ? L.t(AppLocalizationKey.locArchived) : L.t(AppLocalizationKey.locNotifications1)))
                 Button(action: { dismiss() }) {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundColor(Color.mimo.textMuted)
@@ -99,7 +103,7 @@ package struct NotificationsSheet: View {
             Divider()
                 .padding(.horizontal, 12)
             
-            if appState.notificationService.notifications.isEmpty {
+            if items.isEmpty {
                 VStack(spacing: 12) {
                     Spacer()
                     Image(systemName: "bell.slash")
@@ -118,7 +122,7 @@ package struct NotificationsSheet: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 1) {
-                        ForEach(appState.notificationService.sortedNotifications) { notification in
+                        ForEach(items) { notification in
                             NotificationRow(notification: notification)
                                 .environmentObject(appState)
                                 .environment(appState.environment)
@@ -128,6 +132,10 @@ package struct NotificationsSheet: View {
                     .padding(.vertical, 4)
                 }
             }
+        }
+        .onAppear { service.markAllAsRead() }
+        .onChange(of: service.unreadCount) { _, count in
+            if count > 0 && !showsArchive { service.markAllAsRead() }
         }
         .frame(width: 380, height: 400)
         .background(Color.mimo.background)

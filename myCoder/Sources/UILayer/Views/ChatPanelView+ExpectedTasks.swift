@@ -84,6 +84,12 @@ extension ChatPanelView {
     /// - Dependencies: OrchestratorIntakePlanner, ExpectedTaskStore, ExpectedTaskDispatcher, messageQueue
     package func assessExpectedTask(_ task: ExpectedTask) {
         let snapshot = expectedTaskSnapshot(for: task)
+        let research = OrchestratorWorkOrder.challengesApproach(task.text)
+        let priorRequest = research ? messageStore.messages(in: task.sessionID).last {
+            $0.role == .user && !OrchestratorWorkOrder.challengesApproach($0.content)
+                && OrchestratorWorkOrder.isImplementationBrief($0.content)
+        }?.content : nil
+        let workerContext = expectedTaskContext(for: task)
         let projectRoot = appState.selectedWorkspace?.path ?? ""
         let language = appState.appLanguage
         // Worktree-изоляция разрешена и есть свободный слот: флаг уходит в
@@ -118,7 +124,7 @@ extension ChatPanelView {
                     sessionID: task.sessionID,
                     "intake context before verdict: \(pointContextSummary == nil ? "no index match" : "ranked files")")
             }
-            let proposal = await OrchestratorIntakePlanner.assess(
+            var proposal = await OrchestratorIntakePlanner.assess(
                 task: task,
                 snapshot: snapshot,
                 language: language,
@@ -127,6 +133,9 @@ extension ChatPanelView {
                 worktreeMode: worktreeMode,
                 pointContextSummary: pointContextSummary
             )
+            if research, proposal.disposition == .parallel {
+                proposal.parallelPrompt = OrchestratorWorkOrder.compose(task.text, plan: nil, priorRequirements: priorRequest)
+            }
             // Пока работал планировщик, задачу могли отменить: отменённую
             // директиву не пишем в стор и не диспатчим (F-GO-2).
             guard let current = appState.environment.expectedTasks.tasks(for: task.sessionID)
@@ -145,7 +154,8 @@ extension ChatPanelView {
 
             switch proposal.disposition {
             case .parallel:
-                if WorktreeWorkerSettingsLogic.resolved(
+                if !OrchestratorWorkOrder.challengesApproach(task.text),
+                   WorktreeWorkerSettingsLogic.resolved(
                     enabled: appState.settings.workerWorktreesEnabled),
                    let repoPath = appState.selectedWorkspace?.path, !repoPath.isEmpty {
                     runWorktreeWorker(for: task, proposal: proposal, repoRoot: repoPath)
@@ -153,8 +163,8 @@ extension ChatPanelView {
                     appState.environment.expectedTaskDispatcher.enqueue(
                         taskID: task.id,
                         sessionID: task.sessionID,
-                        context: expectedTaskContext(for: task),
-                        prompt: proposal.parallelPrompt ?? task.text
+                        context: workerContext,
+                        prompt: proposal.parallelPrompt ?? OrchestratorWorkOrder.compose(task.text, plan: nil)
                     )
                 }
             case .inline:

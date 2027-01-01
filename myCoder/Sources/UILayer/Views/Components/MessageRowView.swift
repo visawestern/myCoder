@@ -324,8 +324,8 @@ package struct MessageRow: View {
     /// Зависимости: `MessageImageCollageView`, `segmentView`.
     @ViewBuilder
     private func contentWithImages(_ projection: MessageImageCollageProjection) -> some View {
-        let segments = contentSegments
         if isTrailing {
+            let segments = contentSegments
             HStack(alignment: .top, spacing: 8) {
                 MessageImageCollageView(projection: projection, browserScreenshots: hasBrowserScreenshots)
                 VStack(alignment: .trailing, spacing: 8) {
@@ -334,7 +334,16 @@ package struct MessageRow: View {
                     }
                 }
             }
+        } else if let timeline = MessageDisplayLogic.browserScreenshotTimeline(message) {
+            ForEach(Array(timeline.enumerated()), id: \.offset) { index, segment in
+                if case .part(.image(let data, let type)) = segment {
+                    MessageImageCollageView(images: [ClipboardImage(base64: data, mimeType: type)], browserScreenshots: true)
+                } else {
+                    segmentView(segment, index: index)
+                }
+            }
         } else {
+            let segments = contentSegments
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                     segmentView(segment, index: index)

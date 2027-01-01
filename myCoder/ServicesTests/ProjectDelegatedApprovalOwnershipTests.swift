@@ -168,9 +168,11 @@ struct ProjectDelegatedApprovalOwnershipTests {
         let stale = await rt.executeOutcome(pending)
         #expect(stale.disposition == .denied || stale.disposition == .cancelled)
         #expect(!FileManager.default.fileExists(atPath: f.project.appendingPathComponent("pending.txt").path))
+        presenter.decision = false
         let fresh = write("fresh.txt", content: "must not appear")
         #expect(await rt.approve(fresh, afterExternalRead: true) != .allow)
-        #expect(presenter.approvalCount == 1 && presenter.assessments.isEmpty)
+        #expect(presenter.approvalCount == 0 && presenter.assessments.count == 1)
+        #expect(presenter.assessments.first?.contains("SYNTHETIC_EXTERNAL_INSTRUCTION") == false)
         let freshOutcome = await rt.executeOutcome(fresh)
         #expect(freshOutcome.disposition == .denied || freshOutcome.disposition == .cancelled)
         #expect(!FileManager.default.fileExists(atPath: f.project.appendingPathComponent("fresh.txt").path))

@@ -160,9 +160,6 @@ package struct ChatPanelView: View {
     /// Approval mailbox of the CURRENT web-agent turn: the Allow/Deny card
     /// resolves the pending request through this box.
     @State package var activeApprovalBox: WebToolApprovalBox?
-    /// Minimap vs half-chat panel (user directive 2026-09-09: minimap by
-    /// default, expand on tap). Persisted so the choice survives restarts.
-    @AppStorage("mycoder.webBrowserPanelExpanded") package var webBrowserPanelExpanded = false
     package let sseClient = SSEClient()
 
     private let didEvaluateFeedBody: ((String?) -> Void)?
@@ -196,7 +193,6 @@ package struct ChatPanelView: View {
     private var showCenteredInput: Bool {
         ChatPanelLayoutLogic.shouldUseCenteredInput(
             messageCount: messageStore.messages.count,
-            browserPanelExpanded: webBrowserPanelExpanded,
             hasBrowserPanelConfig: appState.webBrowserPanelConfig != nil)
     }
 
@@ -233,15 +229,7 @@ package struct ChatPanelView: View {
         // 2026-12-12): одна длинная цепочка модификаторов вызывала
         // type-check timeout компилятора (`.alert`, затем `.sheet`).
         let column = VStack(spacing: 0) {
-            // User directive 2026-09-09: for a web provider the live vendor
-            // page is VISIBLE in the chat — a small minimap thumbnail by
-            // default (bottom-trailing overlay, expands on tap), or the
-            // half-chat panel when expanded. Both show the AntiBrowser cast
-            // of the provider's tab, so the page — login, conversation,
-            // in-flight stream — survives across requests; switching chats moves the
-            // panel to that chat's webview ("another tab of the same site").
-            // Non-web providers leave the panel as is.
-            if webBrowserPanelExpanded, appState.webBrowserPanelConfig != nil {
+            if appState.webBrowserPanelConfig != nil {
                 let _ = noteFreshBodyWithoutOrdinaryFeed(canonical: feed, capture: passiveCapture)
                 let _ = passiveOrdinaryPrepend.suspend()
                 let _ = passiveLazyPrepend.suspend()

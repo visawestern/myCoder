@@ -1,5 +1,4 @@
 import Foundation
-
 import MyCoderCore
 
 /// Единственный движок хода (книга, п. 3.1): контекст → стрим → разбор →
@@ -8,8 +7,7 @@ import MyCoderCore
 package actor TurnEngine {
     /// Presentation receipt only. A normal return can also mean a limit, a partial call, or no answer.
     package enum Completion: Equatable, Sendable {
-        case finalAnswer
-        case noFinalAnswer
+        case finalAnswer, noFinalAnswer
     }
 
     private let transport: ChatTransport
@@ -124,6 +122,7 @@ package actor TurnEngine {
         var tools = request.tools
         var messageStyle = request.toolMessageStyle
         var iterations = 0
+        var critic = TurnProgressCritic()
         // Первый внешний источник хода (книга, п. 8.2).
         var externalSource: String?
         // Один нудж на «объявленное, но не сделанное» и до двух попыток на
@@ -417,7 +416,10 @@ package actor TurnEngine {
                 let neighbour = batchSources.first { $0.index != index }?.source
                 let gatedBy = WebToolAccessGate.isMutating(toolCall) ? (externalSource ?? neighbour) : nil
                 let verdict: TurnApprovalVerdict
-                if let gatedBy {
+                if let correction = critic.correction(for: toolCall, iteration: iterations) {
+                    verdict = .deny(reason: correction)
+                    await onEvent(.notice(correction))
+                } else if let gatedBy {
                     verdict = await approvals.approveAfterExternalRead(toolCall, source: gatedBy,
                         pendingExternalReadInBatch: neighbour != nil)
                 } else {
@@ -490,6 +492,7 @@ package actor TurnEngine {
                         outcome = TurnToolExecution(text: reason, disposition: .denied)
                     }
                 }
+                critic.observe(item.toolCall, outcome: outcome)
                 let result = outcome.text
                 repeatBlockObserved = repeatBlockObserved || outcome.repeatBlocked
                 noFreshBatch = noFreshBatch && (outcome.repeatBlocked || outcome.cachedReplay) && !mutation
@@ -508,9 +511,10 @@ package actor TurnEngine {
             // этапы не пересекаются, двойного учёта нет.
             await onEvent(.console(timeline.finish(.tools, since: toolsBegin, step: iterations)))
             try Task.checkCancellation()
-            // A host-blocked repeat may end a batch of only blocked/cached
-            // nonmutating requests. Cache-only batches, denied actions, and
-            // any fresh work retain the existing continuation behavior.
+            if critic.exhausted {
+                await onEvent(.finished(finishReason: "tool repetition without progress"))
+                return .noFinalAnswer
+            }
             if repeatBlockObserved && noFreshBatch {
                 await onEvent(.notice("Stopped repeated local directory listing after two identical missing-path failures. No third identical listing was run."))
                 try Task.checkCancellation()

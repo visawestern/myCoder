@@ -33,7 +33,7 @@ package enum ExpectedTaskVerificationLogic {
         let segment = String(line[range.upperBound...])
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let upperSegment = segment.uppercased()
-        if upperSegment.hasPrefix("PASS") { return .pass }
+        if upperSegment == "PASS" { return .pass }
         if upperSegment.hasPrefix("FAIL") {
             let reason = segment
                 .dropFirst(4)
@@ -48,9 +48,9 @@ package enum ExpectedTaskVerificationLogic {
     /// - Output: prompt
     /// - What: independent check with a machine verdict
     /// - Dependencies: task
-    package static func verificationPrompt(task: ExpectedTask, result: String) -> String {
+    package static func verificationPrompt(task: ExpectedTask, result: String, assignment: String? = nil) -> String {
         """
-        Independently verify this task result. Task: \(task.text)
+        Independently verify this task result. Task: \(assignment ?? task.text)
         The executor claims:
         \(result.prefix(4_000))
 

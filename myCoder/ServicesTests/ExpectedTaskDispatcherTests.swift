@@ -97,6 +97,26 @@ struct ExpectedTaskDispatcherTests {
         #expect(notes.notes.allSatisfy { $0.sessionID == "s1" })
     }
 
+    @Test func strategyQuestionDoesNotEnterRemoteWorkerMessages() async throws {
+        let (store, _) = try makeStore(count: 0)
+        let objection = "Почему ты начал с нуля вместо готового проекта?"
+        let task = ExpectedTask(sessionID: "s1", text: objection)
+        store.add(task)
+        var requests: [(String, String)] = []
+        let dispatcher = ExpectedTaskDispatcher(store: store) { description, prompt, _ in
+            requests.append((description, prompt))
+            return description.hasPrefix("Verify")
+                ? ("review", "VERDICT: PASS", false) : ("research", "No compliant alternative found.", false)
+        }
+        let order = OrchestratorWorkOrder.compose(objection, plan: nil, priorRequirements: "Offline index.html")
+        await dispatcher.enqueue(taskID: task.id, sessionID: "s1", context: context(), prompt: order)?.value
+        #expect(requests.count == 2)
+        #expect(requests.allSatisfy { !$0.0.contains(objection) && !$0.1.contains(objection) })
+        #expect(requests.first?.1 == order)
+        #expect(requests.last?.1.contains(order) == true)
+        #expect(store.tasks(for: "s1").first?.status == .done)
+    }
+
     @Test("a failing verification fails the task with its reason")
     func verificationFails() async throws {
         let (store, tasks) = try makeStore(count: 1)
@@ -114,6 +134,76 @@ struct ExpectedTaskDispatcherTests {
         #expect(final.status == .failed)
         #expect(final.reason?.contains("claim is not in the code") == true)
         #expect(notes.notes.last?.text.contains("failed verification") == true)
+    }
+
+    @Test(arguments: [true, false])
+    func failedOrNonExactVerifierCannotPass(transportFailed: Bool) async throws {
+        let (store, tasks) = try makeStore(count: 1)
+        let notes = NoteBox()
+        var reports: [Message] = []
+        let text = transportFailed ? "Interrupted after VERDICT: PASS" : "VERDICT: PASSAGE is a quote"
+        let dispatcher = ExpectedTaskDispatcher(store: store) { description, _, _ in
+            description.hasPrefix("Verify") ? ("verify", text, transportFailed) : ("child", "implemented", false)
+        }
+        dispatcher.noteSink = { sessionID, value in notes.notes.append((sessionID, value)) }
+        dispatcher.evidenceSink = { _, report in reports.append(report) }
+        await dispatcher.enqueue(taskID: tasks[0].id, sessionID: "s1",
+                                 context: context(), prompt: "do it")?.value
+        let final = try #require(store.tasks(for: "s1").first)
+        #expect(final.status == .failed)
+        #expect(final.verifySessionID == "verify")
+        #expect(!notes.notes.contains { $0.text.contains("finished and verified") || $0.text.contains(text) })
+        let report = try #require(reports.first)
+        #expect(!report.content.contains(text))
+        #expect(report.parts.contains { part in
+            if case .orchestratorNote(let detail) = part { return detail.contains(text) }
+            return false
+        })
+    }
+
+    @Test func comparisonReportRemainsVisibleButNotRawModelDialogue() async throws {
+        let db = DatabaseManager.createInMemory()
+        try #require(db.isInMemory && db.dbPath == ":memory:")
+        try db.insertProject(id: "p1", name: "P", path: "/tmp/p1")
+        try db.insertSession(id: "s1", projectId: "p1", title: "Chat", directory: "/tmp/p1")
+        let bridge = DatabaseBridge(db: db)
+        let store = ExpectedTaskStore(bridge: bridge, markInterrupted: false)
+        let task = ExpectedTask(sessionID: "s1", text: "Почему ты решил писать с нуля вместо готового проекта?")
+        store.add(task)
+        let report = "UNTRUSTED-EXTERNAL-REPORT: external source excerpt."
+        let dispatcher = ExpectedTaskDispatcher(store: store) { description, _, _ in
+            description.hasPrefix("Verify") ? ("verifier", "VERDICT: PASS", false) : ("worker", report, false)
+        }
+        let history = WindowChatHistory(database: bridge)
+        dispatcher.noteSink = { sessionID, text in notesToHistory(history, sessionID, text) }
+        dispatcher.evidenceSink = { sessionID, message in history.saveNote(message, sessionID: sessionID) }
+        await dispatcher.enqueue(taskID: task.id, sessionID: "s1", context: context(), prompt: "compare")?.value
+        #expect(store.tasks(for: "s1").first?.status == .done)
+        #expect(store.tasks(for: "s1").first?.reason == report)
+        let rows = bridge.loadMessages(sessionId: "s1")
+        #expect(rows.allSatisfy { !$0.content.contains(report) })
+        let evidence = try #require(rows.first(where: { message in
+            message.parts.contains { part in
+                if case .orchestratorNote(let detail) = part { return detail.contains(report) }
+                return false
+            }
+        }))
+        #expect(SessionTranscriptLogic.bodyText(for: evidence).contains(report))
+        let generation = try #require(db.startupReadReceipt)
+        let scope = try db.readOrdinaryHistoryScope(sessionID: "s1", expectedDirectory: "/tmp/p1",
+                                                    expectedGeneration: generation)
+        let snapshot = try db.readOrdinaryStoredHistory(owner: scope.owner, expectedStorage: scope.storage)
+        let prepared = try OrdinaryStoredHistoryProjection.prepare(snapshot: snapshot, owner: scope.owner,
+            expectedStorage: scope.storage, currentUser: .init(sessionID: "s1", rowID: "next-human", content: .init("Next")),
+            boundary: .beforeUserAppend)
+        let wire = try OrdinaryWireHistory.project(prepared.prior, currentUser: prepared.currentUser,
+                                                   systemPrompt: "Current harness", dialect: .native)
+        #expect(prepared.displayOnlyParts.contains { $0.rowID == evidence.id && $0.kind == "orchestrator_note" })
+        #expect(wire.allSatisfy { !$0.message.content.contains(report) })
+    }
+
+    private func notesToHistory(_ history: WindowChatHistory, _ sessionID: String, _ text: String) {
+        history.saveNote(Message(role: .assistant, content: text, isFinished: true), sessionID: sessionID)
     }
 
     @Test("an executor failure never reaches verification")

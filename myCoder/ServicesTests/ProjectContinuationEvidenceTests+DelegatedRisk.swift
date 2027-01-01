@@ -119,9 +119,16 @@ extension ProjectContinuationEvidenceTests {
         executor.untrustedSources.record("web_fetch:fixture.invalid")
         #expect(!executor.untrustedSources.hasOnlyReviewedCommands)
         let previous = presenter.approvals
+        presenter.decision = false
         #expect(await runtime.approve(edit, afterExternalRead: true) != .allow)
+        #expect(presenter.approvals == previous)
+        #expect(presenter.assessments.count == 5)
+        presenter.decision = true
+        #expect(await runtime.approve(edit, afterExternalRead: true) == .allow)
+        #expect(presenter.assessments.count == 6)
+        #expect(presenter.approvals == previous)
+        #expect(await runtime.approve(unknown, afterExternalRead: true) != .allow)
         #expect(presenter.approvals == previous + 1)
-        #expect(presenter.assessments.count == 4)
         #expect(state.approvedCalls.isEmpty)
     }
 }

@@ -129,6 +129,118 @@ struct BrowserCastTabRegistryTests {
         #expect(registry.extraTabs(ownedBy: first) == [second])
     }
 
+    @Test("An explicit stop or close attempt cannot revive a pending file preview")
+    func pendingFilePreviewCanBeRetired() {
+        var navigation = BrowserCastNavigationState()
+        let first = UUID()
+        navigation.begin(first, startsFileCast: true)
+        #expect(navigation.canStartFileCast(after: first))
+        navigation.suppressFileCast()
+        #expect(navigation.currentID == first)
+        #expect(!navigation.canStartFileCast(after: first))
+        let second = UUID()
+        navigation.begin(second, startsFileCast: true)
+        navigation.invalidate()
+        #expect(navigation.currentID == nil)
+        #expect(!navigation.canStartFileCast(after: second))
+    }
+
+    @Test("Superseded navigation cleanup cannot erase the newer file preview")
+    func previewCompletionIsExact() {
+        var navigation = BrowserCastNavigationState()
+        let first = UUID()
+        let second = UUID()
+        navigation.begin(first, startsFileCast: true)
+        navigation.begin(second, startsFileCast: true)
+        #expect(!navigation.canStartFileCast(after: first))
+        navigation.finish(first)
+        #expect(navigation.currentID == second)
+        #expect(navigation.canStartFileCast(after: second))
+        navigation.finish(second)
+        #expect(navigation.currentID == nil)
+        #expect(!navigation.canStartFileCast(after: second))
+        navigation.begin(second, startsFileCast: false)
+        #expect(!navigation.canStartFileCast(after: second))
+    }
+
+    @Test("Byte-distinct Unicode owners cannot alias registry resources or sibling selection")
+    func byteDistinctOwners() {
+        let composed = "\u{00E9}"
+        let decomposed = "e\u{0301}"
+        #expect(composed == decomposed)
+        #expect(!composed.utf8.elementsEqual(decomposed.utf8))
+        let id = UUID()
+        let original = BrowserCastTabIdentity(provider: composed, project: composed, chat: composed, tab: id)
+        let aliases = [
+            BrowserCastTabIdentity(provider: decomposed, project: composed, chat: composed, tab: id),
+            BrowserCastTabIdentity(provider: composed, project: decomposed, chat: composed, tab: id),
+            BrowserCastTabIdentity(provider: composed, project: composed, chat: decomposed, tab: id)
+        ]
+        let sibling = BrowserCastTabIdentity(provider: composed, project: composed, chat: composed, tab: UUID())
+        #expect(Set([original] + aliases + [sibling]).count == 5)
+        #expect(Set(([original] + aliases + [sibling]).compactMap(\.explicitBridgeKey)).count == 5)
+        #expect(original.sharesOwner(with: sibling))
+        var registry = BrowserCastTabRegistry<String>()
+        _ = registry.select(original) { "original" }
+        _ = registry.setCasting(true, tab: original)
+        for alias in aliases {
+            #expect(!original.sharesOwner(with: alias))
+            #expect(registry[alias] == nil)
+            #expect(registry.setCasting(false, tab: alias) == nil)
+            #expect(registry.select(alias) { "different" } == "different")
+            #expect(registry.extraTabs(ownedBy: alias) == [alias])
+        }
+        _ = registry.select(sibling) { "sibling" }
+        #expect(registry.extraTabs(ownedBy: original) == [original, sibling])
+        #expect(registry[original] == "original" && registry.isCasting(original))
+    }
+
+    @Test("An outgoing tool request cannot borrow a Unicode-equivalent owner's explicit cast")
+    func byteDistinctToolKey() {
+        let composed = "\u{00E9}"
+        let decomposed = "e\u{0301}"
+        let config = WebBrowserPanelConfig(providerID: "local-file", providerName: "File",
+            projectID: composed, chatID: composed, tabID: UUID())
+        let explicit = WebBrowserCastLogic.tabKey(for: config)
+        #expect(WebBrowserCastLogic.toolKey(current: config, projectID: composed, chatID: composed) == explicit)
+        for (project, chat) in [(decomposed, composed), (composed, decomposed)] {
+            let expected = WebBrowserCastLogic.toolKey(current: nil, projectID: project, chatID: chat)
+            let captured = WebBrowserCastLogic.toolKey(current: config, projectID: project, chatID: chat)
+            #expect(captured.utf8.elementsEqual(expected.utf8))
+            #expect(!captured.utf8.elementsEqual(explicit.utf8))
+        }
+    }
+
+    @MainActor
+    @Test("A resolver returning a normalized wire-key alias cannot start capture")
+    func castRefusesAliasedBridge() {
+        let composed = "\u{00E9}"
+        let decomposed = "e\u{0301}"
+        let owned = WebBrowserPanelConfig(providerID: "local-file", providerName: "File",
+            projectID: composed, chatID: "owner")
+        let alias = WebBrowserPanelConfig(providerID: "local-file", providerName: "File",
+            projectID: decomposed, chatID: "owner")
+        let offeredKey = WebBrowserCastLogic.tabKey(for: alias)
+        let exactKey = WebBrowserCastLogic.tabKey(for: owned)
+        #expect(offeredKey == exactKey && !offeredKey.utf8.elementsEqual(exactKey.utf8))
+        // No profile/token lookup or engine bootstrap. The synchronous stop
+        // also runs before the MainActor can schedule a faulty capture.
+        let inert = AntiBrowserAutomationBridge(tabKey: offeredKey, apiPort: 1)
+        inert.engineBootstrap = nil
+        var requests: [Data] = []
+        let store = WebBrowserCastStore { key in
+            requests.append(Data(key.utf8))
+            return inert
+        }
+        #expect(store.activate(owned))
+        defer { store.setCasting(false, for: owned) }
+        store.setCasting(true, for: owned)
+        #expect(requests == [Data(exactKey.utf8)])
+        #expect(!store.isCasting)
+        #expect(store.bridge == nil && store.controller == nil)
+        #expect(store.navigationError != nil)
+    }
+
     private func tab(chat: String, id: UUID) -> BrowserCastTabIdentity {
         BrowserCastTabIdentity(provider: "p", project: "project", chat: chat, tab: id)
     }

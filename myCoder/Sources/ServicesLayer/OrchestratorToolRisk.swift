@@ -11,8 +11,12 @@ package enum OrchestratorToolRisk: Sendable {
     /// - What: classify the operation, not words in the file contents or card text.
     /// - Dependencies: tool normalization, host destructive guard and external-source ledger.
     static func route(_ call: WebToolCall, executor: ProjectWebToolExecutor) -> Self {
-        guard !executor.untrustedSources.hasExternalRead || executor.untrustedSources.hasOnlyReviewedCommands,
-              executor.effectiveProjectSearchScope != nil else { return .manual }
+        guard executor.effectiveProjectSearchScope != nil else { return .manual }
+        if executor.untrustedSources.hasExternalRead && !executor.untrustedSources.hasOnlyReviewedCommands {
+            // External text cannot authorize any operation. Only ordinary project edits
+            // may be resubmitted to the independent reviewer with the original user goal.
+            guard route(call, root: executor.projectRoot, reviewedOutput: false) == .projectEdit else { return .manual }
+        }
         return route(call, root: executor.projectRoot, reviewedOutput: executor.untrustedSources.hasExternalRead)
     }
 
@@ -79,6 +83,9 @@ package enum OrchestratorToolRisk: Sendable {
                   || (97...122).contains($0) || [32, 45, 46, 47, 95].contains($0) }) else { return false }
         let words = command.split(separator: " ").map(String.init)
         guard words.count >= 2 else { return false }
+        if words.count == 2, words[0] == "python3", words[1].hasPrefix("tests/test_"),
+           words[1].hasSuffix(".py"), !words[1].contains(".."),
+           words[1].filter({ $0 == "/" }).count == 1 { return true }
         let fixed: [[String]] = [
             ["npm", "test"], ["npm", "run", "test"], ["npm", "run", "build"],
             ["pnpm", "test"], ["pnpm", "run", "build"],

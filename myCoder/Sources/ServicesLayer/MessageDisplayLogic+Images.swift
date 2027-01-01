@@ -88,6 +88,28 @@ extension MessageDisplayLogic {
         return MessageImageCollageProjection(visibleImages: visible, totalImageCount: total)
     }
 
+    /// - Input: a message's ordered parts, tool metadata and approvals.
+    /// - Output: the interleaved screenshot timeline, or nil to keep the normal collage.
+    /// - What: only nonempty image parts activate the browser timeline, preserving legacy attachment fallback.
+    /// - Dependencies: chatDisplayParts, MessageRowPartsLogic, MessageContentSegment.
+    package static func browserScreenshotTimeline(_ message: Message) -> [MessageContentSegment]? {
+        guard message.role != .user,
+              message.parts.contains(where: {
+                  if case .toolCall("browser_fetch", _, _, _) = $0 { return true }
+                  return false
+              }), message.parts.contains(where: {
+                  if case .image(let base64, _) = $0 { return !base64.isEmpty }
+                  return false
+              }) else { return nil }
+        let parts = chatDisplayParts(message.parts).filter {
+            if case .image(let base64, _) = $0 { return !base64.isEmpty }
+            return true
+        }
+        return MessageContentSegment.build(
+            from: MessageRowPartsLogic.displayParts(parts: parts, content: message.content),
+            approvals: message.pendingApprovals, toolResultMeta: message.toolResultMeta)
+    }
+
     /// Части сообщения без картинок — их рисует коллаж, а не вертикальный
     /// текстовый поток (C5).
     ///

@@ -75,7 +75,8 @@ package enum WebBrowserCastLogic {
     /// - What: only reuse a sibling selected by the owner.
     /// - Dependencies: AntiBrowserTabManager, AntiBrowserSessionProvider.
     package static func toolKey(current: WebBrowserPanelConfig?, projectID: String, chatID: String) -> String {
-        if let current, current.projectID == projectID, current.chatID == chatID,
+        if let current, current.projectID.utf8.elementsEqual(projectID.utf8),
+           current.chatID.utf8.elementsEqual(chatID.utf8),
            current.providerID == AntiBrowserSessionProvider.id || current.providerID == "local-file" {
             return tabKey(for: current)
         }
@@ -140,10 +141,21 @@ package final class WebBrowserCastStore: ObservableObject {
         var bridge: AntiBrowserAutomationBridge?
         var controller: ScreencastController?
         var navigationError: String?
-        var navigationID: UUID?
+        var navigation = BrowserCastNavigationState()
     }
 
+    private let resolveBridge: @MainActor (String) -> AntiBrowserAutomationBridge
     private var tabs = BrowserCastTabRegistry<Resource>()
+
+    /// - Input: the requested key's client bridge resolver.
+    /// - Output: one independent cast store.
+    /// - What: allows a local inert alias fixture without opening a browser.
+    /// - Dependencies: AntiBrowserTabManager.
+    package init(resolveBridge: @escaping @MainActor (String) -> AntiBrowserAutomationBridge = {
+        AntiBrowserTabManager.shared.bridge(tabKey: $0)
+    }) {
+        self.resolveBridge = resolveBridge
+    }
     @Published package private(set) var config: WebBrowserPanelConfig?
     @Published package private(set) var controller: ScreencastController?
     @Published package private(set) var bridge: AntiBrowserAutomationBridge?
@@ -168,11 +180,13 @@ package final class WebBrowserCastStore: ObservableObject {
         let key = WebBrowserCastLogic.identity(for: origin)
         guard tabs.selected == key, let resource = tabs[key], closing.insert(key).inserted else { return false }
         defer { closing.remove(key) }
-        resource.navigationID = nil
+        resource.navigation.invalidate()
         setCasting(false, for: origin)
         let manager = AntiBrowserTabManager.shared
         let name = WebBrowserCastLogic.tabKey(for: origin)
-        if let existing = manager.allBridges().first(where: { $0.key == name })?.bridge {
+        if let existing = manager.allBridges().first(where: {
+            $0.key.utf8.elementsEqual(name.utf8) && $0.bridge.tabKey.utf8.elementsEqual(name.utf8)
+        })?.bridge {
             try await existing.closeTab()
             if manager.allBridges().contains(where: { $0.bridge === existing }) {
                 manager.release(key: name)
@@ -231,10 +245,13 @@ package final class WebBrowserCastStore: ObservableObject {
     /// - Dependencies: BrowserCastTabRegistry, ScreencastController.
     package func setCasting(_ active: Bool, for requested: WebBrowserPanelConfig) {
         let key = WebBrowserCastLogic.identity(for: requested)
-        guard !active || !closing.contains(key) else { return }
-        guard let resource = tabs.setCasting(active, tab: key) else { return }
+        guard !active || !closing.contains(key), let resource = tabs[key] else { return }
+        // A manual stop must also suppress a pending auto-start when already stopped.
+        resource.navigation.suppressFileCast()
+        guard tabs.isCasting(key) != active else { return }
+        if active, prepareBridge(for: requested, resource: resource) == nil { return }
+        guard tabs.setCasting(active, tab: key) != nil else { return }
         if active {
-            _ = prepareBridge(for: requested, resource: resource)
             resource.controller?.start()
         } else {
             resource.controller?.stop()
@@ -244,17 +261,26 @@ package final class WebBrowserCastStore: ObservableObject {
     }
 
     /// - Input: tab configuration and existing local resource record.
-    /// - Output: exact bridge used for that resource.
-    /// - What: prepares the bridge only for an explicit operation.
-    /// - Dependencies: AntiBrowserTabManager, ScreencastController.
-    private func prepareBridge(for requested: WebBrowserPanelConfig, resource: Resource) -> AntiBrowserAutomationBridge {
-        if let existing = resource.bridge { return existing }
-        let prepared = AntiBrowserTabManager.shared.bridge(tabKey: WebBrowserCastLogic.tabKey(for: requested))
+    /// - Output: exact bridge used for that resource, or nil if the manager returns an alias.
+    /// - What: avoid assigning another tab's bridge; the existing wire key format is unchanged.
+    /// - Dependencies: resolveBridge, ScreencastController.
+    private func prepareBridge(for requested: WebBrowserPanelConfig, resource: Resource) -> AntiBrowserAutomationBridge? {
+        let expected = WebBrowserCastLogic.tabKey(for: requested)
+        let prepared = resource.bridge ?? resolveBridge(expected)
+        guard prepared.tabKey.utf8.elementsEqual(expected.utf8) else {
+            let error = L.t(AppLocalizationKey.locUnavailable)
+            resource.navigationError = error
+            if tabs.selected == WebBrowserCastLogic.identity(for: requested) { navigationError = error }
+            return nil
+        }
+        if resource.bridge != nil { return prepared }
+        resource.navigationError = nil
         resource.bridge = prepared
         resource.controller = ScreencastController(bridge: prepared)
         if tabs.selected == WebBrowserCastLogic.identity(for: requested) {
             bridge = prepared
             controller = resource.controller
+            navigationError = nil
         }
         return prepared
     }
@@ -274,7 +300,7 @@ package final class WebBrowserCastStore: ObservableObject {
     ///   slots. Never releases an underlying browser page or shared bridge.
     /// - Dependencies: BrowserCastTabRegistry.
     private func discardIdleDefaults() {
-        tabs.discardIdleDefaults { $0.navigationID == nil }
+        tabs.discardIdleDefaults { $0.navigation.currentID == nil }
     }
 
     /// - Input: URL, display label and capture of the originating tab.
@@ -286,15 +312,19 @@ package final class WebBrowserCastStore: ObservableObject {
         guard !closing.contains(key) else { return }
         guard let resource = tabs[key], !Task.isCancelled else { return }
         let navigationID = UUID()
-        resource.navigationID = navigationID
-        let scopedBridge = prepareBridge(for: requested, resource: resource)
+        // An explicit local preview needs a frame unless already casting.
+        resource.navigation.begin(navigationID, startsFileCast: url.isFileURL && !tabs.isCasting(key))
         defer {
-            if resource.navigationID == navigationID { resource.navigationID = nil }
+            resource.navigation.finish(navigationID)
             discardIdleDefaults()
         }
+        guard let scopedBridge = prepareBridge(for: requested, resource: resource) else { return }
         do {
             try await scopedBridge.navigate(to: url.absoluteString)
             finishNavigation(nil, resource: resource, for: key, navigationID: navigationID)
+            if !Task.isCancelled, tabs[key] === resource, resource.navigation.canStartFileCast(after: navigationID) {
+                setCasting(true, for: requested)
+            }
         } catch {
             guard !Task.isCancelled else { return }
             AppLog.append("cast[\(scopedBridge.tabKey)]: navigation failed: \(error.localizedDescription)")
@@ -310,7 +340,7 @@ package final class WebBrowserCastStore: ObservableObject {
     /// - Dependencies: BrowserCastTabRegistry.
     private func finishNavigation(_ error: String?, resource: Resource,
                                   for key: BrowserCastTabIdentity, navigationID: UUID) {
-        guard !Task.isCancelled, tabs[key] === resource, resource.navigationID == navigationID else { return }
+        guard !Task.isCancelled, tabs[key] === resource, resource.navigation.currentID == navigationID else { return }
         resource.navigationError = error
         if tabs.selected == key { navigationError = error }
     }

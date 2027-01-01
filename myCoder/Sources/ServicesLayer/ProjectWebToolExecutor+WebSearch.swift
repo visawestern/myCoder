@@ -3,6 +3,23 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 extension ProjectWebToolExecutor {
+    /// - Input: actual web-search call, captured strategy authority, and executing child identity.
+    /// - Output: existing wrapped search result or the exact fail-closed denial.
+    /// - What: validate public query terms and current ownership before and after search; grant no other tool.
+    /// - Dependencies: ExpectedTaskStrategySearchAuthorization, normalized arguments, execute.
+    func executeStrategySearch(_ call: WebToolCall, authority: ExpectedTaskStrategySearchAuthorization,
+                               childID: String) async -> String {
+        let args = WebToolProtocolEmulator.normalizedArguments(for: .webSearch, from: call.arguments)
+        guard WebToolProtocolEmulator.canonicalized(call).name == WebEmulatedTool.webSearch.rawValue,
+              let query = args["query"], ExpectedTaskStrategySearchAuthorization.permitsQuery(query),
+              authority.current(childID: childID) else {
+            return "denied: strategy search requires active same-chat authority and public topic terms"
+        }
+        let result = await execute(call, userApproved: true)
+        guard authority.current(childID: childID) else { return "denied: strategy search owner is no longer current" }
+        return result
+    }
+
     /// Интернет-поиск `web_search`: запрос к HTML-выдаче DuckDuckGo без
     /// API-ключа. Чистая логика (сборка URL, разбор выдачи, рендер) живёт
     /// в `WebSearchLogic` и покрыта тестами; здесь только сетевой запрос

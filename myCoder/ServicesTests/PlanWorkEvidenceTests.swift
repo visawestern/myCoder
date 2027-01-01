@@ -6,6 +6,15 @@ import Testing
 
 @Suite("План закрывается только собственной подтверждённой работой")
 struct PlanWorkEvidenceTests {
+    @Test func unchangedTaskIsAnError() throws {
+        let tool = try executor()
+        defer { try? FileManager.default.removeItem(atPath: tool.projectRoot) }
+        _ = tool.todoWrite(todosJson: #"[{"id":"2","content":"Check UI","status":"pending"}]"#)
+        #expect(tool.taskUpdate(id: "2", content: nil, status: "in_progress").hasPrefix("ok:"))
+        #expect(tool.taskUpdate(id: "2", content: "Check UI", status: "in_progress").hasPrefix("error:"))
+        #expect(tool.taskUpdate(id: "2", content: "Check UX", status: "in_progress").hasPrefix("ok:"))
+    }
+
     private func executor(console: ChatConsole? = nil) throws -> ProjectWebToolExecutor {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

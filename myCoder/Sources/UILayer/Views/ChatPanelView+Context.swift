@@ -374,45 +374,27 @@ extension ChatPanelView {
         if let panelConfig = appState.webBrowserPanelConfig {
             WebProviderBrowserPanel(
                 config: panelConfig,
-                isExpanded: true,
-                onExpand: { webBrowserPanelExpanded = true },
-                onCollapseToMini: { webBrowserPanelExpanded = false },
                 onHide: { appState.hideWebBrowserPanel() },
                 content: { size in
                     SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
                         .frame(width: size.width, height: size.height)
-                },
-                fillsChat: true
+                }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
 
-    /// Открывает локальный файл во внутреннем браузере (пункт меню пути).
-    ///
-    /// - Input: уведомление с `path` в userInfo.
-    /// - Output: выбранная вкладка загружает файл.
-    /// - What: создаёт локальную вкладку при необходимости, сохраняет размер панели.
-    /// - Dependencies: `WebBrowserCastStore` (активация и навигация), `WebBrowserPanelConfig`.
+    /// The menu already resolved the file. Never present a second picker.
+    /// - Input: file notification
+    /// - Output: none
+    /// - What: Open the supplied path in its captured browser tab.
+    /// - Dependencies: AppState
     package func handleOpenFileInInternalBrowser(_ notification: Notification) {
-        guard let path = notification.userInfo?["path"] as? String else { return }
-        let url = URL(fileURLWithPath: path)
-        if appState.webBrowserPanelConfig == nil {
-            appState.webBrowserPanelConfig = WebBrowserPanelConfig(
-                providerID: "local-file",
-                providerName: "Local file",
-                projectID: appState.selectedWorkspace?.id
-                    ?? (appState.selectedSession?.directory ?? ""),
-                chatID: appState.selectedSession?.id ?? "local-file")
-        }
-        if let config = appState.webBrowserPanelConfig {
-            let cast = appState.webBrowserCast
-            cast.activate(config)
-            // Capture the destination before creating the task: another chat
-            // can select its own tab before the task starts.
-            Task { await cast.navigate(to: url, displayName: url.lastPathComponent, for: config) }
-        }
+        guard let path = notification.userInfo?["path"] as? String,
+              let target = appState.prepareBrowserFile(URL(fileURLWithPath: path)) else { return }
+        let cast = appState.webBrowserCast
+        Task { await cast.navigate(to: target.url, displayName: target.url.lastPathComponent, for: target.config) }
     }
 }
 

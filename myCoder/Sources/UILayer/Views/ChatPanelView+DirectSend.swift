@@ -152,8 +152,9 @@ extension ChatPanelView {
             await lsp.diagnosticsSummary(path: path, projectRoot: root)
         }
         let lspSection = LSPPointContextLogic.section(facts: lspFacts)
+        let assignment = await directOrchestratorAssignment(prepared: prepared, text: text, plan: localPlan?.plan)
         let compiled = await SendContextPreparationLogic.prepareAsync(
-            message: text,
+            message: assignment,
             records: pointContextRecords,
             projectPath: pointContextProjectRoot,
             isEnabled: prepared.collectionMode != .normal,
@@ -335,7 +336,7 @@ extension ChatPanelView {
             return
         }
         let pointDispatch = pointGuidance?.bindCompilation(preparation: preparation, snapshot: pointSnapshot,
-            rawPrompt: text, modelText: modelText, parts: contextParts, knownNotice: currentNotice,
+            rawPrompt: text, assignment: assignment, modelText: modelText, parts: contextParts, knownNotice: currentNotice,
             report: contextAssemblyReport, panel: self, turn: turn)
         if pointGuidance != nil, pointDispatch == nil {
             retireUnsentPointGuidance(turn)

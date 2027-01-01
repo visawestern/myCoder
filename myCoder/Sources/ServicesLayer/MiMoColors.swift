@@ -171,15 +171,48 @@ private extension Color {
     init(_ rgb: ThemeRGB) { self.init(red: rgb.0, green: rgb.1, blue: rgb.2) }
 }
 
+/// Lazy initial palette ownership: a caller-provided palette wins before the
+/// first read, rather than evaluating a fallback merely to overwrite it.
+package final class InitialThemePaletteOwner: Sendable {
+    private let selected = Mutex<AppTheme?>(nil)
+    private let initial: @Sendable () -> AppTheme
+
+    /// - Input: existing fallback used only if nothing has set a palette.
+    /// - Output: an unseeded owner without reading preferences.
+    /// - What: retain the lazy source without invoking it.
+    /// - Dependencies: Mutex and the injected initial value.
+    package init(initial: @escaping @Sendable () -> AppTheme) {
+        self.initial = initial
+    }
+
+    /// - Input: explicit palette from the appearance owner.
+    /// - Output: no value.
+    /// - What: seed or change the palette without evaluating the fallback.
+    /// - Dependencies: Mutex.
+    package func set(_ theme: AppTheme) {
+        selected.withLock { $0 = theme }
+    }
+
+    /// The first unseeded read retains the same existing persisted fallback.
+    package var value: AppTheme {
+        selected.withLock { selected in
+            if let existing = selected { return existing }
+            let startingValue = initial()
+            selected = startingValue
+            return startingValue
+        }
+    }
+}
+
 /// Design tokens. Значения берутся из палитры текущей темы (`ThemePalette`).
 /// Contract: text tokens must meet contrast tests in `LightThemeContrastTests`
 /// and `ThemePaletteTests` for EVERY theme.
 extension Color {
     package struct mimo {
-        private static let currentTheme = Mutex<AppTheme>({
+        private static let currentTheme = InitialThemePaletteOwner {
             let raw = UserDefaults.standard.string(forKey: "com.mycoder.theme") ?? ""
             return AppTheme(rawValue: raw) ?? .dark
-        }())
+        }
 
         /// Запоминает текущую тему для токенов `Color.mimo`.
         ///
@@ -188,7 +221,7 @@ extension Color {
         /// - What: updates the palette; the process appearance owner persists the selection.
         /// - Dependencies: currentTheme.
         package static func setTheme(_ theme: AppTheme) {
-            currentTheme.withLock { $0 = theme }
+            currentTheme.set(theme)
         }
 
         /// Текущая тема активной палитры `Color.mimo`.
@@ -197,7 +230,7 @@ extension Color {
         /// - Output: тема, которую палитра реально использует сейчас.
         /// - What: геттер поверх `currentTheme` для самолечения авто-темы.
         /// - Dependencies: нет.
-        package static var appThemeNow: AppTheme { currentTheme.withLock { $0 } }
+        package static var appThemeNow: AppTheme { currentTheme.value }
 
         private static var p: ThemePalette { ThemePalette.palette(for: appThemeNow) }
         package static var isLightTheme: Bool { p.isLight }

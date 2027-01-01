@@ -28,6 +28,28 @@ extension AppState {
         webBrowserCast.activate(webBrowserPanelConfig)
     }
 
+    /// Capture the destination before launching asynchronous navigation.
+    /// A hidden tab is reusable only within its original chat and project.
+    @MainActor
+    /// - Input: local URL
+    /// - Output: captured file and tab
+    /// - What: Reuse only the owning chat and project tab.
+    /// - Dependencies: ChatFileOpenLogic
+    package func prepareBrowserFile(_ url: URL) -> (url: URL, config: WebBrowserPanelConfig)? {
+        guard url.isFileURL, ChatFileOpenLogic.isPreviewableInBrowser(url) else { return nil }
+        let config = Self.reusableBrowserCast(
+            webBrowserPanelConfig ?? webBrowserCast.config,
+            workspace: selectedWorkspace, session: selectedSession
+        ) ?? WebBrowserPanelConfig(
+            providerID: "local-file", providerName: "Local file",
+            projectID: Self.localFileBrowserProjectID(workspace: selectedWorkspace, session: selectedSession),
+            chatID: selectedSession?.id ?? "local-file"
+        )
+        openWebBrowserPanel(config)
+        guard ownsVisibleBrowserTab(config) else { return nil }
+        return (url, config)
+    }
+
     /// Show a specific browser tab (the CHROMECAST thumbnail was clicked).
     /// Reuses the same live AntiBrowser tab — no new page, no new login.
     ///
@@ -142,13 +164,14 @@ extension AppState {
             projectID = workspace?.id ?? "global"
             chatID = session?.id ?? "provider-default"
         case "local-file":
-            projectID = workspace?.id ?? session?.directory ?? ""
+            projectID = localFileBrowserProjectID(workspace: workspace, session: session)
             chatID = session?.id ?? "local-file"
         default:
             // The only other historical identifiers were web model accounts.
             return nil
         }
-        guard config.projectID == projectID, config.chatID == chatID else { return nil }
+        guard config.projectID.utf8.elementsEqual(projectID.utf8),
+              config.chatID.utf8.elementsEqual(chatID.utf8) else { return nil }
         return config
     }
 
@@ -179,23 +202,34 @@ extension AppState {
         }
     }
 
-    /// User directive 2026-09-09: switching to another chat/project surfaces
-    /// THAT chat's browser tab when the panel is already open; otherwise
-    /// nothing changes.
+    /// - Input: current workspace and the owning chat, which can be standalone.
+    /// - Output: the project namespace for an explicit local-file tab.
+    /// - What: uses the same namespace when opening, restoring and retargeting the cast.
+    /// - Dependencies: Workspace, ChatSession.
+    private static func localFileBrowserProjectID(workspace: Workspace?, session: ChatSession?) -> String {
+        workspace?.id ?? session?.directory ?? ""
+    }
+
+    /// - Input: selected chat and the ordinary browser's project namespace.
+    /// - Output: updates the visible browser only when its owner changes.
+    /// - What: uses the actual local-file scope and preserves an already owned explicit sibling.
+    /// - Dependencies: selectedWorkspace, selectedSession, openWebBrowserPanel.
     @MainActor
-    /// - Input: `projectID` — String, `chatID` — String
-    /// - Output: нет
-    /// - What: User directive 2026-09-09: switching to another chat/project surfaces THAT chat's browser tab when the panel is already open; otherwise nothing changes.
-    /// - Dependencies: `WebProviderStore.load`, `WebBrowserPanelConfig`
     package func showPanelForChatIfPooled(projectID: String, chatID: String) {
         guard let existing = webBrowserPanelConfig else { return }
-        webBrowserPanelConfig = WebBrowserPanelConfig(
-            providerID: existing.providerID,
-            providerName: existing.providerName,
-            projectID: projectID,
-            chatID: chatID
-        )
-        webBrowserCast.activate(webBrowserPanelConfig)
+        let targetProject: String
+        if existing.providerID == "local-file" {
+            guard let session = selectedSession, session.id.utf8.elementsEqual(chatID.utf8) else { return }
+            targetProject = Self.localFileBrowserProjectID(workspace: selectedWorkspace, session: session)
+        } else {
+            targetProject = projectID
+        }
+        if existing.projectID.utf8.elementsEqual(targetProject.utf8), existing.chatID.utf8.elementsEqual(chatID.utf8) {
+            return
+        }
+        openWebBrowserPanel(WebBrowserPanelConfig(
+            providerID: existing.providerID, providerName: existing.providerName,
+            projectID: targetProject, chatID: chatID))
     }
 
 }

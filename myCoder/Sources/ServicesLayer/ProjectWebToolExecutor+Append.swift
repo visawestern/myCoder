@@ -30,7 +30,7 @@ extension ProjectWebToolExecutor {
         let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
         let updated = existing + content
         if let refusal = FileLengthGuardLogic.refusal(
-            action: "append_file", path: path, content: updated
+            action: "append_file", path: path, content: updated, singleFile: singleFileDeliverable
         ) {
             return refusal
         }

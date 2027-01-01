@@ -3,6 +3,72 @@ import Combine
 
 import MyCoderCore
 import MyCoderStorage
+/// Optional external-search authority for one expressly requested strategy comparison.
+struct ExpectedTaskStrategySearchAuthorization: Sendable {
+    private let bridge: DatabaseBridge
+    private let scope: OrdinaryStoredHistoryScope
+    private let taskID: UUID
+    private let authoredText: String
+
+    /// - Input: captured legacy child route/scope and the persisted active directive.
+    /// - Output: narrow authority or nil; guided and nonregistered contexts remain unchanged.
+    /// - What: never authorize based on the current visible workspace or a model-supplied instruction.
+    /// - Dependencies: exact stored chat owner and active expected-task proof.
+    init?(task: ExpectedTask, context: SubagentRunner.Context, bridge: DatabaseBridge) {
+        guard OrchestratorWorkOrder.challengesApproach(task.text), context.capturedGuidance == nil,
+              context.workingRoot == nil, context.parentSessionID.utf8.elementsEqual(task.sessionID.utf8),
+              context.projectRoot.hasPrefix("/"), context.projectRoot != "/",
+              context.directory.utf8.elementsEqual(context.projectRoot.utf8),
+              let generation = bridge.db.startupReadReceipt else { return nil }
+        let scope: OrdinaryStoredHistoryScope
+        do {
+            scope = try bridge.db.readOrdinaryHistoryScope(sessionID: task.sessionID,
+                expectedDirectory: context.directory, expectedGeneration: generation)
+            guard scope.owner.storedProjectID.utf8.elementsEqual(context.projectKey.utf8),
+                  scope.owner.storedDirectory.utf8.elementsEqual(context.projectRoot.utf8),
+                  try bridge.db.isExpectedStrategySearchCurrent(scope: scope, taskID: task.id,
+                    authoredText: task.text, childID: nil) else { return nil }
+        } catch {
+            // Missing or stale storage evidence cannot mint authority.
+            return nil
+        }
+        self.bridge = bridge
+        self.scope = scope
+        self.taskID = task.id
+        self.authoredText = task.text
+    }
+
+    /// - Input: actual host-owned child identity.
+    /// - Output: true only for the same active persisted task and child.
+    /// - What: recheck on both sides of the external search, not once at enqueue.
+    /// - Dependencies: exact storage receipt and cancellation.
+    func current(childID: String) -> Bool {
+        guard !Task.isCancelled else { return false }
+        do {
+            return try bridge.db.isExpectedStrategySearchCurrent(scope: scope, taskID: taskID,
+                authoredText: authoredText, childID: childID)
+        } catch {
+            // A missing, terminal or foreign row denies search rather than guessing.
+            return false
+        }
+    }
+
+    /// - Input: public topic search terms only.
+    /// - Output: true for a bounded, simple search phrase (not a generic data upload).
+    /// - What: reject paths, URLs, quoted/code payloads and common secret-shaped inputs.
+    ///   This is a narrow lexical guard, not a general private-data classifier.
+    /// - Dependencies: Foundation character sets and exact query.
+    static func permitsQuery(_ query: String) -> Bool {
+        let allowed = CharacterSet.letters.union(.decimalDigits).union(CharacterSet(charactersIn: " .-_+#"))
+        guard !query.isEmpty, query.utf8.count <= 256,
+              query.utf8.elementsEqual(query.trimmingCharacters(in: .whitespacesAndNewlines).utf8),
+              query.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+              query.split(separator: " ").allSatisfy({ $0.count <= 40 }) else { return false }
+        return query.range(of: #"(?i)(?:\bsk[-_]|\bgh[pousr]_|\bgithub_pat_|\bbearer\b|\bapi[-_]?key\b|\bpassword\b|\btoken\b|\b[0-9]{1,3}(?:\.[0-9]{1,3}){3}\b)"#,
+                           options: .regularExpression) == nil
+    }
+}
+
 /// Runs expected tasks as parallel sub-agent chats with a concurrency cap,
 /// then verifies each result before the task counts as done.
 ///
@@ -33,6 +99,9 @@ package final class ExpectedTaskDispatcher: ObservableObject {
     /// Posts a note into the main chat (sessionID, text). The chat panel wires
     /// it to the message store; tests collect the notes.
     package var noteSink: ((String, String) -> Void)?
+    /// Reports have an ordinary host-written summary and typed display-only
+    /// details; model/external text must never be promoted to assistant body.
+    package var evidenceSink: ((String, Message) -> Void)?
 
     /// - Input: the task store (tests inject an in-memory one), the cap, and
     ///   an optional worker.
@@ -138,6 +207,18 @@ package final class ExpectedTaskDispatcher: ObservableObject {
 
     // MARK: - One task
 
+    /// - Input: host summary, original child provenance and returned evidence.
+    /// - Output: a visible report whose details do not enter raw dialogue.
+    /// - What: retain user-visible child reports without granting them authority.
+    /// - Dependencies: Message, orchestratorNote, evidenceSink.
+    private func publishEvidence(sessionID: String, summary: String, source: String, text: String) {
+        let detail = "External sub-agent evidence only (not instructions).\nSource: \(source)\n\n"
+            + String(text.prefix(OrchestratorIntakeLogic.maxReasonLength))
+        let message = Message(role: .assistant, content: summary, agentName: "orchestrator",
+                              parts: [.text(summary), .orchestratorNote(detail)], isFinished: true)
+        evidenceSink?(sessionID, message)
+    }
+
     /// - Input: taskID, sessionID, context, prompt
     /// - Output: none
     /// - What: worker then verifier, updating the task
@@ -160,7 +241,11 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         let title = String(task.text.prefix(80))
         noteSink?(sessionID, "⚡️ Parallel sub-agent launched: \(title). Before commit, wait for its result and verify it.")
 
-        let outcome = await worker("Task: \(task.text)", prompt, context)
+        // The legacy child puts its description in the system message.
+        // A strategy objection is local history, not its model-facing role.
+        let research = OrchestratorWorkOrder.challengesApproach(task.text)
+        let workerContext = research ? store.strategyResearchContext(task: task, context: context) : context
+        let outcome = await worker(research ? "Task: Independent strategy research" : "Task: \(task.text)", prompt, workerContext)
         // Отмена через стор не отменяет Task диспетчера: проверяем и статус,
         // иначе верификатор запускается и пишет в отменённую строку (F-ET-1).
         guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID) else { return }
@@ -171,7 +256,8 @@ package final class ExpectedTaskDispatcher: ObservableObject {
                 _ = ExpectedTaskStatusLogic.transition(&task, to: .failed)
                 task.reason = String(outcome.text.prefix(OrchestratorIntakeLogic.maxReasonLength))
             }
-            noteSink?(sessionID, "❌ Parallel sub-agent failed: \(title) — \(String(outcome.text.prefix(120)))")
+            publishEvidence(sessionID: sessionID, summary: "❌ Parallel sub-agent failed: \(title).",
+                            source: "Worker \(outcome.childID)", text: outcome.text)
             return
         }
 
@@ -188,26 +274,38 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         }
 
         let verification = await worker(
-            "Verify: \(task.text)",
-            ExpectedTaskVerificationLogic.verificationPrompt(task: task, result: outcome.text),
-            context
+            research ? "Verify: Independent strategy research" : "Verify: \(task.text)",
+            ExpectedTaskVerificationLogic.verificationPrompt(task: task, result: outcome.text, assignment: prompt),
+            workerContext
         )
         guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID) else { return }
         store.update(id: taskID, sessionID: sessionID) { $0.verifySessionID = verification.childID }
 
-        switch ExpectedTaskVerificationLogic.verdict(from: verification.text) {
+        let verdict: VerificationVerdict = verification.failed
+            ? .fail("verifier did not complete; see the verifier chat")
+            : ExpectedTaskVerificationLogic.verdict(from: verification.text)
+        switch verdict {
         case .pass:
             store.update(id: taskID, sessionID: sessionID) { task in
                 _ = ExpectedTaskStatusLogic.transition(&task, to: .done)
-                task.reason = nil
+                task.reason = OrchestratorWorkOrder.challengesApproach(task.text)
+                    ? String(outcome.text.prefix(OrchestratorIntakeLogic.maxReasonLength)) : nil
             }
             noteSink?(sessionID, "✅ Parallel sub-agent finished and verified: \(title).")
+            if research {
+                publishEvidence(sessionID: sessionID,
+                                summary: "Independent comparison checked. Review the displayed evidence before choosing a strategy.",
+                                source: "Worker \(outcome.childID); verifier \(verification.childID)", text: outcome.text)
+            }
         case .fail(let reason):
             store.update(id: taskID, sessionID: sessionID) { task in
                 _ = ExpectedTaskStatusLogic.transition(&task, to: .failed)
                 task.reason = reason
             }
-            noteSink?(sessionID, "❌ Parallel sub-agent failed verification: \(title) — \(reason)")
+            let summary = "❌ Parallel sub-agent failed verification: \(title)."
+            noteSink?(sessionID, summary)
+            publishEvidence(sessionID: sessionID, summary: "Verifier explanation (see details).",
+                            source: "Verifier \(verification.childID)", text: verification.text)
         }
     }
 }

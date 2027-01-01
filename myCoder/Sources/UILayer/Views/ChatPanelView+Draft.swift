@@ -15,6 +15,31 @@ struct DraftHydrationReceipt: Equatable {
 extension ChatPanelView {
 // MARK: - Draft persistence
 
+    /// - Input: original API claim's chat, provenance and optional newly created chat ID.
+    /// - Output: whether the fresh or returning-empty editor path may mark its accepted launch.
+    /// - What: bind only a fresh claim or a cached known-empty destination before sending; retire previous hydration.
+    /// - Dependencies: ChatDraftWriter.Snapshot, live composer state and assignDraftComposer.
+    @MainActor func prepareAPIEditorForSend(chatId: String?, origin: ComposerSendProvenance,
+                                            createdChatID: String?) -> Bool {
+        let fresh = origin == .apiHuman && createdChatID != nil && createdChatID == chatId
+        let returningToEmptyEditor = origin == .apiHuman && !fresh && chatId.map { target in
+            !target.isEmpty && draftComposerSessionID != target && messageText.isEmpty
+                && attachmentStore.attachedFiles.isEmpty && attachmentStore.attachedImages.isEmpty
+                && messageStore.hasLoadedMessages(sessionID: target)
+                && appState.environment.drafts.load(sessionID: target) == ChatDraftWriter.Snapshot()
+        } == true
+        let needsEditorRebinding = fresh || returningToEmptyEditor
+        if needsEditorRebinding, let chatId, !chatId.isEmpty {
+            parkQueuedEditIfLeaving(for: chatId)
+            // A known empty destination needs no late hydration that would
+            // invalidate this launch while switching back to a cached chat.
+            pendingDraftHydration = nil
+            unresolvedDraftHydration = nil
+            assignDraftComposer(to: chatId)
+        }
+        return needsEditorRebinding
+    }
+
     /// - Input: chat whose draft is being restored.
     /// - Output: none; restores text and attachments only to that chat.
     /// - What: loads off the UI actor; pending edits take priority over the disk snapshot,

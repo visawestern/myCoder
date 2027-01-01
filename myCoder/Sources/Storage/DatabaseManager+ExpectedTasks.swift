@@ -7,6 +7,49 @@ import MyCoderCore
 /// task is marked `interrupted` on load and re-assessed by the orchestrator.
 extension DatabaseManager {
 
+    /// - Input: captured owner/stamp, original strategy directive and optional launched child.
+    /// - Output: true only while the same persisted task and child remain active.
+    /// - What: one bounded read transaction; no task payloads, route recapture, repair or action.
+    /// - Dependencies: lifecycleLock, exact session owner and SQLite BINARY keys.
+    package func isExpectedStrategySearchCurrent(scope: OrdinaryStoredHistoryScope, taskID: UUID,
+                                                  authoredText: String, childID: String?) throws -> Bool {
+        guard !Task.isCancelled, !authoredText.isEmpty, authoredText.utf8.count <= 65_536,
+              childID.map({ !$0.isEmpty && !$0.utf8.contains(0) }) ?? true
+        else { return false }
+        return try lifecycleLock.withLock {
+            guard let connection = db else { return false }
+            var current = false
+            try connection.transaction(.deferred) {
+                guard localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation) == scope.storage
+                else { return }
+                try TaskGuidanceHumanSQL.requireOwner(scope.owner, connection: connection)
+                let registered = try connection.scalar("""
+                    SELECT count(*) FROM projects WHERE id = ? COLLATE BINARY
+                       AND path = ? COLLATE BINARY AND archived_at IS NULL
+                    """, scope.owner.storedProjectID, scope.owner.storedDirectory) as? Int64
+                guard registered == 1 else { return }
+                let active = try connection.scalar("""
+                    SELECT count(*) FROM expected_tasks WHERE id = ? COLLATE BINARY
+                        AND session_id = ? COLLATE BINARY AND text = ? COLLATE BINARY
+                        AND status IN ('runningParallel','verifying')
+                    """, taskID.uuidString, scope.owner.sessionID, authoredText) as? Int64
+                guard active == 1 else { return }
+                if let childID {
+                    let child = try connection.scalar("""
+                        SELECT count(*) FROM sessions WHERE id = ? COLLATE BINARY
+                            AND parent_session_id = ? COLLATE BINARY AND project_id = ? COLLATE BINARY
+                            AND directory = ? COLLATE BINARY AND subagent_status = 'running'
+                        """, childID, scope.owner.sessionID, scope.owner.storedProjectID,
+                        scope.owner.storedDirectory) as? Int64
+                    guard child == 1 else { return }
+                }
+                current = true
+            }
+            return current && !Task.isCancelled
+                && localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation) == scope.storage
+        }
+    }
+
     // MARK: - Payload DTOs (FileInfo/ClipboardImage are not Codable)
 
     private struct FileInfoDTO: Codable {

@@ -85,6 +85,116 @@ struct TurnEngineTests {
         NativeToolCall(id: "call_1", name: name, arguments: arguments)
     }
 
+    @Test func duplicateMilestoneInOneResponse() async throws {
+        let calls = (0..<4).map { index in
+            TransportEvent.toolCall(NativeToolCall(id: "step-\(index)", name: "task_update",
+                arguments: #"{"id":"3","status":"completed"}"#))
+        }
+        let transport = FakeTransport([calls + [.finish(reason: "tool_calls")], [.text("done"), .finish(reason: "stop")]])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: true))
+        _ = try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 4) { _ in }
+        #expect(executor.calls.count == 1)
+        #expect(transport.requests.last?.messages.filter { $0.content.contains("duplicate task_update") }.count == 3)
+    }
+
+    @Test func alternatingProbesDoNotHideStalledMilestone() async throws {
+        var script: [[TransportEvent]] = []
+        for index in 0..<8 {
+            script.append([.toolCall(call("task_update", #"{"id":"3","status":"completed"}"#)), .finish(reason: "tool_calls")])
+            script.append([.toolCall(call("run_command", "{\"command\":\"sed -n '\(index + 1)p' index.html\"}")), .finish(reason: "tool_calls")])
+        }
+        let transport = FakeTransport(script)
+        let executor = FakeExecutor()
+        executor.result = "error: no evidence of work"
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: true))
+        let completion = try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 20) { _ in }
+        #expect(completion == .noFinalAnswer)
+        #expect(executor.calls.filter { $0.name == "task_update" }.count == 3)
+        #expect(transport.requests.count < 16)
+        #expect(transport.requests.contains { $0.messages.contains { $0.content.contains("failed assumption") } })
+    }
+
+    @Test func repeatedCallsChargeOneCorrectionPerProviderResponse() async throws {
+        let read: [TransportEvent] = [.toolCall(call()), .finish(reason: "tool_calls")]
+        let repeats = (0..<3).map { index in
+            TransportEvent.toolCall(NativeToolCall(id: "repeat-\(index)", name: "read_file",
+                arguments: #"{"path":"a.swift"}"#))
+        }
+        let transport = FakeTransport([read, read, read, repeats + [.finish(reason: "tool_calls")],
+                                       [.text("Different approach reported."), .finish(reason: "stop")]])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: true))
+        let completion = try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 8) { _ in }
+        #expect(executor.calls.count == 3)
+        #expect(completion == .finalAnswer)
+        #expect(transport.requests.count == 5)
+        #expect(transport.requests.last?.messages.filter { $0.content.contains("error: no progress.") }.count == 3)
+    }
+
+    @Test func successfulEditResetsExhaustionInSameResponse() async throws {
+        let read: [TransportEvent] = [.toolCall(call()), .finish(reason: "tool_calls")]
+        let write = NativeToolCall(id: "fresh-write", name: "write_file",
+            arguments: #"{"path":"a.swift","content":"changed"}"#)
+        let transport = FakeTransport([read, read, read, read, read,
+                                       [.toolCall(call()), .toolCall(write), .finish(reason: "tool_calls")],
+                                       read, [.text("Verified the edit."), .finish(reason: "stop")]])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: true))
+        let completion = try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 10) { _ in }
+        #expect(executor.calls.map(\.name) == ["read_file", "read_file", "read_file", "write_file", "read_file"])
+        #expect(completion == .finalAnswer)
+        #expect(transport.requests.count == 8)
+    }
+
+    @Test("Canonically equivalent but byte-distinct paths each receive a real tool dispatch",
+          arguments: ["read_file", "list_dir"])
+    func criticPreservesDistinctUnicodePathBytes(tool: String) async throws {
+        let first: [TransportEvent] = [
+            .toolCall(call(tool, #"{"path":"caf\u00e9"}"#)), .finish(reason: "tool_calls")
+        ]
+        let second: [TransportEvent] = [
+            .toolCall(call(tool, #"{"path":"cafe\u0301"}"#)), .finish(reason: "tool_calls")
+        ]
+        let transport = FakeTransport([first, first, first, second,
+                                       [.text("Both paths checked."), .finish(reason: "stop")]])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: true))
+        let completion = try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 8) { _ in }
+        #expect(completion == .finalAnswer)
+        let actual = executor.calls.compactMap { $0.arguments["path"].map { Data($0.utf8) } }
+        let nfc = Data("caf\u{00e9}".utf8), nfd = Data("cafe\u{0301}".utf8)
+        #expect(nfc != nfd)
+        #expect(actual == [nfc, nfc, nfc, nfd])
+    }
+
+    @Test("Byte-distinct task identifiers never become duplicate updates")
+    func criticPreservesDistinctUnicodeTaskIDs() {
+        let first = WebToolCall(name: "task_update", arguments: ["id": "caf\u{00e9}", "status": "completed"])
+        let second = WebToolCall(name: "task_update", arguments: ["id": "cafe\u{0301}", "status": "completed"])
+        var critic = TurnProgressCritic()
+        let firstAdmission = critic.correction(for: first, iteration: 1)
+        let distinctAdmission = critic.correction(for: second, iteration: 1)
+        let repeatedAdmission = critic.correction(for: first, iteration: 1)
+        #expect(firstAdmission == nil)
+        #expect(distinctAdmission == nil)
+        #expect(repeatedAdmission?.contains("duplicate task_update") == true)
+    }
+
+    @Test("A new byte-exact outcome after equivalent text starts a fresh observation streak")
+    func criticRecognizesByteDistinctOutcome() {
+        let call = WebToolCall(name: "read_file", arguments: ["path": "synthetic.swift"])
+        var critic = TurnProgressCritic()
+        let outcomes = ["caf\u{00e9}", "caf\u{00e9}", "cafe\u{0301}", "cafe\u{0301}", "cafe\u{0301}"]
+        for (index, text) in outcomes.enumerated() {
+            let correction = critic.correction(for: call, iteration: index + 1)
+            #expect(correction == nil)
+            critic.observe(call, outcome: TurnToolExecution(text: text))
+        }
+        let correction = critic.correction(for: call, iteration: 6)
+        #expect(correction?.contains("error: no progress.") == true)
+    }
+
     @Test("Текст и финал без инструментов")
     func plainTextTurn() async throws {
         let transport = FakeTransport([[.text("При"), .text("Привет"), .finish(reason: "stop")]])

@@ -14,6 +14,8 @@ import MyCoderStorage
 /// edit policy, `run_command` only ever executes at `.fullAccess` and runs as a
 /// real bounded shell process against the project directory.
 package struct ProjectWebToolExecutor: WebToolExecutor {
+    package var singleFileDeliverable = false
+    var creatingFirstProjectFile = false
     /// Working root of the executor; a project-less chat rebound to a project
     /// updates it (and `isProjectless`) in place so the SAME turn continues.
     package var projectRoot: String
@@ -53,6 +55,10 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// the user declined. Called only for file-changing tools in a projectless
     /// chat, before any write happens.
     package var projectlessWritePrompt: (@MainActor (String) async -> String?)?
+    /// Host-only validity check performed immediately before the selected-root write.
+    package var projectlessWriteSelectionCurrent: (@MainActor (String) -> Bool)?
+    /// Host-only receipt for a successful, exclusive first write in the selected folder.
+    package var projectlessFirstWriteCompleted: (@MainActor (URL) -> Void)?
     /// Home directory for user-global reads (installed skills). Defaults to
     /// the real home; injectable so skill tests use a temp sandbox.
     package let homeDirectory: URL
@@ -172,10 +178,14 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
                         tabKey: String? = "tools",
                         planWorkspaceRedirect: Bool = false,
                         console: ChatConsole? = nil,
-                        services: ToolRuntimeServices) -> ProjectWebToolExecutor {
+                        services: ToolRuntimeServices,
+                        makeUndoManager: (String) throws -> ProjectUndoManager = ProjectUndoManager.init(projectPath:)
+    ) -> ProjectWebToolExecutor {
+        // A standalone chat's fallback working directory is not a project. Creating
+        // an undo namespace there changes the schema of the pinned predecessor store.
         var executor = ProjectWebToolExecutor(
             projectRoot: projectRoot,
-            undoManager: (try? ProjectUndoManager(projectPath: projectRoot)),
+            undoManager: isProjectless ? nil : (try? makeUndoManager(projectRoot)),
             sessionId: sessionId,
             messageId: messageId,
             accessLevel: accessLevel,
@@ -236,8 +246,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
         if let refusal = ProjectToolRuleGate.refusal(call: call, projectRoot: projectRoot) {
             return .admissionRefused(refusal)
         }
-        if let refusal = await projectlessWriteRefusal(for: call) {
-            return .admissionRefused(refusal)
+        if let outcome = await projectlessWriteOutcome(for: call, approved: false, liveAccessLevel: liveAccessLevel) {
+            return outcome
         }
         if let decision {
             guard let liveAccessLevel, accessLevel == .askBeforeChanges, accessDecision == nil,
@@ -349,8 +359,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
         if let refusal = ProjectToolRuleGate.refusal(call: call, projectRoot: projectRoot) {
             return refusal
         }
-        if let refusal = await projectlessWriteRefusal(for: call) {
-            return refusal
+        if let outcome = await projectlessWriteOutcome(for: call, approved: userApproved, liveAccessLevel: nil) {
+            return outcome.text
         }
         if userApproved { return await run(call) }
         if let denial = planModeDenial(for: call) { return denial }

@@ -51,6 +51,20 @@ package final class ExpectedTaskStore: ObservableObject {
         tasksBySessionID[task.sessionID, default: []].append(task)
     }
 
+    /// - Input: active expected-task directive and the preexisting child context.
+    /// - Output: read-only research context with search only when exact storage proves the owner.
+    /// - What: preserve the generic worker tool contract; never add mutation or an unbound search.
+    /// - Dependencies: injected store bridge and narrow ExpectedTaskStrategySearchAuthorization.
+    func strategyResearchContext(task: ExpectedTask, context: SubagentRunner.Context) -> SubagentRunner.Context {
+        var copy = context
+        copy.allowedTools.formIntersection(SubagentRunner.readOnlyTools)
+        copy.strategySearchAuthorization = .init(task: task, context: copy, bridge: bridge)
+        if copy.strategySearchAuthorization != nil {
+            copy.allowedTools.insert(WebEmulatedTool.webSearch.rawValue)
+        }
+        return copy
+    }
+
     /// Mutate one task in place (status, reason, child ids…) and persist it.
     /// - Input: id, sessionID, body
     /// - Output: none

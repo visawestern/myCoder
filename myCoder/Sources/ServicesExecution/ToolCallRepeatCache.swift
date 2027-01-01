@@ -207,6 +207,7 @@ package struct ToolCallRepeatCache {
     /// сеть и подагент. Их результат не запоминается (аудит 2026-12-11, F25).
     package static let uncacheableTools: Set<WebEmulatedTool> = [
         .runCommand, .waitBackground, .listBackground,
+        .taskUpdate, .taskList, .todoWrite, .todoRead,
         .webFetch, .webSearch, .browserFetch, .task, .askUser,
     ]
 

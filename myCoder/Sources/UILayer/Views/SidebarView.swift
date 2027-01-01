@@ -129,7 +129,7 @@ package struct SidebarView: View {
                 newProjectAdmission = nil
             }
         }
-        .sheet(isPresented: notificationsVisibility) {
+        .popover(isPresented: notificationsVisibility, arrowEdge: .trailing) {
             NotificationsSheet()
                 .environmentObject(appState)
                 .environment(appState.environment)

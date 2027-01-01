@@ -73,6 +73,44 @@ struct NotificationServiceTests {
         #expect(service.unreadCount == 0)
     }
     
+    @Test("A repeated stable event updates its payload without becoming unread again")
+    func readEventRedeliveryRetainsState() throws {
+        let service = NotificationService()
+        let created = Date().addingTimeInterval(-120)
+        service.add(AppNotification(id: "event", title: "First", message: "", timestamp: created))
+        service.markAsRead("event")
+        let readAt = try #require(service.notifications.first?.readAt)
+        service.add(AppNotification(id: "event", title: "Updated", message: "Second", timestamp: Date(),
+                                    action: .openSettings))
+        #expect(service.notifications.count == 1)
+        #expect(service.unreadCount == 0)
+        let latest = try #require(service.notifications.first)
+        #expect(latest.title == "Updated")
+        #expect(latest.action == .openSettings)
+        #expect(latest.timestamp == created)
+        #expect(latest.isRead)
+        #expect(latest.readAt == readAt)
+    }
+
+    @Test("An archived event cannot return to the unread badge on redelivery")
+    func archivedEventRedeliveryStaysArchived() throws {
+        let service = NotificationService()
+        let readAt = Date().addingTimeInterval(-35 * 86400)
+        let created = readAt.addingTimeInterval(-60)
+        service.add(AppNotification(id: "archived", title: "First", message: "", timestamp: created,
+                                    isRead: true, readAt: readAt))
+        #expect(service.archivedNotifications.count == 1)
+        service.add(AppNotification(id: "archived", title: "Updated", message: "", timestamp: Date()))
+        #expect(service.notifications.isEmpty)
+        #expect(service.unreadCount == 0)
+        #expect(service.archivedNotifications.count == 1)
+        let archived = try #require(service.archivedNotifications.first)
+        #expect(archived.title == "Updated")
+        #expect(archived.timestamp == created)
+        #expect(archived.isRead)
+        #expect(archived.readAt == readAt)
+    }
+
     @Test("Marking unknown notification does nothing")
     func markUnknown() {
         let service = NotificationService()
@@ -130,13 +168,13 @@ struct NotificationServiceTests {
         #expect(service.unreadCount == 0)
     }
     
-    @Test("Max notifications limit is enforced")
+    @Test("Keep all recent notifications until archival")
     func maxLimit() {
         let service = NotificationService()
         for i in 0..<55 {
             service.add(AppNotification(title: "N\(i)", message: ""))
         }
-        #expect(service.notifications.count <= 50)
+        #expect(service.notifications.count == 55)
     }
     
     // MARK: - Convenience Methods

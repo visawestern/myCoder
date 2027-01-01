@@ -76,8 +76,32 @@ struct DatabaseManagerConcurrencyTests {
     @Test("400 запросов из разных потоков, пока связь сбрасывают и открывают заново")
     func queriesWhileConnectionIsSwapped() throws {
         let manager = DatabaseManager(inMemory: true)
-        let answered = Mutex(0)
+        let disconnected = DispatchSemaphore(value: 0)
+        let releaseReopen = DispatchSemaphore(value: 0)
+        let writerFinished = DispatchGroup()
+        DispatchQueue.global(qos: .userInitiated).async(group: writerFinished) {
+            manager.disconnectForReset()
+            disconnected.signal()
+            guard releaseReopen.wait(timeout: .now() + 5) == .success else { return }
+            manager.reopenAfterReset()
+        }
+        defer { releaseReopen.signal() }
+        try #require(disconnected.wait(timeout: .now() + 5) == .success)
+        // Read from a thread other than the writer on both sides of the
+        // reopening barrier; scheduling may put every uncoordinated read in a gap.
+        do {
+            _ = try manager.getAllProjects()
+            Issue.record("Query unexpectedly succeeded while the writer held the connection closed")
+        } catch DatabaseError.notInitialized {
+        } catch {
+            Issue.record("Unavailable connection returned the wrong error: \(error)")
+        }
+        releaseReopen.signal()
+        try #require(writerFinished.wait(timeout: .now() + 5) == .success)
+        #expect(try manager.getAllProjects().isEmpty)
 
+        let answered = Mutex(0)
+        let unavailable = Mutex(0)
         DispatchQueue.concurrentPerform(iterations: 400) { index in
             if index.isMultiple(of: 40) {
                 manager.disconnectForReset()
@@ -91,7 +115,7 @@ struct DatabaseManagerConcurrencyTests {
                 _ = try manager.getAllProjects()
                 answered.withLock { $0 += 1 }
             } catch DatabaseError.notInitialized {
-                return
+                unavailable.withLock { $0 += 1 }
             } catch {
                 Issue.record("Запрос увидел неподготовленное соединение: \(error)")
             }
@@ -100,7 +124,7 @@ struct DatabaseManagerConcurrencyTests {
         manager.reopenAfterReset()
         try manager.insertProject(id: "after", name: "After", path: "/tmp/after")
         #expect(try manager.getAllProjects().contains { $0.id == "after" })
-        #expect(answered.withLock { $0 } > 0)
+        #expect(answered.withLock { $0 } + unavailable.withLock { $0 } == 390)
     }
 
     @Test("Two concurrent project pin toggles do not lose either write")

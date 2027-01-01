@@ -17,6 +17,29 @@ struct AppStateWebPanelTests {
         AppState(defaults: TestDefaults("web-panel"))
     }
 
+    @Test("A file menu selection preserves its URL and only reuses the current chat's tab")
+    func localFilePreviewScope() throws {
+        let state = makeState()
+        let url = URL(fileURLWithPath: "/tmp/мои файлы/#preview.html")
+        state.selectedSession = ChatSession(id: "first", directory: "/tmp/project")
+        let original = WebBrowserPanelConfig(providerID: "local-file", providerName: "Local file",
+                                              projectID: "/tmp/project", chatID: "first", tabID: UUID())
+        state.openWebBrowserPanel(original)
+        state.hideWebBrowserPanel()
+        let preview = try #require(state.prepareBrowserFile(url))
+        #expect(preview.url == url)
+        #expect(preview.config == original)
+        #expect(state.ownsVisibleBrowserTab(original))
+        state.hideWebBrowserPanel()
+        state.selectedSession = ChatSession(id: "second", directory: "/tmp/project")
+        let other = try #require(state.prepareBrowserFile(url))
+        #expect(other.config.chatID == "second")
+        #expect(other.config.tabID == nil)
+        #expect(state.ownsVisibleBrowserTab(other.config))
+        #expect(state.prepareBrowserFile(URL(fileURLWithPath: "/tmp/app.exe")) == nil)
+        #expect(state.webBrowserPanelConfig == other.config)
+    }
+
     @Test("openWebBrowserPanel/hideWebBrowserPanel: состояния")
     func showAndHide() {
         let state = makeState()
@@ -96,6 +119,33 @@ struct AppStateWebPanelTests {
         #expect(AppState.reusableBrowserCast(nil, workspace: nil, session: session) == nil)
     }
 
+    @Test("Local-file reuse and panel equality reject Unicode-equivalent owner aliases")
+    func byteDistinctLocalFileScope() {
+        let composed = "\u{00E9}"
+        let decomposed = "e\u{0301}"
+        let project = "/tmp/" + composed
+        let aliasProject = "/tmp/" + decomposed
+        let tab = UUID()
+        let config = WebBrowserPanelConfig(providerID: "local-file", providerName: "File",
+            projectID: project, chatID: composed, tabID: tab)
+        let exact = ChatSession(id: composed, directory: project)
+        #expect(AppState.reusableBrowserCast(config, workspace: nil, session: exact) == config)
+
+        let projectAlias = ChatSession(id: composed, directory: aliasProject)
+        let chatAlias = ChatSession(id: decomposed, directory: project)
+        #expect(AppState.reusableBrowserCast(config, workspace: nil, session: projectAlias) == nil)
+        #expect(AppState.reusableBrowserCast(config, workspace: nil, session: chatAlias) == nil)
+
+        for (otherProject, otherChat) in [(aliasProject, composed), (project, decomposed)] {
+            let other = WebBrowserPanelConfig(providerID: config.providerID, providerName: config.providerName,
+                projectID: otherProject, chatID: otherChat, tabID: tab)
+            #expect(other != config)
+        }
+        let labelChange = WebBrowserPanelConfig(providerID: config.providerID, providerName: "Other",
+            projectID: project, chatID: composed, tabID: tab)
+        #expect(labelChange != config)
+    }
+
     @Test("Generic panel follows its displayed chat without consulting a model account")
     func showForChatIfPooled() {
         let state = makeState()
@@ -105,6 +155,33 @@ struct AppStateWebPanelTests {
         state.showPanelForChatIfPooled(projectID: "p1", chatID: "c1")
         #expect(state.webBrowserPanelConfig?.providerID == "internal")
         #expect(state.webBrowserPanelConfig?.chatID == "c1")
+    }
+
+    @Test("A visible standalone file panel keeps its exact sibling and follows the next chat's directory")
+    func retargetStandaloneFilePanel() throws {
+        let state = makeState()
+        state.selectedWorkspace = nil
+        state.selectedSession = ChatSession(id: "first", directory: "/tmp/first-directory")
+        let original = WebBrowserPanelConfig(providerID: "local-file", providerName: "Local file",
+            projectID: "/tmp/first-directory", chatID: "first", tabID: UUID())
+        state.openWebBrowserPanel(original)
+        #expect(state.ownsVisibleBrowserTab(original))
+
+        // The lifecycle's ordinary browser fallback is not a local-file namespace.
+        state.showPanelForChatIfPooled(projectID: "global", chatID: "first")
+        #expect(state.webBrowserPanelConfig == original)
+        state.showPanelForChatIfPooled(projectID: "global", chatID: "foreign")
+        #expect(state.webBrowserPanelConfig == original)
+
+        state.selectedSession = ChatSession(id: "second", directory: "/tmp/second-directory")
+        state.showPanelForChatIfPooled(projectID: "global", chatID: "second")
+        let next = try #require(state.webBrowserPanelConfig)
+        #expect(next.providerID == "local-file")
+        #expect(next.projectID == "/tmp/second-directory")
+        #expect(next.chatID == "second" && next.tabID == nil)
+        #expect(state.ownsVisibleBrowserTab(next))
+        #expect(!state.ownsVisibleBrowserTab(original))
+        #expect(state.webBrowserCast.bridge == nil && !state.webBrowserCast.isCasting)
     }
 
     @Test("Explicit browser tabs are listed in their own chat, remain passive, and respect the cap")

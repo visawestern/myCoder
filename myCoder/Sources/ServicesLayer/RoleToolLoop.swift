@@ -75,12 +75,14 @@ package struct RoleToolLoop {
 
     package let role: ModelRole
     package let allowedTools: Set<String>
-    package var maxIterations: Int = 6
+    package var maxIterations: Int
 
-    package init(role: ModelRole, allowedTools: Set<String>, maxIterations: Int = 6) {
+    package init(role: ModelRole, allowedTools: Set<String>, maxIterations: Int? = nil) {
         self.role = role
         self.allowedTools = allowedTools
-        self.maxIterations = maxIterations
+        // Review may need several independent files. Give it the same finite
+        // tool-round budget as child review; other role budgets stay unchanged.
+        self.maxIterations = maxIterations ?? (role == .review ? 24 : 6)
     }
 
     /// Text that tells the role which tools it has and how to call them.

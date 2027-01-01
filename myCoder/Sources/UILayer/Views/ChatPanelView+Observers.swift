@@ -1,15 +1,18 @@
 import Combine
 import SwiftUI
 
-/// Внешние модификаторы `ChatPanelView`: фон, мини-браузер, алерт/шит,
+/// Внешние модификаторы `ChatPanelView`: фон, алерт/шит,
 /// наблюдатели состояния и уведомлений. Разбиты на короткие функции с
 /// явными типами — одна длинная цепочка в `body` упиралась в лимит
 /// проверки типов компилятора (owner 2026-12-12).
 extension ChatPanelView {
     /// - Input: колонка панели.
-    /// - Output: колонка с фоном, пробником высоты и мини-браузером.
+    /// - Output: колонка с фоном и пробником высоты.
     /// - What: высота панели нужна только для потолка роста поля ввода.
-    /// - Dependencies: `browserMinimapOverlay`.
+    /// - Input: chat body
+    /// - Output: decorated view
+    /// - What: Attach chat observers.
+    /// - Dependencies: AppState
     package func chatPanelChrome<Content: View>(_ content: Content) -> some View {
         let chrome = content
             .background(Color.mimo.background)
@@ -23,44 +26,7 @@ extension ChatPanelView {
                         .onChange(of: proxy.size.height) { _, newValue in panelHeight = newValue }
                 }
             )
-            .overlay(alignment: .bottomTrailing) {
-                browserMinimapOverlay
-            }
         return idleDiagnosticChrome(chrome)
-    }
-
-    /// - Input: нет.
-    /// - Output: мини-окно браузера web-провайдера или пусто.
-    /// - What: PiP в правом нижнем углу чата; тап раскрывает браузер.
-    /// - Dependencies: `WebProviderBrowserPanel`, `BrowserPanelLayoutLogic`.
-    package var browserMinimapOverlay: some View {
-        // PiP занимает 20% ширины и высоты чата; тап открывает браузер
-        // вкладкой на весь чат. Webview пула остаётся живым в обоих режимах.
-        GeometryReader { chatArea in
-            if !webBrowserPanelExpanded,
-               let panelConfig = appState.webBrowserPanelConfig {
-                WebProviderBrowserPanel(
-                    config: panelConfig,
-                    isExpanded: false,
-                    onExpand: { webBrowserPanelExpanded = true },
-                    onCollapseToMini: { webBrowserPanelExpanded = false },
-                    onHide: { appState.hideWebBrowserPanel() },
-                    content: { size in
-                        SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
-                            .frame(width: size.width, height: size.height)
-                    },
-                    miniSize: BrowserPanelLayoutLogic.miniSize(
-                        chatWidth: chatArea.size.width,
-                        chatHeight: chatArea.size.height)
-                )
-                // Окно можно перетащить мышью в любое место чата.
-                .movableBrowserMinimap(in: chatArea.size)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(.trailing, BrowserPanelLayoutLogic.miniTrailingInset)
-                .padding(.bottom, BrowserPanelLayoutLogic.miniBottomInset)
-                .transition(.scale.combined(with: .opacity))
-            }
-        }
     }
 
     /// - Input: панель.

@@ -173,6 +173,12 @@ extension ChatPanelView {
                 store.append(message, to: sessionID)
             }
         }
+        appState.environment.expectedTaskDispatcher.evidenceSink = { sessionID, message in
+            history.saveNote(message, sessionID: sessionID)
+            if store.currentSessionID == sessionID {
+                store.append(message, to: sessionID)
+            }
+        }
         // Orchestrator intake limits come from Settings; applied when idle.
         appState.environment.expectedTaskDispatcher.applyLimits(ExpectedTaskLimits.resolved(
             maxParallel: appState.settings.expectedTaskMaxParallel,

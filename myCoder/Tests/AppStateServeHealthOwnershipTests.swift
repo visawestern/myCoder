@@ -126,15 +126,26 @@ struct AppStateServeHealthOwnershipTests {
             expectedConnected = change == .failedManualReplacement || change == .replacementDuringCatalogue
             state.serverConnected = expectedConnected
         case .stoppedManual:
+            let beforeStop = state.notificationService.notifications
             state.stopServe()
+            try #require(!AppState.serverConnectionEnabled(defaults: defaults), "Stop did not revoke opt-in")
+            // Stop publishes its own disconnect notice in a main-actor task. Leave
+            // the old health request blocked until that separate action has settled.
             let stopDeadline = ContinuousClock.now + .seconds(2)
-            while AppState.serverConnectionEnabled(defaults: defaults), ContinuousClock.now < stopDeadline {
+            while state.notificationService.notifications == beforeStop, ContinuousClock.now < stopDeadline {
                 try await Task.sleep(for: .milliseconds(5))
             }
-            try #require(!AppState.serverConnectionEnabled(defaults: defaults), "Stop did not revoke opt-in")
+            let afterStop = state.notificationService.notifications
+            try #require(afterStop.count == beforeStop.count + 1, "Stop must publish one disconnect notice")
+            #expect(Array(afterStop.dropFirst()) == beforeStop)
+            let notice = try #require(afterStop.first)
+            #expect(notice.type == .warning)
+            #expect(notice.title == L.t(AppLocalizationKey.locServerDisconnected))
+            #expect(notice.message == L.t(AppLocalizationKey.locLocalAgentConnectionLost))
+            #expect(notice.action == nil)
             expectedConnected = false
         }
-        let notifications = state.notificationService.notifications.count
+        let beforeCompletion = state.notificationService.notifications
         route.release.signal()
         route.releaseCatalogue.signal()
         await request.value
@@ -144,7 +155,18 @@ struct AppStateServeHealthOwnershipTests {
         if change == .unchanged { expectedPaths.append("/global/config") }
         #expect(state.serverConnected == expectedConnected)
         #expect(route.paths.withLock { $0 } == expectedPaths)
-        #expect(state.notificationService.notifications.count == notifications + (change == .unchanged ? 1 : 0))
+        let afterCompletion = state.notificationService.notifications
+        if change == .unchanged {
+            #expect(afterCompletion.count == beforeCompletion.count + 1)
+            #expect(Array(afterCompletion.dropFirst()) == beforeCompletion)
+            let notice = try #require(afterCompletion.first)
+            #expect(notice.type == .success)
+            #expect(notice.title == L.t(AppLocalizationKey.locServerConnected))
+            #expect(notice.message == L.t(AppLocalizationKey.locConnectedLocalAgent))
+            #expect(notice.action == nil)
+        } else {
+            #expect(afterCompletion == beforeCompletion)
+        }
     }
 
     private func waitForRequest(_ arrived: borrowing Mutex<Bool>) async throws {

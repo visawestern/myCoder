@@ -126,7 +126,8 @@ package class AppState: ObservableObject {
             defaults.set(agentMode.rawValue, forKey: "com.mycoder.agentMode")
         }
     }
-    @Published package var notificationService = NotificationService()
+    package let notificationService: NotificationService
+    private var notificationChanges: AnyCancellable?
     let notificationObservers = AppStateNotificationObservers()
     /// Appearance is shared by workspace windows; selection and layout are not.
     package let themeController: AppThemeController
@@ -178,7 +179,9 @@ package class AppState: ObservableObject {
          uiServices: AppUIServices? = nil,
          windowPersistence: WorkspaceWindowPersistenceScope = .primary,
          themeController: AppThemeController? = nil,
-         preferences: AppPreferencesState? = nil) {
+         preferences: AppPreferencesState? = nil,
+         notificationService: NotificationService? = nil) {
+        self.notificationService = notificationService ?? NotificationService()
         self.themeController = themeController ?? AppThemeController(defaults: defaults)
         self.windowPersistence = windowPersistence
         self.databaseBridge = databaseBridge
@@ -251,6 +254,9 @@ package class AppState: ObservableObject {
         // Existing SwiftUI environment readers still receive appearance changes.
         // An injected controller is already owned by the process, not this scene.
         languageChanges = self.preferences.languageChanges.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        notificationChanges = self.notificationService.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
         themeChanges = self.themeController.objectWillChange.sink { [weak self] _ in

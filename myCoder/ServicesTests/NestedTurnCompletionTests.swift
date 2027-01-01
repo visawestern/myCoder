@@ -50,7 +50,7 @@ struct NestedTurnCompletionTests {
 
         func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
             requests += 1
-            let read = "```tool\n{\"name\":\"list_dir\",\"args\":{\"path\":\".\"}}\n```"
+            let read = "```tool\n{\"name\":\"list_dir\",\"args\":{\"path\":\"probe-\(requests)\"}}\n```"
             let text = givesAnswer && requests == SubagentRunner.maxToolIterations ? "ready" : read
             let choice: [String: Any] = ["message": ["role": "assistant", "content": text],
                                          "finish_reason": "stop"]
@@ -69,6 +69,9 @@ struct NestedTurnCompletionTests {
     func lastChildRound(givesAnswer: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for index in 1...SubagentRunner.maxToolIterations {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent("probe-\(index)"), withIntermediateDirectories: true)
+        }
         defer {
             do { try FileManager.default.removeItem(at: root) } catch { Issue.record(error) }
         }

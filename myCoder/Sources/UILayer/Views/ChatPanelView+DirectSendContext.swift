@@ -19,6 +19,32 @@ package struct DirectSendContextCollection {
 }
 
 extension ChatPanelView {
+    /// - Input: exact captured direct preparation, original human text and bounded local plan.
+    /// - Output: the orchestrator's assignment, or the unchanged request in other modes.
+    /// - What: retrieve only preceding same-owner authored implementation evidence for strategy review.
+    /// - Dependencies: captured settled predecessor, bounded Storage reader, OrchestratorWorkOrder.
+    func directOrchestratorAssignment(prepared: DirectSendPreparationResult, text: String,
+                                      plan: LocalQueryPlan?) async -> String {
+        guard prepared.collectionMode == .orchestrator else { return text }
+        var researchSubject: String?
+        if OrchestratorWorkOrder.challengesApproach(text), let scope = prepared.ordinaryPredecessorScope,
+           prepared.sendSessionID?.utf8.elementsEqual(scope.owner.sessionID.utf8) == true,
+           isSettledOrdinaryPredecessorCurrent(scope, sessionID: prepared.sendSessionID) {
+            do {
+                if let prior = try await appState.databaseBridge.preparePreviousTaskGuidanceHuman(
+                    scope: scope, currentUserID: prepared.appendedUserMessageID, currentPrompt: text),
+                   isSettledOrdinaryPredecessorCurrent(scope, sessionID: prepared.sendSessionID),
+                   !OrchestratorWorkOrder.challengesApproach(prior), OrchestratorWorkOrder.isImplementationBrief(prior) {
+                    researchSubject = prior
+                }
+            } catch {
+                // The order explicitly reports unavailable original requirements; never substitute unrelated history.
+                researchSubject = nil
+            }
+        }
+        return OrchestratorWorkOrder.compose(text, plan: plan, priorRequirements: researchSubject)
+    }
+
     /// Collects index/memory/ledger/board/planner/impact evidence for a turn.
     /// Returns plain values; the caller owns presentation and history building.
     /// - Input: `projectRoot` — String, `hasProject` — Bool, `needsContextPrep` — Bool, `sendSessionID` — String?, `turnSessionID` — String?, `agentMode` — AgentMode, `priorTurnsForContext` — [ChatHistoryBuilder.Turn], `text` — String, `focusFiles` — [String]

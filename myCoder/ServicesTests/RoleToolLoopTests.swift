@@ -68,6 +68,96 @@ struct RoleToolLoopTests {
         #expect(second.contains("denied: write_file"))
     }
 
+    /// Distinct paths are required: repeated identical reads are correctly
+    /// blocked by the shared TurnEngine progress critic.
+    private static func reviewCall(_ index: Int) -> String {
+        "```tool\n{\"name\":\"read_file\",\"args\":{\"path\":\"file-\(index).swift\"}}\n```"
+    }
+
+    @Test("Default routed reviewer reads beyond six rounds and returns its complete result")
+    func reviewBeyondSixRounds() async throws {
+        let loop = RoleToolLoop(role: .review, allowedTools: RoleToolAccess.readTools(for: .review))
+        var requests: [String] = []
+        var reads: [String] = []
+        let result = try await loop.run(baseInput: "Review eight independent files") { input in
+            requests.append(input)
+            let index = requests.count
+            return ModelRoleResult(text: index <= 8 ? Self.reviewCall(index) : "Review complete",
+                                   usage: .init(inputTokens: 10, outputTokens: 2),
+                                   rawResponses: ["response-\(index)"])
+        } execute: { call in
+            let path = call.arguments["path"] ?? "missing"
+            reads.append(path)
+            return "Evidence: \(path)"
+        }
+        #expect(reads == (1...8).map { "file-\($0).swift" })
+        #expect(requests.count == 9)
+        #expect(result.text == "Review complete")
+        #expect(result.usage?.inputTokens == 90 && result.usage?.outputTokens == 18)
+        #expect(result.rawResponses == (1...9).map { "response-\($0)" })
+        let last = try #require(requests.last)
+        #expect(!last.contains("Tool budget is used up"))
+        for index in 1...8 { #expect(last.contains("Evidence: file-\(index).swift")) }
+    }
+
+    @Test("Only the default reviewer receives the larger finite tool budget",
+          arguments: [ModelRole.review, .planning])
+    func defaultRoleBudgetRemainsFinite(role: ModelRole) async {
+        let loop = RoleToolLoop(role: role, allowedTools: ["read_file"])
+        var requests: [String] = []
+        var reads: [String] = []
+        let limit = role == .review ? 24 : 6
+        // The fake ignores the final-response-only instruction and requests
+        // another distinct read. This is not a completed review.
+        await #expect(throws: DirectChatError.self) {
+            try await loop.run(baseInput: "Bounded read-only investigation") { input in
+                requests.append(input)
+                return reply(Self.reviewCall(requests.count))
+            } execute: { call in
+                let path = call.arguments["path"] ?? "missing"
+                reads.append(path)
+                return "Evidence: \(path)"
+            }
+        }
+        #expect(reads == (1...limit).map { "file-\($0).swift" })
+        #expect(requests.count == limit + 1)
+        #expect(requests.last?.contains("Tool budget is used up") == true)
+    }
+
+    private actor ReviewStopProbe {
+        private(set) var requests = 0
+        private(set) var reads: [String] = []
+
+        func request() -> Int {
+            requests += 1
+            return requests
+        }
+
+        func record(_ path: String) -> Int {
+            reads.append(path)
+            return reads.count
+        }
+    }
+
+    @Test("Cancellation after the seventh routed reviewer read makes no further request")
+    func reviewCancellationAfterSixRounds() async {
+        let probe = ReviewStopProbe()
+        let task = Task {
+            let loop = RoleToolLoop(role: .review, allowedTools: ["read_file"])
+            return try await loop.run(baseInput: "Review until stopped") { _ in
+                let index = await probe.request()
+                return ModelRoleResult(text: Self.reviewCall(index))
+            } execute: { call in
+                let path = call.arguments["path"] ?? "missing"
+                if await probe.record(path) == 7 { withUnsafeCurrentTask { $0?.cancel() } }
+                return "Evidence: \(path)"
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(await probe.requests == 7)
+        #expect(await probe.reads == (1...7).map { "file-\($0).swift" })
+    }
+
     @Test("After the budget the role must answer without tools")
     func budgetEnds() async throws {
         var rounds = 0

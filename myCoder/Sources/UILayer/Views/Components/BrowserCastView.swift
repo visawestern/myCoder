@@ -487,7 +487,10 @@ package struct SharedCastPanelHost: View {
     }
 
     private var passivePreview: some View {
-        Label(L.t(AppLocalizationKey.locBrowserChooseOrStart), systemImage: "globe")
+        let text = store.config == config
+            ? (store.navigationError ?? L.t(AppLocalizationKey.locBrowserChooseOrStart))
+            : L.t(AppLocalizationKey.locBrowserChooseOrStart)
+        return Label(text, systemImage: "globe")
             .interfaceFont(size: 11)
             .foregroundColor(Color.mimo.textMuted)
             .multilineTextAlignment(.center)
@@ -497,7 +500,7 @@ package struct SharedCastPanelHost: View {
 
     /// - Input: the currently visible scoped tab (captured before presenting a picker).
     /// - Output: loads a chosen previewable local file through the existing bridge.
-    /// - What: explicit file choice only; no capture is started and a late result
+    /// - What: a successful explicit file preview starts capture. A late choice
     ///   is ignored when the originating chat/tab is no longer visible.
     /// - Dependencies: NSOpenPanel, ChatFileOpenLogic, WebBrowserCastStore.
     private func chooseLocalFile() {

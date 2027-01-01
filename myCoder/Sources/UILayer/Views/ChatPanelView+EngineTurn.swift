@@ -225,7 +225,12 @@ extension ChatPanelView {
             }
             state.timelineParts = localToolParts(state.timelineParts, settingResult: result, callID: callID)
             if firstFinish, let image = BrowserChatStill.png(tool: tool, result: result) {
-                state.timelineParts.append(.image(base64: image, mimeType: "image/png"))
+                let position = state.timelineParts.firstIndex {
+                    if case .toolCall(_, _, _, let id) = $0 { return id == callID }
+                    return false
+                }
+                state.timelineParts.insert(.image(base64: image, mimeType: "image/png"),
+                                           at: position.map { $0 + 1 } ?? state.timelineParts.count)
             }
             publishTimeline(state.timelineParts, assistantID: assistantID, turn: turn)
             if TodoPanelSyncLogic.updatesChecklist(toolName: tool) {

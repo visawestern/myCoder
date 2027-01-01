@@ -101,7 +101,7 @@ extension AppState {
     /// - What: rejects an old approval even when the user switched away and back.
     /// - Dependencies: PresentationState, Task.isCancelled.
     package func isCurrentProjectlessBindingSelection(sessionID: String, generation: UUID) -> Bool {
-        !Task.isCancelled && selectedSession?.id == sessionID &&
+        !Task.isCancelled && selectedSession?.id.utf8.elementsEqual(sessionID.utf8) == true &&
             presentation.projectlessBindingSelectionGeneration == generation
     }
 

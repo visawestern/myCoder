@@ -2,12 +2,21 @@ import Foundation
 
 /// Pre-write module budget for model-driven code edits.
 ///
-/// Directive 2026-11-13: a code edit must never leave a source file above
+/// Unless the user explicitly requests a single file, avoid source files above
 /// 600 physical lines. The executor asks this type before touching disk; a
 /// refusal is returned to the model with the exact path, the resulting line
 /// count and the required next step (split the file logically, update
 /// imports/references/call sites, then retry).
 package enum FileLengthGuardLogic {
+
+    /// - Input: Original human request for this turn.
+    /// - Output: Whether the deliverable must remain in one file.
+    /// - What: Override only the formatting budget, never tool authorization.
+    /// - Dependencies: Foundation regular expressions.
+    package static func requestsSingleFile(_ request: String) -> Bool {
+        let pattern = #"(?i)\b(?:stand[ -]?alone|single[ -]file|self[ -]contained|one (?:html )?file|од(?:ин|ном|ним) (?:html[- ])?файл(?:е|ом)?|однофайлов\w*|самодостаточн\w* (?:html|файл)\w*)\b"#
+        return request.range(of: pattern, options: .regularExpression) != nil
+    }
 
     /// Maximum physical lines for a source file.
     package static let lineLimit = 600
@@ -56,7 +65,8 @@ package enum FileLengthGuardLogic {
     /// - Output: String?
     /// - What: Refusal for a mutation that would leave a source file over budget. `error:` line. Dependencies: `isSourceFile`, `lineCount`.
     /// - Dependencies: `Split`, `Do`
-    package static func refusal(action: String, path: String, content: String) -> String? {
+    package static func refusal(action: String, path: String, content: String, singleFile: Bool = false) -> String? {
+        guard !singleFile else { return nil }
         guard isSourceFile(path) else { return nil }
         let lines = lineCount(content)
         guard lines > lineLimit else { return nil }

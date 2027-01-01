@@ -28,6 +28,50 @@ package struct TaskGuidanceStoredHumanObservation: Sendable {
 }
 
 extension DatabaseManager {
+    /// - Input: exact captured chat scope and newest authored human's ID/body.
+    /// - Output: at most one preceding same-chat human body, or nil when absent/unbound.
+    /// - What: read only the immediately preceding authored user request, never a visible feed,
+    ///   unrelated chat, tool result, assistant content or action authorization.
+    /// - Dependencies: lifecycleLock, exact latest-human SQL, prepared storage stamp.
+    package func readPreviousTaskGuidanceHuman(scope: OrdinaryStoredHistoryScope?, currentUserID: String?,
+                                                currentPrompt: String) throws -> String? {
+        guard let scope, let currentUserID else { return nil }
+        try Task.checkCancellation()
+        let expectation = TaskGuidanceHumanExpectation.exact(currentPrompt)
+        try TaskGuidanceHumanSQL.validate(owner: scope.owner, userID: currentUserID, expectation: expectation)
+        return try lifecycleLock.withLock {
+            guard let connection = db else { throw DatabaseError.notInitialized }
+            var prior: String?
+            try connection.transaction(.deferred) {
+                guard localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation) == scope.storage
+                else { throw OrdinaryStoredHistoryReadError.storageChanged }
+                try TaskGuidanceHumanSQL.requireOwner(scope.owner, connection: connection)
+                let current = try TaskGuidanceHumanSQL.latest(owner: scope.owner, userID: currentUserID,
+                    expectation: expectation, connection: connection)
+                let rows = try connection.prepare("""
+                    SELECT CASE WHEN length(CAST(content AS BLOB)) <= ? THEN CAST(content AS BLOB) END,
+                           typeof(content), typeof(session_id), typeof(role)
+                    FROM messages WHERE session_id = ? COLLATE BINARY AND role = 'user' COLLATE BINARY
+                        AND (created_at < ? OR (created_at = ? AND rowid < ?))
+                    ORDER BY created_at DESC, rowid DESC LIMIT 1
+                    """, TaskGuidanceHumanSQL.textLimit, scope.owner.sessionID, current.createdAtSeconds,
+                    current.createdAtSeconds, current.rowID)
+                if let row = try rows.failableNext() {
+                    guard row.count == 4, row[1] as? String == "text", row[2] as? String == "text",
+                          row[3] as? String == "text", let blob = row[0] as? Blob,
+                          let text = String(bytes: blob.bytes, encoding: .utf8),
+                          text.utf8.elementsEqual(blob.bytes), try rows.failableNext() == nil
+                    else { throw OrdinaryStoredHistoryReadError.invalidRecord }
+                    prior = text
+                }
+            }
+            guard localCommandStorageStamp(on: connection, expectedGeneration: scope.storage.generation) == scope.storage
+            else { throw OrdinaryStoredHistoryReadError.storageChanged }
+            try Task.checkCancellation()
+            return prior
+        }
+    }
+
     /// - Input: captured exact owner/schema, preassigned user ID and original authored bytes.
     /// - Output: newest saved text-only human row and its exact ordered text part, or explicit denial.
     /// - What: one coherent bounded read; no backward user search, history hydration or turn authority.
@@ -118,6 +162,31 @@ private final class TaskGuidanceHumanReadCancellation: Sendable {
 }
 
 extension DatabaseBridge {
+    /// - Input: existing captured scope, exact current user ID and authored text.
+    /// - Output: the preceding same-session human's body only.
+    /// - What: run the bounded read off the UI actor; no fallback when the scope is unavailable.
+    /// - Dependencies: DatabaseManager queue and exact storage receipt.
+    package func preparePreviousTaskGuidanceHuman(scope: OrdinaryStoredHistoryScope?, currentUserID: String?,
+                                                   currentPrompt: String) async throws -> String? {
+        guard let scope, let currentUserID else { return nil }
+        try Task.checkCancellation()
+        let manager = db
+        let result: String? = try await withCheckedThrowingContinuation { continuation in
+            manager.queue.async {
+                do {
+                    continuation.resume(returning: try manager.readPreviousTaskGuidanceHuman(scope: scope,
+                        currentUserID: currentUserID, currentPrompt: currentPrompt))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+        try Task.checkCancellation()
+        guard manager.localCommandStorageStamp(expectedGeneration: scope.storage.generation) == scope.storage
+        else { throw OrdinaryStoredHistoryReadError.storageChanged }
+        return result
+    }
+
     /// - Input: retained exact owner/storage and original human ID/text.
     /// - Output: bounded local observation or cancellation/storage denial.
     /// - What: off-actor read on the storage queue; cancellation never yields an empty or stale observation.

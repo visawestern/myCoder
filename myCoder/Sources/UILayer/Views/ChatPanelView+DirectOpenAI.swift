@@ -47,6 +47,17 @@ extension ChatPanelView {
         let rotationPresentation = appState.environment.directRotationPresentation
         rotationPresentation.capture(providerID: primary.providerID, modelID: primary.model, turn: turn, phases: phases)
         defer { rotationPresentation.release(turn: turn) }
+        let chosenProject = PendingProjectSelection()
+        var deliveredOwnFinalReply = false
+        // Defers run in reverse order. Unbind the original ledger before changing its owner.
+        defer {
+            if deliveredOwnFinalReply, chosenProject.firstWrittenFile != nil,
+               let session = sendSessionID, let path = chosenProject.path, let generation = chosenProject.generation,
+               phases.turn(for: session) == turn, phases.phase(for: session) == .finished,
+               isCurrentProjectlessWriteSelection(sessionID: session, root: path, pending: chosenProject) {
+                commitSelectedProject(session, url: URL(fileURLWithPath: path), generation: generation)
+            }
+        }
         var ordinaryPresentation: OrdinaryWirePresentationBinding?
         var ordinaryPreparationRefused = false
         // Normal guidance skips the point loader; stale refusal must not end a successor compilation.
@@ -220,6 +231,9 @@ extension ChatPanelView {
                 tabKey: capturedBrowserTab?.wireKey(forSession: sendSessionID), planWorkspaceRedirect: agentMode == .plan,
                 console: appState.environment.console, services: appState.environment.toolServices)
         }
+        if let request = messageStore.messages(in: sendSessionID).last(where: { $0.role == .user }) {
+            executor.singleFileDeliverable = FileLengthGuardLogic.requestsSingleFile(request.content)
+        }
         let searchOwner = appState.sessions.first(where: {
             $0.id.utf8.elementsEqual((sendSessionID ?? "").utf8)
         })
@@ -229,9 +243,14 @@ extension ChatPanelView {
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(
                 suggestedName: suggested,
-                sessionID: sendSessionID
+                sessionID: sendSessionID, pending: chosenProject
             )
         }
+        executor.projectlessWriteSelectionCurrent = { root in
+            phases.isActive(turn) &&
+                self.isCurrentProjectlessWriteSelection(sessionID: sendSessionID, root: root, pending: chosenProject)
+        }
+        executor.projectlessFirstWriteCompleted = { chosenProject.recordFirstWrite($0) }
         if routedWriterSession == nil {
             if case .routed = historyAdmission, capturedAdmission != nil || routedWriterFence != nil {
                 // No implicit child fallback when a captured routed owner or explicit research role is absent.
@@ -467,6 +486,7 @@ extension ChatPanelView {
                 if finishesTurn && completion == .finalAnswer { self.recordCompletion(turn) }
                 return preparedOrdinary == nil || completion == .finalAnswer
             }
+            deliveredOwnFinalReply = settled && finishesTurn && completion == .finalAnswer
             if let userTimeline { await recordDirectTiming(userTimeline, sessionID: sendSessionID, completed: settled) }
         } catch {
             userTimeline?.beginDelivery()

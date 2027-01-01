@@ -116,13 +116,19 @@ extension ProjectWebToolExecutor {
             }
             let url = url(for: path)
             if let refusal = FileLengthGuardLogic.refusal(
-                action: "write_file", path: path, content: content
+                action: "write_file", path: path, content: content, singleFile: singleFileDeliverable
             ) {
                 return refusal
             }
             do {
-                try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try performFileOperation(operation: "write_file", fileURL: url, writtenUTF8: content)
+                if creatingFirstProjectFile {
+                    guard try await writeSelectedFirstProjectFile(url, content: content) else {
+                        return "error: project folder selection expired before the write"
+                    }
+                } else {
+                    try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try performFileOperation(operation: "write_file", fileURL: url, writtenUTF8: content)
+                }
                 return await fileWriteResult(path: url.path, displayPath: path, contentCount: content.count)
             } catch { return "error: \(error.localizedDescription)" }
         case .appendFile:
@@ -159,7 +165,7 @@ extension ProjectWebToolExecutor {
             }
             let updated = content.replacingOccurrences(of: oldStr, with: newStr)
             if let refusal = FileLengthGuardLogic.refusal(
-                action: "edit_file", path: path, content: updated
+                action: "edit_file", path: path, content: updated, singleFile: singleFileDeliverable
             ) {
                 return refusal
             }

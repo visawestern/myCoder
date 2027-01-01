@@ -91,13 +91,14 @@ extension ChatPanelView {
             planWorkspaceRedirect: agentMode == .plan,
             services: appState.environment.toolServices
         )
+        if let request = messageStore.messages(in: sessionID).last(where: { $0.role == .user }) {
+            executor.singleFileDeliverable = FileLengthGuardLogic.requestsSingleFile(request.content)
+        }
         let searchOwner = appState.sessions.first(where: { $0.id.utf8.elementsEqual(sessionID.utf8) })
         executor.projectSearchScope = ProjectContinuationEvidence.projectSearchScope(
             session: searchOwner, registeredProjects: appState.projectRegistryEntries,
             workingDirectory: projectRoot, isProjectless: isProjectless)
-        executor.projectlessWritePrompt = { suggested in
-            await self.promptCreateProjectForFileWrite(suggestedName: suggested, sessionID: sessionID)
-        }
+        configureSessionLoopProjectlessHandoff(&executor, sessionID: sessionID, turn: turn)
         let state = DirectTurnEngineState()
         let model = capturedModelID ?? appState.effectiveSelectedModel()
         let tools = LocalTurnToolRuntime(
@@ -112,6 +113,31 @@ extension ChatPanelView {
             } : nil)
         let planWorkspaceRedirect = executor.planWorkspaceRedirect
         return (state, model, tools, planWorkspaceRedirect)
+    }
+
+    /// - Input: exact legacy executor, origin chat and active turn.
+    /// - Output: executor with one pending folder selection and physical-write receipt.
+    /// - What: preserve the same legacy binding only after the first exclusive write succeeds.
+    /// - Dependencies: PendingProjectSelection, promptCreateProjectForFileWrite, commitSelectedProject.
+    private func configureSessionLoopProjectlessHandoff(_ executor: inout ProjectWebToolExecutor,
+                                                         sessionID: String, turn: TurnPhaseCenter.Turn) {
+        let chosenProject = PendingProjectSelection()
+        executor.projectlessWritePrompt = { suggested in
+            await self.promptCreateProjectForFileWrite(
+                suggestedName: suggested, sessionID: sessionID, pending: chosenProject)
+        }
+        executor.projectlessWriteSelectionCurrent = { root in
+            appState.environment.turnPhases.isActive(turn) &&
+                self.isCurrentProjectlessWriteSelection(sessionID: sessionID, root: root, pending: chosenProject)
+        }
+        executor.projectlessFirstWriteCompleted = { url in
+            guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled,
+                  chosenProject.firstWrittenFile == nil, let generation = chosenProject.generation else { return }
+            chosenProject.recordFirstWrite(url)
+            if chosenProject.firstWrittenFile != nil {
+                commitSelectedProject(sessionID, url: url.deletingLastPathComponent(), generation: generation)
+            }
+        }
     }
 }
 

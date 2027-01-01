@@ -142,6 +142,11 @@ extension ProjectWebToolExecutor {
     /// - What: Runs a file-modifying tool under the project's undo manager when one is configured: snapshot the pre-change state, execute, record the undo entry and a `request_history` row. Without an undo manager (tests / no open project) the plain write runs unchanged.
     /// - Dependencies: нет
     package func performFileOperation(operation: String, fileURL: URL, writtenUTF8: String) throws {
+        if creatingFirstProjectFile {
+            try Task.checkCancellation()
+            try Data(writtenUTF8.utf8).write(to: fileURL, options: .withoutOverwriting)
+            return
+        }
         guard let undoManager, let sessionId else {
             try writtenUTF8.write(to: fileURL, atomically: true, encoding: .utf8)
             return

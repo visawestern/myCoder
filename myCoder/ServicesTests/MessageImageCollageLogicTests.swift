@@ -214,6 +214,47 @@ struct MessageImageCollageProjectionTests {
         #expect(selected.totalImageCount == 2)
     }
 
+    @Test("Browser marker and empty image preserve valid legacy fallback")
+    func emptyBrowserPartKeepsLegacyAttachment() {
+        let legacy = ClipboardImage(base64: "AQID", mimeType: "image/jpeg")
+        let parts: [MessagePartContent] = [
+            .toolCall(name: "browser_fetch", args: "{}", result: "ok", callID: "call"),
+            .image(base64: "", mimeType: "image/png")
+        ]
+        let input = Message(role: .assistant, content: "fixture", parts: parts, attachedImages: [legacy])
+        #expect(MessageDisplayLogic.browserScreenshotTimeline(input) == nil)
+        let projection = MessageDisplayLogic.imagesForCollage(input)
+        #expect(projection.totalImageCount == 1)
+        #expect(projection.visibleImages.map(\.id) == [legacy.id])
+    }
+
+    @Test("Two distinct screenshots render beside their own calls, ignoring empty placeholders")
+    func browserScreenshotCallOrder() throws {
+        let parts: [MessagePartContent] = [
+            .toolCall(name: "browser_fetch", args: "{}", result: "one", callID: "first"),
+            .image(base64: "", mimeType: "image/png"),
+            .image(base64: "AQ==", mimeType: "image/png"),
+            .toolCall(name: "browser_fetch", args: "{}", result: "two", callID: "second"),
+            .image(base64: "Ag==", mimeType: "image/png"),
+            .text("Final answer")
+        ]
+        let input = Message(role: .assistant, content: "Final answer", parts: parts)
+        let timeline = try #require(MessageDisplayLogic.browserScreenshotTimeline(input))
+        let events = timeline.map { segment -> String in
+            switch segment {
+            case .toolCalls(let calls): return calls.compactMap(\.callID).joined(separator: ",")
+            case .part(.image(let base64, let mime)): return "\(mime):\(base64)"
+            case .part(.text(let text)): return text
+            default: return "unexpected"
+            }
+        }
+        #expect(events == ["first", "image/png:AQ==", "second", "image/png:Ag==", "Final answer"])
+        #expect(MessageDisplayLogic.browserScreenshotTimeline(
+            Message(role: .user, content: "user", parts: parts)) == nil)
+        #expect(MessageDisplayLogic.browserScreenshotTimeline(
+            Message(role: .assistant, content: "ordinary", parts: [.image(base64: "AQ==", mimeType: "image/png")])) == nil)
+    }
+
     @Test("Report old twice-built image lists versus the bounded single projection")
     func comparativeProjection() {
         let clock = ContinuousClock()

@@ -7,6 +7,48 @@ import Testing
 
 @Suite("G-A1 bounded exact pre-assistant human storage observation", .serialized)
 struct TaskGuidanceLatestHumanStorageTests {
+    @Test("Previous human evidence is bounded to the exact current chat and newest authored row",
+          arguments: [false, true])
+    func previousHumanEvidence(standalone: Bool) async throws {
+        let db = DatabaseManager.createInMemory()
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: "/synthetic/guidance-prior"))
+        let connection = try #require(db.db)
+        let project = standalone ? ChatSession.standaloneProjectKey : "p"
+        let directory = standalone ? "" : "/synthetic/guidance-prior"
+        if !standalone { try db.insertProject(id: project, name: "P", path: directory) }
+        try db.insertSession(id: "a", projectId: project, title: "A", directory: directory)
+        try db.insertSession(id: "b", projectId: project, title: "B", directory: directory)
+        let prior = "Создай standalone файл e\u{301}.html.\nНе трогай README."
+        let current = "Почему ты начал с нуля вместо готового проекта?"
+        try db.insertMessage(id: "prior-a", sessionId: "a", role: "user", content: prior)
+        try db.insertMessage(id: "assistant-a", sessionId: "a", role: "assistant", content: "Unrelated assistant body")
+        let currentA = Message(id: "current-a", role: .user, content: current,
+            parts: MessagePartsBuilder.displayParts(text: current, images: []))
+        let currentB = Message(id: "current-b", role: .user, content: "Foreign private text",
+            parts: MessagePartsBuilder.displayParts(text: "Foreign private text", images: []))
+        try #require(bridge.saveMessageReportingFailure(currentA, sessionId: "a"))
+        try #require(bridge.saveMessageReportingFailure(currentB, sessionId: "b"))
+        try connection.execute("UPDATE messages SET created_at=42")
+        let generation = try #require(db.startupReadReceipt)
+        let a = try db.readOrdinaryHistoryScope(sessionID: "a", expectedDirectory: directory, expectedGeneration: generation)
+        let b = try db.readOrdinaryHistoryScope(sessionID: "b", expectedDirectory: directory, expectedGeneration: generation)
+        try connection.execute("PRAGMA query_only=ON")
+        let changes = connection.totalChanges
+        let evidence = try await bridge.preparePreviousTaskGuidanceHuman(scope: a, currentUserID: "current-a", currentPrompt: current)
+        #expect(evidence.map { Data($0.utf8) } == Data(prior.utf8))
+        #expect(try db.readPreviousTaskGuidanceHuman(scope: nil, currentUserID: "current-a", currentPrompt: current) == nil)
+        #expect(try db.readPreviousTaskGuidanceHuman(scope: a, currentUserID: nil, currentPrompt: current) == nil)
+        #expect(try db.readPreviousTaskGuidanceHuman(scope: b, currentUserID: "current-b", currentPrompt: "Foreign private text") == nil)
+        #expect(throws: OrdinaryStoredHistoryReadError.invalidRecord) {
+            try db.readPreviousTaskGuidanceHuman(scope: b, currentUserID: "current-a", currentPrompt: current)
+        }
+        #expect(throws: OrdinaryStoredHistoryReadError.invalidRecord) {
+            try db.readPreviousTaskGuidanceHuman(scope: a, currentUserID: "current-a", currentPrompt: "Wrong text")
+        }
+        #expect(connection.totalChanges == changes)
+        #expect(try connection.scalar("PRAGMA query_only") as? Int64 == 1)
+    }
+
     @Test("Actual unfinished UI text, byte-exact latest row and bounded read; stale, foreign or unknown material denied",
           arguments: [false, true])
     func boundedLatestHuman(standalone: Bool) async throws {

@@ -1,19 +1,19 @@
 import Foundation
+import Combine
 
 
 import MyCoderCore
 import MyCoderStorage
 // MARK: - Notification Model
 
-package struct AppNotification: Identifiable, Equatable {
+package struct AppNotification: Identifiable, Equatable, Codable {
     package let id: String
     package let title: String
     package let message: String
     package let type: NotificationType
     package let timestamp: Date
     package var isRead: Bool
-    /// When the notification was read. Used to gray it out and to age it out
-    /// of the list one hour after reading (user directive 2026-10-29).
+    /// First read time. Archival depends on the creation date.
     package var readAt: Date?
     package var action: NotificationAction?
     
@@ -36,9 +36,19 @@ package struct AppNotification: Identifiable, Equatable {
         self.readAt = readAt
         self.action = action
     }
+
+    /// - Input: the earlier delivery of the same stable event.
+    /// - Output: updated payload with original creation and read state.
+    /// - What: keep a repeated event from becoming new or unread again.
+    /// - Dependencies: AppNotification.
+    fileprivate func retainingState(from earlier: AppNotification) -> AppNotification {
+        AppNotification(id: id, title: title, message: message, type: type,
+                        timestamp: earlier.timestamp, isRead: earlier.isRead || isRead,
+                        readAt: earlier.readAt ?? readAt, action: action)
+    }
 }
 
-package enum NotificationType: String, Equatable {
+package enum NotificationType: String, Equatable, Codable {
     case info
     case success
     case warning
@@ -63,7 +73,7 @@ package enum NotificationType: String, Equatable {
     }
 }
 
-package enum NotificationAction: Equatable {
+package enum NotificationAction: Equatable, Codable {
     case openSession(String)  // session ID
     /// Opens a chat and scrolls to one concrete message, so tapping a
     /// tool-approval alert lands on the card that raised it instead of only
@@ -84,126 +94,139 @@ package enum NotificationAction: Equatable {
 /// (2026-11-11); that race was the test's, not the model's.
 @MainActor
 package final class NotificationService: ObservableObject {
-    @Published package var notifications: [AppNotification] = []
-    @Published package private(set) var unreadCount: Int = 0
-    
-    private let maxNotifications = 50
-    private var pruneTimer: Timer?
-    /// Read notifications live for one hour, then drop out of the list.
-    package nonisolated static let readLifetime: TimeInterval = 3600
-    
-    package init() {
-        startPruneTimer()
-    }
-    
-    package var sortedNotifications: [AppNotification] {
-        pruneExpiredRead()
-        return notifications.sorted { $0.timestamp > $1.timestamp }
-    }
-    
-    /// Drop read notifications whose reading happened earlier than `readLifetime`
-    /// before `now`. Unread notifications stay regardless of age.
-    /// - Input: `items` — [AppNotification], `now` — Date, `readLifetime` — TimeInterval
-    /// - Output: [AppNotification]
-    /// - What: Drop read notifications whose reading happened earlier than `readLifetime` before `now`. Unread notifications stay regardless of age.
-    /// - Dependencies: `AppNotification`, `TimeInterval`
-    package static func pruneItems(
-        _ items: [AppNotification],
-        now: Date = Date(),
-        readLifetime: TimeInterval = readLifetime
-    ) -> [AppNotification] {
-        items.filter { item in
-            guard item.isRead, let readAt = item.readAt else { return true }
-            return now.timeIntervalSince(readAt) < readLifetime
-        }
-    }
-    
-    /// - Input: `notification`.
-    /// - Output: нет.
-    /// - What: вставляет в начало, инкрементит unread и обрезает список по лимиту.
-    /// - Dependencies: `notifications`, `unreadCount`.
-    package func add(_ notification: AppNotification) {
-        notifications.insert(notification, at: 0)
-        if !notification.isRead {
-            unreadCount += 1
-        }
-        // Enforce max limit
-        if notifications.count > maxNotifications {
-            notifications = Array(notifications.prefix(maxNotifications))
-        }
-    }
-    
-    /// - Input: `id`.
-    /// - Output: нет.
-    /// - What: помечает непрочитанное прочитанным, ставит дату и уменьшает счётчик.
-    /// - Dependencies: `notifications`, `unreadCount`.
-    package func markAsRead(_ id: String) {
-        guard let index = notifications.firstIndex(where: { $0.id == id }),
-              !notifications[index].isRead else { return }
-        notifications[index].isRead = true
-        notifications[index].readAt = Date()
-        unreadCount = max(0, unreadCount - 1)
-    }
-    
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: удаляет устаревшие прочитанные и уведомляет об изменении.
-    /// - Dependencies: `pruneItems`, `objectWillChange`.
-    private func pruneExpiredRead() {
-        let before = notifications.count
-        notifications = Self.pruneItems(notifications)
-        if notifications.count != before {
-            objectWillChange.send()
-        }
-    }
-    
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: раз в 5 минут на main actor чистит устаревшие уведомления.
-    /// - Dependencies: `Timer`, `pruneExpiredRead`.
-    private func startPruneTimer() {
-        pruneTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            // The timer is scheduled from a main-actor init on the main run
-            // loop, but the closure itself is nonisolated; hop explicitly.
-            Task { @MainActor in
-                self?.pruneExpiredRead()
+    @Published package private(set) var notifications: [AppNotification] = []
+    @Published package private(set) var archivedNotifications: [AppNotification] = []
+    private let defaults: UserDefaults?
+    private let storageKey = "com.mycoder.notifications.v1"
+    private var aging: AnyCancellable?
+
+    package init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        if let data = defaults?.data(forKey: storageKey) {
+            do {
+                notifications = try JSONDecoder().decode([AppNotification].self, from: data)
+                archiveExpired()
+            } catch {
+                NSLog("Notification history could not be restored: %@", error.localizedDescription)
             }
         }
+        aging = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.archiveExpired() }
     }
-    
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: помечает все прочитанными и обнуляет счётчик.
-    /// - Dependencies: `notifications`, `unreadCount`.
-    package func markAllAsRead() {
-        for index in notifications.indices {
-            notifications[index].isRead = true
+
+    package var unreadCount: Int { notifications.filter { !$0.isRead }.count }
+    package var sortedNotifications: [AppNotification] {
+        notifications.sorted { $0.timestamp > $1.timestamp }
+    }
+
+    /// - Input: current time and calendar.
+    /// - Output: none.
+    /// - What: Move active items to the archive one calendar month after creation.
+    /// - Dependencies: Calendar. The partition is also reconstructed on launch.
+    package func archiveExpired(now: Date = Date(), calendar: Calendar = .current) {
+        let expired = notifications.filter {
+            (calendar.date(byAdding: .month, value: 1, to: $0.timestamp) ?? .distantFuture) <= now
         }
-        unreadCount = 0
+        guard !expired.isEmpty else { return }
+        let ids = Set(expired.map(\.id))
+        notifications.removeAll { ids.contains($0.id) }
+        archivedNotifications = (expired + archivedNotifications).sorted { $0.timestamp > $1.timestamp }
     }
-    
-    /// - Input: `id`.
-    /// - Output: нет.
-    /// - What: удаляет уведомление и корректирует счётчик, если оно было непрочитанным.
-    /// - Dependencies: `notifications`, `unreadCount`.
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: Store both lists in the application's injected preferences domain.
+    /// - Dependencies: UserDefaults and JSONEncoder.
+    private func persist() {
+        guard let defaults else { return }
+        do {
+            defaults.set(try JSONEncoder().encode(notifications + archivedNotifications), forKey: storageKey)
+        } catch {
+            NSLog("Notification history could not be saved: %@", error.localizedDescription)
+        }
+    }
+
+    /// - Input: notification with a stable event ID.
+    /// - Output: none.
+    /// - What: Refresh an existing event without restarting its read state or archive lifetime.
+    /// - Dependencies: retained event state, archiveExpired and persist.
+    package func add(_ notification: AppNotification) {
+        if let index = notifications.firstIndex(where: { $0.id == notification.id }) {
+            let revised = notification.retainingState(from: notifications[index])
+            guard notifications[index] != revised else { return }
+            notifications[index] = revised
+        } else if let index = archivedNotifications.firstIndex(where: { $0.id == notification.id }) {
+            let revised = notification.retainingState(from: archivedNotifications[index])
+            guard archivedNotifications[index] != revised else { return }
+            archivedNotifications[index] = revised
+        } else {
+            notifications.insert(notification, at: 0)
+        }
+        archiveExpired()
+        persist()
+    }
+
+    /// - Input: notification ID.
+    /// - Output: none.
+    /// - What: Mark a single notification read.
+    /// - Dependencies: markRead.
+    package func markAsRead(_ id: String) {
+        markRead(id: id)
+    }
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: Mark all notifications read in one update per list.
+    /// - Dependencies: markRead.
+    package func markAllAsRead() {
+        archiveExpired()
+        markRead(id: nil)
+    }
+
+    /// - Input: event ID or nil to include all.
+    /// - Output: none.
+    /// - What: Stamp the first read without resetting previously read dates.
+    /// - Dependencies: Date and persist.
+    private func markRead(id: String?) {
+        let now = Date()
+        let matches: (AppNotification) -> Bool = { !$0.isRead && (id == nil || $0.id == id) }
+        let update: (AppNotification) -> AppNotification = { item in
+            guard matches(item) else { return item }
+            var read = item
+            read.isRead = true
+            read.readAt = now
+            return read
+        }
+        let active = notifications.contains(where: matches)
+        let archived = archivedNotifications.contains(where: matches)
+        if active { notifications = notifications.map(update) }
+        if archived { archivedNotifications = archivedNotifications.map(update) }
+        if active || archived { persist() }
+    }
+
+    /// - Input: notification ID.
+    /// - Output: none.
+    /// - What: Remove a dismissed event from either list.
+    /// - Dependencies: persist.
     package func remove(_ id: String) {
         if let index = notifications.firstIndex(where: { $0.id == id }) {
-            if !notifications[index].isRead {
-                unreadCount = max(0, unreadCount - 1)
-            }
             notifications.remove(at: index)
-        }
+        } else if let index = archivedNotifications.firstIndex(where: { $0.id == id }) {
+            archivedNotifications.remove(at: index)
+        } else { return }
+        persist()
     }
-    
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: очищает список и счётчик.
-    /// - Dependencies: `notifications`, `unreadCount`.
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: Clear both lists and the saved history.
+    /// - Dependencies: UserDefaults.
     package func clearAll() {
         notifications.removeAll()
-        unreadCount = 0
+        archivedNotifications.removeAll()
+        defaults?.removeObject(forKey: storageKey)
     }
-    
+
     // MARK: - Convenience Methods
     
     /// - Input: заголовок, текст, действие.

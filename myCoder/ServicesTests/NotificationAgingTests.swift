@@ -4,9 +4,6 @@ import Testing
 @testable import MyCoderStorage
 @testable import MyCoderServices
 
-/// Read notifications must go gray and disappear one hour after they were
-/// read (user directive 2026-10-29: "прочитанные уведомления делай серым
-/// цветом и через час убирай из уведомлений").
 @MainActor
 @Suite("Старение уведомлений")
 struct NotificationAgingTests {
@@ -21,39 +18,35 @@ struct NotificationAgingTests {
         )
     }
 
-    @Test("Прочитанное старше часа отсеивается")
-    func readOlderThanHourIsPruned() {
+    @Test("Archive at one calendar month, including unread items")
+    func archiveBoundary() throws {
         let now = Date()
-        let oldRead = notification(isRead: true, readAt: now.addingTimeInterval(-3700))
-        let items = [oldRead]
-        let result = NotificationService.pruneItems(items, now: now)
-        #expect(result.isEmpty)
+        let deadline = try #require(Calendar.current.date(byAdding: .month, value: 1, to: now))
+        let service = NotificationService()
+        service.add(notification(isRead: true, readAt: now, createdAt: now))
+        service.add(notification(isRead: false, createdAt: now))
+        service.archiveExpired(now: deadline.addingTimeInterval(-1))
+        #expect(service.notifications.count == 2)
+        #expect(service.unreadCount == 1)
+        service.archiveExpired(now: deadline)
+        #expect(service.notifications.isEmpty)
+        #expect(service.unreadCount == 0)
+        #expect(service.archivedNotifications.count == 2)
     }
 
-    @Test("Прочитанное младше часа остаётся")
-    func readNewerThanHourStays() {
-        let now = Date()
-        let freshRead = notification(isRead: true, readAt: now.addingTimeInterval(-60))
-        let result = NotificationService.pruneItems([freshRead], now: now)
-        #expect(result.count == 1)
-    }
-
-    @Test("Непрочитанное остаётся независимо от возраста")
-    func unreadStaysRegardlessOfAge() {
-        let now = Date()
-        let oldUnread = notification(isRead: false, createdAt: now.addingTimeInterval(-7200))
-        let result = NotificationService.pruneItems([oldUnread], now: now)
-        #expect(result.count == 1)
-    }
-
-    @Test("Смешанный список: уходит только старое прочитанное")
-    func mixedListPrunesOnlyOldRead() {
-        let now = Date()
-        let oldRead = notification(isRead: true, readAt: now.addingTimeInterval(-7200))
-        let freshRead = notification(isRead: true, readAt: now.addingTimeInterval(-30))
-        let unread = notification(isRead: false, createdAt: now.addingTimeInterval(-7200))
-        let result = NotificationService.pruneItems([oldRead, freshRead, unread], now: now)
-        #expect(result == [freshRead, unread])
+    @Test("Badge and archive survive reopening")
+    func reload() throws {
+        let suite = "com.mycoder.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = NotificationService(defaults: defaults)
+        service.add(notification(isRead: false, createdAt: Date().addingTimeInterval(-35 * 86400)))
+        service.add(notification(isRead: false))
+        service.markAllAsRead()
+        let restored = NotificationService(defaults: defaults)
+        #expect(restored.notifications.count == 1)
+        #expect(restored.unreadCount == 0)
+        #expect(restored.archivedNotifications.first?.isRead == true)
     }
 
     @Test("markAsRead фиксирует время прочтения")

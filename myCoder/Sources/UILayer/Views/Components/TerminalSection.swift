@@ -49,41 +49,31 @@ package struct TerminalSection: View {
     package var body: some View {
         let scope = activityScope
         let tasks = snapshot?.visibleTasks(in: scope) ?? []
-        // Keep a real layout node mounted while there are no rows. An
-        // empty conditional Group does not own a reliable appearance callback.
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 0)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-            if !tasks.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    RightPanelSpoilerHeader(
-                        section: .terminal,
-                        title: L.t(AppLocalizationKey.locTerminalTitle),
-                        icon: "terminal",
-                        tint: Color.mimo.violet,
-                        isCollapsed: spoiler.isCollapsed(.terminal),
-                        count: tasks.count,
-                        onToggle: { spoiler.toggle(.terminal) }
-                    ) {
-                        Button(action: { panelLayout.showTerminal = true }) {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .interfaceFont(size: 10)
-                                .foregroundColor(Color.mimo.textMuted)
-                        }
-                        .buttonStyle(HandCursorButtonStyle())
-                        .help(L.t(AppLocalizationKey.locTerminalOpen))
-                    }
-
-                    RightPanelSpoilerBody(isCollapsed: spoiler.isCollapsed(.terminal)) {
-                        terminalBody(tasks)
-                    }
+        VStack(alignment: .leading, spacing: 10) {
+            RightPanelSpoilerHeader(
+                section: .terminal,
+                title: L.t(AppLocalizationKey.locTerminalTitle),
+                icon: "terminal",
+                tint: Color.mimo.violet,
+                isCollapsed: spoiler.isCollapsed(.terminal),
+                count: tasks.count,
+                onToggle: { spoiler.toggle(.terminal) }
+            ) {
+                Button(action: { panelLayout.showTerminal = true }) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .interfaceFont(size: 10)
+                        .foregroundColor(Color.mimo.textMuted)
                 }
-                .padding(RightPanelLayout.sectionInset)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(HandCursorButtonStyle())
+                .help(L.t(AppLocalizationKey.locTerminalOpen))
+            }
+
+            RightPanelSpoilerBody(isCollapsed: spoiler.isCollapsed(.terminal)) {
+                terminalBody(tasks)
             }
         }
-        .frame(height: tasks.isEmpty ? 0 : nil)
+        .padding(RightPanelLayout.sectionInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             isMounted = true
             refresh()
@@ -114,6 +104,11 @@ package struct TerminalSection: View {
     /// - Dependencies: row(_:).
     @ViewBuilder
     private func terminalBody(_ tasks: [BackgroundCommandTask]) -> some View {
+        if tasks.isEmpty {
+            Text(L.t(AppLocalizationKey.locTerminalEmpty))
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.textMuted)
+        }
         ForEach(tasks) { task in
             row(task)
         }

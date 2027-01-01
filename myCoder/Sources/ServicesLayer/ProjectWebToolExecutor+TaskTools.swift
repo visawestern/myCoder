@@ -94,6 +94,7 @@ extension ProjectWebToolExecutor {
             }
             return "error: no task with id '\(id)' — use task_list or todo_read to see ids"
         }
+        let original = todos[idx]
         if let content, !content.isEmpty {
             todos[idx]["content"] = content
         }
@@ -102,6 +103,10 @@ extension ProjectWebToolExecutor {
                 return "error: unknown status '\(s)' (use pending, in_progress, or completed)"
             }
             todos[idx]["status"] = normalized
+        }
+        if original["status"] as? String == todos[idx]["status"] as? String,
+           original["content"] as? String == todos[idx]["content"] as? String {
+            return "error: task_update changed nothing. Do not repeat it. Perform the next concrete action or report the blocker."
         }
         let result = saveTodoItems(todos, operation: "task_update")
         guard result.hasPrefix("ok") else { return result }
@@ -136,6 +141,9 @@ extension ProjectWebToolExecutor {
         let nodes = (try? store.nodes(revisionID: revision.id)) ?? []
         guard let node = nodes.first(where: { $0.externalKey == id }) else { return nil }
         let planStatus = Self.planStatus(for: status)
+        guard node.status != planStatus else {
+            return "error: task_update changed nothing. Read the current plan and proceed with the next action."
+        }
         let ledger = services.evidence
         let item = PlanEvidenceItem(id: id, title: node.title, status: "in_progress")
         if planStatus == "done", node.status != "done" {

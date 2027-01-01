@@ -62,4 +62,15 @@ struct FileLengthGuardLogicTests {
         let content = String(repeating: "a\n", count: 600)
         #expect(FileLengthGuardLogic.refusal(action: "edit", path: "foo.swift", content: content) == nil)
     }
+
+    @Test("Standalone overrides the budget on all three operations only when requested")
+    func standalone() {
+        let body = String(repeating: "x\n", count: 601)
+        for (action, prompt) in [("write_file", "Сделай standalone HTML"), ("edit_file", "в одном файле"), ("append_file", "single-file HTML")] {
+            #expect(FileLengthGuardLogic.refusal(action: action, path: "index.html", content: body,
+                singleFile: FileLengthGuardLogic.requestsSingleFile(prompt)) == nil)
+            #expect(FileLengthGuardLogic.refusal(action: action, path: "index.html", content: body) != nil)
+        }
+        #expect(!FileLengthGuardLogic.requestsSingleFile("implement modules"))
+    }
 }

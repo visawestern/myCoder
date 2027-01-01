@@ -154,6 +154,19 @@ package final class LocalTurnToolRuntime {
             mode: agentMode, runtime: executor.mcpRuntime).refusalText
     }
 
+    /// - Input: the actual proposed tool call.
+    /// - Output: true when the current output can be reassessed rather than treated as new authority.
+    /// - What: classify reviewed commands or the exact permitted project-edit review route; grant no approval.
+    /// - Dependencies: untrustedSources, OrchestratorToolRisk.
+    private func hasReassessableOutput(_ call: WebToolCall) -> Bool {
+        // A reviewed command may return untrusted data. Reassess subsequent
+        // actions against the user request alone, never the terminal transcript.
+        executor.untrustedSources.hasOnlyReviewedCommands
+            || (agentMode == .build && executor.untrustedSources.hasExternalRead
+                && OrchestratorToolRisk.route(call, executor: executor) == .assess
+                && OrchestratorToolRisk.route(call, root: projectRoot, reviewedOutput: false) == .projectEdit)
+    }
+
     /// - Input: вызов и признак «ход уже читал внешний источник» (п. 8.2).
     /// - Output: вердикт «разрешить/отказать с причиной».
     /// - What: plan-режим, проверка аргументов, граница проекта (карточка
@@ -169,10 +182,7 @@ package final class LocalTurnToolRuntime {
         if let refusal = capturedToolRefusal(call) { return .deny(reason: refusal) }
         let level = accessLevel()
         let internalReview = presenter.delegatesToolDecisions && level == .askBeforeChanges
-        // A reviewed command may return untrusted data. Reassess subsequent
-        // actions against the user request alone, never the terminal transcript.
-        let reviewedOutput = internalReview && !pendingExternalReadInBatch
-            && executor.untrustedSources.hasOnlyReviewedCommands
+        let reviewedOutput = internalReview && !pendingExternalReadInBatch && hasReassessableOutput(call)
         let prepared = LocalToolCallPreparation.prepare(
             [call], modelContext: state.finalText, projectRoot: projectRoot,
             projectSearchScope: executor.effectiveProjectSearchScope,

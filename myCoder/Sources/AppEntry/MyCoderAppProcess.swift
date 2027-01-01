@@ -28,6 +28,7 @@ final class MyCoderAppProcess: ObservableObject {
 
     let providerAccount: AppProviderAccountScope
     private let databaseBridge: DatabaseBridge
+    private let notifications: NotificationService
     private let defaults: UserDefaults
     private let console: ChatConsole
     private let preferences: AppPreferencesState
@@ -40,6 +41,7 @@ final class MyCoderAppProcess: ObservableObject {
 
     init(defaults: UserDefaults = .standard, databaseBridge: DatabaseBridge = .shared) {
         self.defaults = defaults
+        notifications = NotificationService(defaults: defaults)
         preferences = AppPreferencesState(defaults: defaults)
         self.databaseBridge = databaseBridge
         workspaceServices = WorkspaceSharedServices(database: databaseBridge.db)
@@ -67,7 +69,8 @@ final class MyCoderAppProcess: ObservableObject {
             markInterruptedTasks: first && !TestRunDetector.isRunningTests,
             providerAccount: providerAccount, workspaceServices: workspaceServices)
         let state = AppState(defaults: defaults, databaseBridge: databaseBridge, environment: environment,
-                             windowPersistence: scope, themeController: theme, preferences: preferences)
+                             windowPersistence: scope, themeController: theme, preferences: preferences,
+                             notificationService: notifications)
         theme = state.themeController
         let workspace = Workspace(state)
         workspaces.append(workspace)

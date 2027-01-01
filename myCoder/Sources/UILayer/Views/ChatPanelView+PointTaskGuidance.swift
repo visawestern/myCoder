@@ -60,7 +60,7 @@ package struct PointTaskGuidancePreflight {
     /// - What: preserve the original request and old compiled order; editorial data may only append if verified.
     /// - Dependencies: actual point snapshot, bounded Storage reader, active phase and authored receipt.
     func bindCompilation(preparation: SendContextPreparation, snapshot: PointRequestSnapshot?,
-                         rawPrompt: String, modelText: String, parts: [MessagePartContent],
+                         rawPrompt: String, assignment: String? = nil, modelText: String, parts: [MessagePartContent],
                          knownNotice: Message?, report: ContextAssemblyReport?,
                          panel: ChatPanelView, turn: TurnPhaseCenter.Turn) -> PointTaskGuidanceDispatchInput? {
         guard rawPrompt.utf8.elementsEqual(self.rawPrompt.utf8), preparation.onlyCurrentRequest, let snapshot,
@@ -71,11 +71,14 @@ package struct PointTaskGuidancePreflight {
                   userID: snapshot.userID, prompt: rawPrompt),
               Data(snapshot.userID.utf8) == provisional.authored.pending.human.rowID,
               modelText.utf8.starts(with: preparation.modelText.utf8) else { return nil }
+        // The saved human row still owns the turn. Only the orchestrator may
+        // substitute its own exact assignment in the provider request.
+        let request = snapshot.mode == .orchestrator ? (assignment ?? rawPrompt) : rawPrompt
         if let pack = preparation.pack {
             let requests = pack.sections.filter { $0.title == ContextDeduplication.requestTitle }
             guard (pack.systemPrompt ?? "").utf8.elementsEqual(instruction.text.utf8),
-                  requests.count == 1, requests[0].body.utf8.elementsEqual(rawPrompt.utf8) else { return nil }
-        } else if !preparation.modelText.utf8.elementsEqual(rawPrompt.utf8) { return nil }
+                  requests.count == 1, requests[0].body.utf8.elementsEqual(request.utf8) else { return nil }
+        } else if !preparation.modelText.utf8.elementsEqual(request.utf8) { return nil }
         if !modelText.utf8.elementsEqual(preparation.modelText.utf8) {
             guard snapshot.guides?.contains(where: {
                 $0.status == .included && $0.preparedTextSHA256 == PointSkillRecommendationProjection.digest(modelText)
