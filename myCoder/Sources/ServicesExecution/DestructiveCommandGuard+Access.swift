@@ -140,9 +140,13 @@ extension DestructiveCommandGuard {
                 let value = flags.isEmpty ? words.popFirst() ?? "" : String(flags)
                 if flag == "O", ["exit", "stop", "cancel"].contains(value) { return (true, []) }
                 if flag == "o" {
-                    let pair = value.split(maxSplits: 1) { $0 == "=" || $0.isWhitespace }
+                    let option = value.drop(while: { $0.isWhitespace })
+                    let pair = option.split(maxSplits: 1) { $0 == "=" || $0.isWhitespace }
                     if pair.count == 2, ["remotecommand", "proxycommand", "localcommand"].contains(pair[0].lowercased()) {
-                        commands.append(String(pair[1]))
+                        // OpenSSH accepts Key value, Key=value and Key = value.
+                        var command = option.dropFirst(pair[0].count).drop(while: { $0.isWhitespace })
+                        if command.first == "=" { command = command.dropFirst().drop(while: { $0.isWhitespace }) }
+                        if !command.isEmpty { commands.append(String(command)) }
                     }
                 }
                 break
@@ -180,7 +184,15 @@ extension DestructiveCommandGuard {
             return !args.allSatisfy { $0.hasPrefix("--list") || $0.hasPrefix("--get") || $0.hasPrefix("--query")
                 || $0 == "--state" || $0.hasPrefix("--zone") }
         case "pfctl":
-            return !args.allSatisfy { $0.hasPrefix("-s") || $0 == "-v" }
+            var flags = args[...]
+            while let flag = flags.popFirst() {
+                if flag == "-v" { continue }
+                guard flag.hasPrefix("-s") else { return true }
+                if flag == "-s" {
+                    guard let selector = flags.popFirst(), !selector.hasPrefix("-") else { return true }
+                }
+            }
+            return false
         default:
             return true
         }
