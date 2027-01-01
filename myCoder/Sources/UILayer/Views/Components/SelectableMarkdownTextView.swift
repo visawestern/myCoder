@@ -27,23 +27,17 @@ package struct SelectableMarkdownTextView: View {
     package var prefersFullWidth: Bool = false
     /// A standalone passive host can supply an immutable appearance without
     /// reading the application's current theme or language preferences.
-    private var appearance: PassiveRenderAppearance? = nil
+    private var appearance: PassiveRenderAppearance?
 
-    package init(text: String, fontSize: CGFloat = 14, textColor: Color? = nil, projectRoot: String? = nil, isLightInterface: Bool? = nil, prefersFullWidth: Bool = false) {
+    package init(text: String, fontSize: CGFloat = 14, textColor: Color? = nil,
+                 projectRoot: String? = nil, isLightInterface: Bool? = nil,
+                 prefersFullWidth: Bool = false, appearance: PassiveRenderAppearance? = nil) {
         self.text = text
         self.fontSize = fontSize
         self.textColor = textColor
         self.projectRoot = projectRoot
         self.isLightInterface = isLightInterface
         self.prefersFullWidth = prefersFullWidth
-    }
-
-    package init(text: String, fontSize: CGFloat = 14, textColor: Color? = nil,
-                 projectRoot: String, isLightInterface: Bool? = nil,
-                 prefersFullWidth: Bool = false, appearance: PassiveRenderAppearance) {
-        self.init(text: text, fontSize: fontSize, textColor: textColor,
-                  projectRoot: projectRoot, isLightInterface: isLightInterface,
-                  prefersFullWidth: prefersFullWidth)
         self.appearance = appearance
     }
 

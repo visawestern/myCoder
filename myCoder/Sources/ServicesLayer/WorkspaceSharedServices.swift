@@ -12,15 +12,18 @@ package final class WorkspaceSharedServices {
     package let skillLibraryProvisioner = VersionedManualSkillSeedProvisioner()
     let drafts: ChatDraftWriter
     let promptArchive: PromptArchiveService
-    let lsp = LSPManager()
+    let lsp: LSPManager
     let mcp = LiveMCPRuntime()
     let codeGraph = CodeGraphAutoUpdater()
 
-    /// Explicitly bind workspace draft I/O to its database; the default keeps the
-    /// ordinary process service lazy and preserves its existing shared-manager behavior.
-    package init(database: DatabaseManager? = nil) {
+    /// - Input: an optional explicit database and language-server registry owner.
+    /// - Output: one workspace service set.
+    /// - What: keeps the existing default routes; an injected LSP owner never resolves an ambient home.
+    /// - Dependencies: ChatDraftWriter, PromptArchiveService, LSPManager.
+    package init(database: DatabaseManager? = nil, lsp: LSPManager? = nil) {
         drafts = ChatDraftWriter(database: database)
         promptArchive = PromptArchiveService(database: database)
+        self.lsp = lsp ?? LSPManager()
     }
 }
 

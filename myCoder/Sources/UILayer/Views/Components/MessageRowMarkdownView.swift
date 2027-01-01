@@ -14,8 +14,11 @@ package enum MessageRowMarkdownLogic {
     /// - Output: Color
     /// - What: Фон пузыря markdown-контента по роли сообщения.
     /// - Dependencies: `Color`, `Color.mimo`
-    package static func bubbleBackground(isUser: Bool) -> Color {
-        isUser ? Color.mimo.brand.opacity(0.2) : Color.mimo.surface
+    package static func bubbleBackground(isUser: Bool, appearance: PassiveRenderAppearance? = nil) -> Color {
+        if let appearance {
+            return isUser ? appearance.color(\.brand).opacity(0.2) : appearance.color(\.surface)
+        }
+        return isUser ? Color.mimo.brand.opacity(0.2) : Color.mimo.surface
     }
 
     /// Разрешение темы рендера: явный профиль побеждает системную схему.
@@ -62,11 +65,12 @@ package struct MessageRowMarkdownView: View {
     package var isLightInterface: Bool? = nil
     package var textPartID: String? = nil
     package var spoilers: ChatSpoilerStore? = nil
+    package var appearance: PassiveRenderAppearance? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
     private var resolvedIsLight: Bool {
-        MessageRowMarkdownLogic.resolvedIsLight(
+        appearance?.theme.isLight ?? MessageRowMarkdownLogic.resolvedIsLight(
             explicit: isLightInterface,
             systemIsLight: colorScheme == .light
         )
@@ -96,13 +100,15 @@ package struct MessageRowMarkdownView: View {
                         fontSize: 14,
                         projectRoot: projectRoot,
                         isLightInterface: resolvedIsLight,
-                        prefersFullWidth: !isUser
+                        prefersFullWidth: !isUser,
+                        appearance: appearance
                     )
                 case .code(let language, let code):
                     let spoilerID = textPartID.map {
                         CodeBlockSpoilerView.spoilerID(textPartID: $0, segmentIndex: index)
                     }
-                    CodeBlockSpoilerView(language: language, code: code, spoilers: spoilers, spoilerID: spoilerID)
+                    CodeBlockSpoilerView(language: language, code: code, spoilers: spoilers, spoilerID: spoilerID,
+                                         appearance: appearance)
                         .id(spoilerID)
                 case .image(let alt, let source):
                     MarkdownImageMessageView(
@@ -115,7 +121,7 @@ package struct MessageRowMarkdownView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(MessageRowMarkdownLogic.bubbleBackground(isUser: isUser))
+        .background(MessageRowMarkdownLogic.bubbleBackground(isUser: isUser, appearance: appearance))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }

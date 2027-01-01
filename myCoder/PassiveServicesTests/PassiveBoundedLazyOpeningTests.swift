@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import MyCoderCore
 import MyCoderStorage
@@ -10,7 +11,7 @@ struct PassiveBoundedLazyOpeningTests {
     func initialRowsAndStaleReceipts() throws {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = try OwnedPassiveFixtureDirectory.absentChild(UUID().uuidString)
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
         let session = UUID().uuidString
         try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
@@ -68,7 +69,7 @@ struct PassiveBoundedLazyOpeningTests {
     func cachedTailMustMatchPersistedRows() throws {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory)
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = try OwnedPassiveFixtureDirectory.absentChild(UUID().uuidString)
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
         let session = UUID().uuidString
         try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
@@ -77,7 +78,7 @@ struct PassiveBoundedLazyOpeningTests {
             try db.insertMessage(id: "row-\(n)", sessionId: session, role: n.isMultiple(of: 2) ? "user" : "assistant",
                                  content: "Line \(n)", isFinished: true)
         }
-        let store = MessageStore(bridge: bridge)
+        let store = MessageStore(bridge: bridge, initialRenderAppearance: (.black, true), initialAppTheme: .paper)
         store.loadFromDatabase(sessionId: session, limit: 60)
         let dates = store.messages.map(\.timestamp)
         let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: session, displayGeneration: UUID())

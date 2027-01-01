@@ -12,14 +12,18 @@ struct VersionedSkillProvisionerOwnershipTests {
     func ownedByInjectedWorkspace() throws {
         let database = DatabaseManager.createInMemory()
         let bridge = DatabaseBridge(db: database, projectHomeDirectory: URL(fileURLWithPath: "/synthetic-skill-provisioner"))
-        let defaults = TestDefaults("skill-provisioner-owner")
-        defer { defaults.removeDomain() }
-        let workspace = WorkspaceSharedServices()
-        let first = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridge,
-                                   workspaceServices: workspace)
-        let sibling = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridge,
-                                     workspaceServices: workspace)
-        let independent = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridge)
+        let scratch = try OwnedPassiveFixtureDirectory.make()
+        defer { scratch.remove() }
+        // Independent account state; neither model persistence nor LSP profile is under test.
+        func memoryAccount() -> AppProviderAccountScope {
+            AppProviderAccountScope(internalModels: InternalModelStore(inMemory: []))
+        }
+        let workspace = WorkspaceSharedServices(lsp: LSPManager(homeDirectory: scratch.root))
+        let first = AppEnvironment(expectedTaskDatabase: bridge, providerAccount: memoryAccount(),
+                                   workspaceServices: workspace, requestDiagnostics: .disabled)
+        let sibling = AppEnvironment(expectedTaskDatabase: bridge, providerAccount: memoryAccount(),
+                                     workspaceServices: workspace, requestDiagnostics: .disabled)
+        let independent = AppEnvironment(expectedTaskDatabase: bridge, providerAccount: memoryAccount(), workspaceHomeDirectory: scratch.root, requestDiagnostics: .disabled)
         #expect(first.skillLibraryProvisioner === workspace.skillLibraryProvisioner)
         #expect(first.skillLibraryProvisioner === sibling.skillLibraryProvisioner)
         #expect(first.skillLibraryProvisioner !== independent.skillLibraryProvisioner)

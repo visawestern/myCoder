@@ -100,18 +100,22 @@ package final class AppEnvironment: Observable {
     ///   `expectedTaskDatabase` — база хранения очереди этого окружения;
     ///   `markInterruptedTasks` — пометить задачи прошлого запуска
     ///   прерванными (только приложение: тест не трогает чужие задачи в базе);
-    ///   `providerAccount` — явный общий аккаунт окон, иначе новый и изолированный.
+    ///   `providerAccount` — явный общий аккаунт окон, иначе новый и изолированный;
+    ///   an injected account takes precedence without resolving the default preference domain.
+    ///   `workspaceHomeDirectory` is the explicit language-server registry home for a newly created workspace.
     /// - Output: контейнер со своими экземплярами сервисов.
     /// - What: без явной инъекции журнал нового окружения живёт в памяти.
     /// - Dependencies: конструкторы сервисов.
     package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil,
-                 internalModelDefaults: UserDefaults = .standard, expectedTaskDatabase: DatabaseBridge = .shared,
+                 internalModelDefaults: UserDefaults? = nil, expectedTaskDatabase: DatabaseBridge = .shared,
                  markInterruptedTasks: Bool = false, codeGraph: CodeGraphAutoUpdater? = nil,
                  providerAccount: AppProviderAccountScope? = nil,
                  workspaceServices: WorkspaceSharedServices? = nil,
+                 workspaceHomeDirectory: URL? = nil,
                  requestDiagnostics: StreamDiagnostics.Sink = .live) {
         self.requestDiagnostics = requestDiagnostics
-        let workspace = workspaceServices ?? WorkspaceSharedServices(database: expectedTaskDatabase.db)
+        let workspace = workspaceServices ?? WorkspaceSharedServices(database: expectedTaskDatabase.db,
+            lsp: workspaceHomeDirectory.map { LSPManager(homeDirectory: $0) })
         // A mistakenly supplied workspace must not route draft I/O to another database.
         // The ordinary process supplies an explicit matching owner and shares one writer.
         drafts = workspace.drafts.hasExplicitDatabaseOwner(expectedTaskDatabase.db)
@@ -121,7 +125,7 @@ package final class AppEnvironment: Observable {
         skillLibraryProvisioner = workspace.skillLibraryProvisioner
         workspaceActivity = workspace.activity
         chatScrollBridge = workspaceServices == nil ? .shared : .workspace()
-        let account = providerAccount ?? AppProviderAccountScope(defaults: internalModelDefaults)
+        let account = providerAccount ?? AppProviderAccountScope(defaults: internalModelDefaults ?? .standard)
         self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
         self.events = events

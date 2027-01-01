@@ -18,18 +18,22 @@ struct WorkspaceDraftDatabaseOwnershipTests {
         try b.insertSession(id: sharedID, projectId: homeB.path, title: "B", directory: homeB.path)
         try a.setSessionDraft(sessionId: sharedID, text: "old A", attachmentsJSON: "attachments A")
         try b.setSessionDraft(sessionId: sharedID, text: "old B", attachmentsJSON: "attachments B")
-        let defaults = TestDefaults("explicit-draft-owner")
-        defer { defaults.removeDomain() }
+        let scratch = try OwnedPassiveFixtureDirectory.make()
+        defer { scratch.remove() }
+        // Independent account state; neither model persistence nor LSP profile is under test.
+        func memoryAccount() -> AppProviderAccountScope {
+            AppProviderAccountScope(internalModels: InternalModelStore(inMemory: []))
+        }
         let bridgeA = DatabaseBridge(db: a, projectHomeDirectory: homeA)
         let bridgeB = DatabaseBridge(db: b, projectHomeDirectory: homeB)
-        let workspaceA = WorkspaceSharedServices(database: a)
-        let workspaceB = WorkspaceSharedServices(database: b)
-        let first = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridgeA,
-                                   workspaceServices: workspaceA)
-        let sibling = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridgeA,
-                                     workspaceServices: workspaceA)
-        let foreign = AppEnvironment(internalModelDefaults: defaults, expectedTaskDatabase: bridgeB,
-                                     workspaceServices: workspaceB)
+        let workspaceA = WorkspaceSharedServices(database: a, lsp: LSPManager(homeDirectory: scratch.root))
+        let workspaceB = WorkspaceSharedServices(database: b, lsp: LSPManager(homeDirectory: scratch.root))
+        let first = AppEnvironment(expectedTaskDatabase: bridgeA, providerAccount: memoryAccount(),
+                                   workspaceServices: workspaceA, requestDiagnostics: .disabled)
+        let sibling = AppEnvironment(expectedTaskDatabase: bridgeA, providerAccount: memoryAccount(),
+                                     workspaceServices: workspaceA, requestDiagnostics: .disabled)
+        let foreign = AppEnvironment(expectedTaskDatabase: bridgeB, providerAccount: memoryAccount(),
+                                     workspaceServices: workspaceB, requestDiagnostics: .disabled)
         #expect(first.drafts === sibling.drafts)
         #expect(first.drafts !== foreign.drafts)
         #expect(first.drafts.hasExplicitDatabaseOwner(a))

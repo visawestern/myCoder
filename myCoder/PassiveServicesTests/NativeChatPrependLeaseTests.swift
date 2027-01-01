@@ -12,23 +12,44 @@ struct NativeChatPrependLeaseTests {
         override var isFlipped: Bool { true }
     }
 
+    /// A private native geometry witness; it can never become the user's active window.
+    private final class OffscreenWindow: NSWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    }
+
     @MainActor
     private final class Mount {
         let window: NSWindow
         let scroll: NSScrollView
         let document: Document
 
-        init(offset: CGFloat) {
+        init(offset: CGFloat) throws {
             let frame = NSRect(x: 0, y: 0, width: 300, height: 200)
-            window = NSWindow(contentRect: frame.offsetBy(dx: -20_000, dy: -20_000),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
+            let offscreen = frame.offsetBy(dx: -20_000, dy: -20_000)
+            let screens = NSScreen.screens
+            try #require(!screens.isEmpty && screens.allSatisfy { !$0.frame.intersects(offscreen) })
+            window = OffscreenWindow(contentRect: offscreen,
+                                     styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.isRestorable = false
+            window.isExcludedFromWindowsMenu = true
+            window.ignoresMouseEvents = true
+            window.animationBehavior = .none
+            window.setFrameOrigin(offscreen.origin)
             scroll = NSScrollView(frame: frame)
             document = Document(frame: NSRect(x: 0, y: 0, width: 300, height: 1_000))
             scroll.documentView = document
             window.contentView = scroll
             scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+            do {
+                try #require(screens.allSatisfy { !$0.frame.intersects(window.frame) }
+                             && !window.isVisible && !window.isKeyWindow && !window.isMainWindow)
+            } catch {
+                close()
+                throw error
+            }
         }
 
         var offset: CGFloat { scroll.contentView.bounds.origin.y }
@@ -38,10 +59,13 @@ struct NativeChatPrependLeaseTests {
     @Test("Foreign rebind discards old compensation; stale completion cannot retire the new owner")
     func exactTwoWindowLease() throws {
         _ = NSApplication.shared
-        let bridge = ChatScrollBridge.shared
+        let bridge = ChatScrollBridge.workspace()
         bridge.detach()
-        let first = Mount(offset: 100), second = Mount(offset: 200)
-        defer { bridge.detach(); first.close(); second.close() }
+        defer { bridge.detach() }
+        let first = try Mount(offset: 100)
+        defer { first.close() }
+        let second = try Mount(offset: 200)
+        defer { second.close() }
         bridge.attach(from: first.document)
         let aMapping = try #require(ChatScrollPrependMapping(scrollView: first.scroll))
         let bMapping = try #require(ChatScrollPrependMapping(scrollView: second.scroll))
@@ -87,9 +111,9 @@ struct NativeChatPrependLeaseTests {
     @Test("Document replacement under the same scroll view invalidates its exact old lease")
     func sameScrollerNewDocument() throws {
         _ = NSApplication.shared
-        let bridge = ChatScrollBridge.shared
+        let bridge = ChatScrollBridge.workspace()
         bridge.detach()
-        let mount = Mount(offset: 100)
+        let mount = try Mount(offset: 100)
         defer { bridge.detach(); mount.close() }
         // Two separate actual native probe views in the same scroll hierarchy.
         // Exercise the bridge callback directly; no delayed SwiftUI task or focus.
@@ -121,7 +145,7 @@ struct NativeChatPrependLeaseTests {
     @Test("Unmounted stock fallback preserves the existing height compensation")
     func unmountedStockFallback() throws {
         _ = NSApplication.shared
-        let bridge = ChatScrollBridge.shared
+        let bridge = ChatScrollBridge.workspace()
         bridge.detach()
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
         let document = Document(frame: NSRect(x: 0, y: 0, width: 300, height: 1_000))

@@ -27,7 +27,7 @@ package struct InternalModelRef: Codable, Equatable, Hashable, Identifiable, Sen
 package final class InternalModelStore {
 
     private static let storageKey = "com.mycoder.internalModels"
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
 
     package private(set) var models: [InternalModelRef]
     @ObservationIgnored package private(set) var authorityRevision = UUID()
@@ -40,6 +40,15 @@ package final class InternalModelStore {
         } else {
             models = []
         }
+    }
+
+    /// - Input: the explicitly owned initial model list.
+    /// - Output: a standalone model store with no ambient preference lookup.
+    /// - What: keeps the same mutations and revision fencing in memory; never persists.
+    /// - Dependencies: none.
+    package init(inMemory models: [InternalModelRef]) {
+        defaults = nil
+        self.models = models
     }
 
     /// - Input: ссылка.
@@ -92,11 +101,11 @@ package final class InternalModelStore {
 
     /// - Input: нет.
     /// - Output: нет.
-    /// - What: кодирует модели в defaults.
+    /// - What: always renews authority; persists only to an explicitly owned defaults store.
     /// - Dependencies: `storageKey`, `JSONEncoder`.
     private func persist() {
         authorityRevision = UUID()
-        if let data = try? JSONEncoder().encode(models) {
+        if let defaults, let data = try? JSONEncoder().encode(models) {
             defaults.set(data, forKey: Self.storageKey)
         }
     }

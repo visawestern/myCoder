@@ -49,7 +49,7 @@ struct PassiveVisualHistorySourceTests {
             #expect(!(try source.isCurrent(opening: opening, currentScope: stale)))
             #expect(try source.readPage(opening: opening, currentScope: stale, direction: .older) == nil)
         }
-        let bridge = DatabaseBridge(db: db, projectHomeDirectory: FileManager.default.temporaryDirectory)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: try OwnedPassiveFixtureDirectory.runnerRoot())
         let sameSceneOtherSource = PassiveVisualHistorySource(sceneID: source.sceneID, bridge: bridge)
         #expect(try sameSceneOtherSource.readPage(opening: opening, currentScope: scope, direction: .older) == nil)
         let foreign = PassiveVisualHistorySource(sceneID: UUID(), bridge: bridge)
@@ -108,7 +108,7 @@ struct PassiveVisualHistorySourceTests {
         let revised = PassiveVisualHistoryScope(owner: scope.owner, projectRoot: scope.projectRoot,
             sessionDirectory: scope.sessionDirectory, hydrationVisitID: UUID(), sourceRevision: scope.sourceRevision)
         #expect(try source.readRow(opening: opening, currentScope: revised, receipt: receipt) == nil)
-        let bridge = DatabaseBridge(db: db, projectHomeDirectory: FileManager.default.temporaryDirectory)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: try OwnedPassiveFixtureDirectory.runnerRoot())
         let otherSource = PassiveVisualHistorySource(sceneID: source.sceneID, bridge: bridge)
         #expect(try otherSource.readRow(opening: opening, currentScope: scope, receipt: receipt) == nil)
         let aliasOwner = ChatTurnDisplayPolicy.Owner(windowID: scope.owner.windowID,
@@ -229,10 +229,10 @@ struct PassiveVisualHistorySourceTests {
             try db.insertMessage(id: "reply-\(i)", sessionId: chat, role: "assistant", content: "",
                                  reasoning: "Synthetic reason", isFinished: true)
         }
-        let bridge = DatabaseBridge(db: db, projectHomeDirectory: FileManager.default.temporaryDirectory)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: try OwnedPassiveFixtureDirectory.runnerRoot())
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer") })
         let store = MessageStore(streamingWriter: writer, bridge: bridge,
-            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false), initialAppTheme: .dark)
         store.loadFromDatabase(sessionId: chat, limit: 60)
         store.loadedSessionID = chat
         store.isPinnedToBottom = false
@@ -265,7 +265,7 @@ struct PassiveVisualHistorySourceTests {
         let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: chat, displayGeneration: UUID())
         let scope = PassiveVisualHistoryScope(owner: owner, projectRoot: "/fixture", sessionDirectory: "/fixture",
                                                hydrationVisitID: UUID(), sourceRevision: UUID())
-        let bridge = DatabaseBridge(db: db, projectHomeDirectory: FileManager.default.temporaryDirectory)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: try OwnedPassiveFixtureDirectory.runnerRoot())
         return (db, PassiveVisualHistorySource(sceneID: owner.windowID, bridge: bridge), scope)
     }
 }

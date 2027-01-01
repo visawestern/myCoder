@@ -73,7 +73,7 @@ struct PassiveEagerStackCountTests {
     private func makeStore(_ history: CountedHistory) -> MessageStore {
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer invocation") })
         return MessageStore(streamingWriter: writer, bridge: history,
-            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false), initialAppTheme: .dark)
     }
 
     private func close(_ store: MessageStore) {

@@ -28,8 +28,7 @@ struct PassiveDirectOrdinaryPageReadTests {
                          queryOnly: Bool = true) throws -> Fixture {
         let db = DatabaseManager.createInMemory()
         let sql = try #require(db.db)
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ordinary-direct-id-\(UUID().uuidString)", isDirectory: true)
+        let root = try OwnedPassiveFixtureDirectory.absentChild("ordinary-direct-id-\(UUID().uuidString)", isDirectory: true)
         let chat = "direct-chat"
         let richID = "m\(total - 100)"
         try db.insertProject(id: "project", name: "Synthetic", path: root.path)

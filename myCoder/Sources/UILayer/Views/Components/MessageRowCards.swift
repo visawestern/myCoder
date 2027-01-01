@@ -3,6 +3,7 @@ package struct MessageActionButton: View {
     package let icon: String
     package let tooltip: String
     package var isActive: Bool = false
+    package var appearance: PassiveRenderAppearance? = nil
     package let action: () -> Void
 
     @State private var isHovering = false
@@ -11,9 +12,9 @@ package struct MessageActionButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .interfaceFont(size: 11)
-                .foregroundColor(isActive ? Color.mimo.success : Color.mimo.textMuted)
+                .foregroundColor(isActive ? Color.mimo.success : (appearance?.color(\.textMuted) ?? Color.mimo.textMuted))
                 .frame(width: 24, height: 24)
-                .background(isHovering ? Color.mimo.surfaceHover : Color.clear)
+                .background(isHovering ? (appearance?.color(\.surfaceHover) ?? Color.mimo.surfaceHover) : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
         }
         .buttonStyle(HandCursorButtonStyle())

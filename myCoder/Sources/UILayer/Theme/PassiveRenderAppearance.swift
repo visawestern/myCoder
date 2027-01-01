@@ -4,7 +4,7 @@ import MyCoderServices
 
 /// Explicit, immutable appearance for a standalone passive view. Instances
 /// have no preference loading, persistence, app-global theme or language.
-package struct PassiveRenderAppearance {
+package struct PassiveRenderAppearance: Equatable {
     package let theme: AppTheme
     package let language: AppLanguage
 

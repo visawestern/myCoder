@@ -59,7 +59,7 @@ struct PassiveOrdinaryNavigationSourceTests {
         let (db, bridge, source, seedScope, expectedIDs) = try fixture(inert: true)
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer") })
         let store = MessageStore(streamingWriter: writer, bridge: bridge,
-            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false), initialAppTheme: .dark)
         store.loadFromDatabase(sessionId: seedScope.owner.chatID, limit: 60)
         store.loadedSessionID = seedScope.owner.chatID
         store.isPinnedToBottom = false
@@ -112,7 +112,7 @@ struct PassiveOrdinaryNavigationSourceTests {
         let (db, bridge, source, seedScope, expectedIDs) = try fixture(inert: true, lastReplyCount: 180)
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer") })
         let store = MessageStore(streamingWriter: writer, bridge: bridge,
-            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false), initialAppTheme: .dark)
         store.loadFromDatabase(sessionId: seedScope.owner.chatID, limit: 60)
         store.loadedSessionID = seedScope.owner.chatID
         store.isPinnedToBottom = false
@@ -167,7 +167,7 @@ struct PassiveOrdinaryNavigationSourceTests {
         let (db, bridge, source, seedScope, expectedIDs) = try fixture(inert: true, lastReplyCount: 180)
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer") })
         let store = MessageStore(streamingWriter: writer, bridge: bridge,
-            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false), initialAppTheme: .dark)
         store.loadFromDatabase(sessionId: seedScope.owner.chatID, limit: 60)
         store.loadedSessionID = seedScope.owner.chatID
         store.isPinnedToBottom = false
@@ -395,7 +395,7 @@ struct PassiveOrdinaryNavigationSourceTests {
             }
             groups.append(ids)
         }
-        let bridge = DatabaseBridge(db: db, projectHomeDirectory: FileManager.default.temporaryDirectory)
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: try OwnedPassiveFixtureDirectory.runnerRoot())
         let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: chat, displayGeneration: UUID())
         let scope = PassiveVisualHistoryScope(owner: owner, projectRoot: "/fixture", sessionDirectory: "/fixture",
                                                hydrationVisitID: UUID(), sourceRevision: UUID())

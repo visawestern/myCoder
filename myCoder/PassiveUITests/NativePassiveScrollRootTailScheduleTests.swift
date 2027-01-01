@@ -200,7 +200,7 @@ extension NativePassiveScrollRootOpeningTests {
             let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
             let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: chat, displayGeneration: UUID())
             let cache = WorkspaceRenderedRowsPresentation(ownerID: owner.windowID)
-            let color = Color.mimo.textPrimary
+            let color = PassiveRenderAppearance(theme: .paper, language: .english).color(\.textPrimary)
             let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected history writer") })
             let store = MessageStore(streamingWriter: writer, bridge: bridge, initialRenderAppearance: (color, true))
             store.renderedRows = cache.store
@@ -208,6 +208,7 @@ extension NativePassiveScrollRootOpeningTests {
             store.markdownPrewarmFontSize = 14
             store.markdownPrewarmTextColor = color
             store.markdownPrewarmCodeSettings = CodeDisplaySettings()
+            store.markdownPrewarmAppTheme = .paper
             self.db = db; self.bridge = bridge; self.store = store; self.root = root
             self.owner = owner; self.cache = cache
             timingScene = .init(owner: owner, root: root.path)
@@ -283,9 +284,6 @@ extension NativePassiveScrollRootOpeningTests {
     func settledVisualTailScheduleOffscreen() async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
-        let previousTheme = Color.mimo.appThemeNow
-        Color.mimo.setTheme(.paper)
-        defer { Color.mimo.setTheme(previousTheme) }
         for total in [20, 200, 4_000] {
             let result = try await measure(total: total, candidate: true, token: total + 81_000,
                                            drawsToScreen: false, tailMode: .settle)
@@ -298,9 +296,6 @@ extension NativePassiveScrollRootOpeningTests {
     func staleVisualTailScheduleOnePixel() async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
-        let previousTheme = Color.mimo.appThemeNow
-        Color.mimo.setTheme(.paper)
-        defer { Color.mimo.setTheme(previousTheme) }
         let result = try await measure(total: 20, candidate: true, token: 82_000,
                                        drawsToScreen: false, tailMode: .cancelAtOnePixel)
         #expect(result.draw == nil)

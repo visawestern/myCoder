@@ -37,7 +37,7 @@ struct PassiveDirectPrependHookTests {
     private func makeStore(_ history: History) -> MessageStore {
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic writer invocation") })
         return MessageStore(streamingWriter: writer, bridge: history,
-            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+            initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false), initialAppTheme: .dark)
     }
 
     @Test("Only the exact direct visible page can override the generic scroll hook; canonical IDs unchanged",

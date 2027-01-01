@@ -384,7 +384,7 @@ struct PassiveFreshOpeningIntentTests {
              preparationMetadata: RecordedLocalPreparationAttempts? = nil) throws {
             let db = DatabaseManager.createInMemory()
             try #require(db.isInMemory && db.dbPath == ":memory:")
-            root = FileManager.default.temporaryDirectory.appendingPathComponent("fresh-opening-\(UUID())")
+            root = try OwnedPassiveFixtureDirectory.absentChild("fresh-opening-\(UUID())")
             let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
             try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
             try db.insertSession(id: session, projectId: "fixture", title: "Fixture", directory: root.path)

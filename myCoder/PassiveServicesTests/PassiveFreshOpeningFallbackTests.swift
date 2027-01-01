@@ -30,7 +30,7 @@ struct PassiveFreshOpeningFallbackTests {
     private func verifyCanonicalFallback(_ fixture: FixtureCase) throws {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("fresh-fallback-\(UUID())")
+        let root = try OwnedPassiveFixtureDirectory.absentChild("fresh-fallback-\(UUID())")
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
         let session = UUID().uuidString
         try db.insertProject(id: "fixture", name: "Fixture", path: root.path)

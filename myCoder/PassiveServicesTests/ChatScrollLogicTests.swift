@@ -262,7 +262,7 @@ struct ChatScrollLogicTests {
         let document = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 1300))
         scroll.documentView = document
         let clip = scroll.contentView
-        let bridge = ChatScrollBridge.shared  // snapshot(for:) reads only the supplied fixture
+        let bridge = ChatScrollBridge.workspace()  // snapshot(for:) reads only the supplied fixture
         clip.scroll(to: NSPoint(x: 0, y: 1000))
         let bottom = bridge.snapshot(for: scroll)
         #expect(bottom.offsetY == bottom.maxOffsetY)
@@ -303,7 +303,7 @@ struct ChatScrollLogicTests {
         let document = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 1300))
         scroll.documentView = document
         let clip = scroll.contentView
-        let bridge = ChatScrollBridge.shared
+        let bridge = ChatScrollBridge.workspace()
         let tracking = ChatScrollTracking()
         clip.scroll(to: NSPoint(x: 0, y: 1000))
         tracking.rememberLiveTail(bridge.snapshot(for: scroll), backingScale: 1)
@@ -371,7 +371,7 @@ struct ChatScrollLogicTests {
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 300))
         let document = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 1300))
         scroll.documentView = document
-        let bridge = ChatScrollBridge.shared
+        let bridge = ChatScrollBridge.workspace()
         let tracking = ChatScrollTracking()
         let clip = scroll.contentView
         clip.scroll(to: NSPoint(x: 0, y: bridge.snapshot(for: scroll).maxOffsetY))

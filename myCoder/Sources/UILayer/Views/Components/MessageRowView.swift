@@ -14,7 +14,9 @@ package struct MessageRow: View {
     /// отпечаток: без неё смена темы не перерисовывала закэшированные
     /// `.equatable()` строки — текст оставался серым до переоткрытия чата
     /// (owner 2026-12-08). Дефолт захватывает активную палитру при создании.
-    package var theme: AppTheme = Color.mimo.appThemeNow
+    package var theme: AppTheme
+    /// Explicit scope for standalone rendering; nil retains the ordinary process palette.
+    package var appearance: PassiveRenderAppearance? = nil
     package var partsHydration: MessagePartsHydrationAction? = nil
     /// Rows live in a LazyVStack keyed by message id, so their stored inputs
     /// do not change on a theme switch. Reading `colorScheme` directly makes
@@ -31,6 +33,23 @@ package struct MessageRow: View {
     /// Internal: используется расширением частей в отдельном файле
     /// (`MessageRowView+Parts.swift`).
     @State package var showCompiledContext = false
+
+    /// - Input: row data and optional explicit caller-owned appearance/theme.
+    /// - Output: the same row and its immutable render identity.
+    /// - What: an appearance owner determines its row theme before any live process palette lookup; ordinary nil retains the original default.
+    /// - Dependencies: PassiveRenderAppearance, Color.mimo.
+    package init(message: Message, projectRoot: String = "", sessionID: String? = nil,
+                 pairIndex: Int? = nil, isHighlighted: Bool = false, theme: AppTheme? = nil,
+                 appearance: PassiveRenderAppearance? = nil, partsHydration: MessagePartsHydrationAction? = nil) {
+        self.message = message
+        self.projectRoot = projectRoot
+        self.sessionID = sessionID
+        self.pairIndex = pairIndex
+        self.isHighlighted = isHighlighted
+        self.theme = appearance?.theme ?? theme ?? Color.mimo.appThemeNow
+        self.appearance = appearance
+        self.partsHydration = partsHydration
+    }
 
     /// The sheet content is derived from the message itself — the persisted
     /// `.compiledContext` part and `contextSummary`. Transient `@State` could
@@ -168,7 +187,7 @@ package struct MessageRow: View {
                 Image(systemName: "person.circle").interfaceFont(size: 14).foregroundColor(Color.mimo.cyan).frame(width: 20)
             } else {
                 if message.role == .assistant {
-                    Image(systemName: "sparkle").interfaceFont(size: 14).foregroundColor(Color.mimo.brand).frame(width: 20)
+                    Image(systemName: "sparkle").interfaceFont(size: 14).foregroundColor(appearance?.color(\.brand) ?? Color.mimo.brand).frame(width: 20)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -205,12 +224,12 @@ package struct MessageRow: View {
         .padding(.horizontal, 16)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color.mimo.brand.opacity(isHighlighted ? 0.10 : 0))
+                .fill((appearance?.color(\.brand) ?? Color.mimo.brand).opacity(isHighlighted ? 0.10 : 0))
                 .padding(.horizontal, 8)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.mimo.brand.opacity(isHighlighted ? 0.55 : 0), lineWidth: 1.5)
+                .stroke((appearance?.color(\.brand) ?? Color.mimo.brand).opacity(isHighlighted ? 0.55 : 0), lineWidth: 1.5)
                 .padding(.horizontal, 8)
         )
         .animation(.easeInOut(duration: 0.25), value: isHighlighted)
@@ -488,9 +507,10 @@ package struct MessageRow: View {
             segments: segments,
             isUser: message.role == .user,
             projectRoot: projectRoot.isEmpty ? nil : projectRoot,
-            isLightInterface: colorScheme == .light,
+            isLightInterface: appearance?.theme.isLight ?? (colorScheme == .light),
             textPartID: textPartID,
-            spoilers: environment?.spoilers
+            spoilers: environment?.spoilers,
+            appearance: appearance
         )
     }
 }

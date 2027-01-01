@@ -21,7 +21,7 @@ struct PassiveLongChainOrdinaryPagingTests {
 
     @Test("An 80-reply final chain and all last ten requests become accessible via two explicit stock pages")
     func latestTenLongChainAcrossOrdinaryPages() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("long-chain-stock-" + UUID().uuidString)
+        let root = try OwnedPassiveFixtureDirectory.absentChild("long-chain-stock-" + UUID().uuidString)
         try #require(!FileManager.default.fileExists(atPath: root.path))
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
@@ -43,7 +43,7 @@ struct PassiveLongChainOrdinaryPagingTests {
         try connection.execute("PRAGMA query_only = ON")
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic write") })
         let store = MessageStore(streamingWriter: writer, bridge: bridge,
-                                 initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false))
+                                 initialRenderAppearance: (Color(red: 0, green: 0, blue: 0), false), initialAppTheme: .dark)
         store.currentSessionID = scope
         let visit = store.partsHydrationVisitID
         store.isPinnedToBottom = false
@@ -104,6 +104,45 @@ struct PassiveLongChainOrdinaryPagingTests {
         let foreign = try db.getMessagesBySession(sessionId: "foreign")
         #expect(foreign.count == 110 && !visible.contains { $0.id.hasPrefix("foreign-") })
         #expect(db.startupReadReceipt == generation && !FileManager.default.fileExists(atPath: root.path))
+    }
+
+    @Test("Actual nonempty older-page prewarm retains each explicit owner theme in the render cache")
+    func nonemptyOlderPageUsesExactOwnerTheme() async throws {
+        let root = try OwnedPassiveFixtureDirectory.absentChild("older-theme-" + UUID().uuidString)
+        let db = DatabaseManager.createInMemory()
+        defer { db.disconnectForReset() }
+        try #require(db.isInMemory)
+        let chat = "synthetic-theme"
+        let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
+        try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
+        try db.insertSession(id: chat, projectId: "fixture", title: "Synthetic", directory: root.path)
+        let text = "Synthetic **owner palette** " + UUID().uuidString
+        try db.insertMessage(id: "older", sessionId: chat, role: "assistant", content: text, isFinished: true)
+        try db.insertMessage(id: "tail", sessionId: chat, role: "user", content: "Tail", isFinished: true)
+        try #require(MarkdownMediaSegmentLogic.proseTexts(from: text) == [text])
+        let color = Color.black
+        let settings = CodeDisplaySettings()
+        for theme in [AppTheme.paper, .lightGlass] {
+            let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic write") })
+            let store = MessageStore(streamingWriter: writer, bridge: bridge,
+                initialRenderAppearance: (color, true), initialAppTheme: theme)
+            store.markdownPrewarmCodeSettings = settings
+            #expect(store.markdownPrewarmAppTheme == theme)
+            store.loadFromDatabase(sessionId: chat, limit: 1)
+            try #require(store.messages.map(\.id) == ["tail"])
+            let admitted = await store.loadOlderFromDatabaseInBackground(sessionId: chat, pageSize: 1)
+            try #require(admitted && store.messages.map(\.id) == ["older", "tail"])
+            #expect(store.messages.first?.content == text)
+            // No self-seeding before the assertion: the actual prepared older page
+            // must already have populated this exact theme's render-cache key.
+            let before = MarkdownAttributedStringBuilder.statsSnapshot()
+            let hit = MarkdownAttributedStringBuilder.cachedBuildWithKey(text: text, fontSize: 14,
+                textColor: color, projectRoot: nil, codeSettings: settings, isLightInterface: true, appThemeOverride: theme)
+            let after = MarkdownAttributedStringBuilder.statsSnapshot()
+            #expect(hit.key.appTheme == theme && hit.attributed.string.contains("owner palette"))
+            #expect(after.cacheHits > before.cacheHits && after.cacheMisses == before.cacheMisses)
+        }
+        #expect(!FileManager.default.fileExists(atPath: root.path))
     }
 
     private func fill(_ db: DatabaseManager, scope: String) throws -> [[Expected]] {

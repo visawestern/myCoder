@@ -109,6 +109,8 @@ package class MessageStore: ObservableObject {
     package var markdownPrewarmTextColor: Color
     package var markdownPrewarmCodeSettings: CodeDisplaySettings = .default
     package var markdownPrewarmIsLightInterface: Bool
+    /// Exact owner-supplied theme, when different from using the live process palette.
+    package var markdownPrewarmAppTheme: AppTheme?
 
     /// Only the newest prewarm pass matters (each one covers the whole visible
     /// feed); cancelling the previous task avoids piling up work on refreshes.
@@ -169,11 +171,15 @@ package class MessageStore: ObservableObject {
          streamingWriter: StreamingMessageWriter? = nil,
          bridge: MessageHistoryBridging? = nil,
          historyTurnPhases: TurnPhaseCenter? = nil,
-         initialRenderAppearance: (textColor: Color, isLightInterface: Bool)? = nil) {
+         initialRenderAppearance: (textColor: Color, isLightInterface: Bool)? = nil,
+         initialAppTheme: AppTheme? = nil) {
         // Explicit synthetic appearance avoids consulting process theme defaults.
         // Existing callers retain exactly the former default color and theme.
         self.markdownPrewarmTextColor = initialRenderAppearance?.textColor ?? Color.mimo.textPrimary
         self.markdownPrewarmIsLightInterface = initialRenderAppearance?.isLightInterface ?? Color.mimo.isLightTheme
+        // Retain the same explicit owner through tail and older-page prewarming.
+        // Nil preserves the normal live-palette resolution.
+        self.markdownPrewarmAppTheme = initialAppTheme
         self.historyTurnPhases = bridge == nil ? nil : historyTurnPhases
         self.injectedBridge = bridge
         self.maxVisible = maxVisible
@@ -479,6 +485,7 @@ package class MessageStore: ObservableObject {
         let root = markdownPrewarmProjectRoot
         let settings = markdownPrewarmCodeSettings
         let isLight = markdownPrewarmIsLightInterface
+        let appTheme = markdownPrewarmAppTheme
 
         markdownPrewarmTask?.cancel()
         markdownPrewarmTask = nil
@@ -492,7 +499,8 @@ package class MessageStore: ObservableObject {
                     textColor: textColor,
                     projectRoot: MessageStore.markdownCacheRoot(root),
                     codeSettings: settings,
-                    isLightInterface: isLight
+                    isLightInterface: isLight,
+                    appThemeOverride: appTheme
                 )
             }
         }

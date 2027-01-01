@@ -18,7 +18,7 @@ extension MessageRow {
                 }
                 Text(TurnPresentation.rawText(events: message.rawResponses, fallback: messageText))
                     .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(Color.mimo.textPrimary)
+                    .foregroundColor(appearance?.color(\.textPrimary) ?? Color.mimo.textPrimary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -26,7 +26,7 @@ extension MessageRow {
             .padding(.vertical, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.mimo.surface)
+        .background(appearance?.color(\.surface) ?? Color.mimo.surface)
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
@@ -46,7 +46,7 @@ extension MessageRow {
                 MessageActionButton(
                     icon: copied ? "checkmark" : "doc.on.doc",
                     tooltip: copied ? L.t(AppLocalizationKey.locCopied) : L.t(AppLocalizationKey.locCopyAll),
-                    isActive: copied
+                    isActive: copied, appearance: appearance
                 ) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(messageText, forType: .string)
@@ -69,21 +69,22 @@ extension MessageRow {
                 MessageActionButton(
                     icon: RawAnswerToggleLogic.icon(isRaw: showRawText),
                     tooltip: L.t(RawAnswerToggleLogic.tooltipKey(isRaw: showRawText)),
-                    isActive: showRawText
+                    isActive: showRawText, appearance: appearance
                 ) {
                     withAnimation { showRawText = RawAnswerToggleLogic.toggled(isRaw: showRawText) }
                 }
             }
 
             if MessageEditLogic.canEdit(message) {
-                MessageActionButton(icon: "pencil", tooltip: "Edit") {
+                MessageActionButton(icon: "pencil", tooltip: "Edit", appearance: appearance) {
                     postMessageAction(.editMessage)
                 }
 
                 if MessageEditLogic.canResend(message) {
                     MessageActionButton(
                         icon: message.role == .user ? "arrow.up.circle" : "arrow.counterclockwise",
-                        tooltip: message.role == .user ? L.t(AppLocalizationKey.locResend) : L.t(AppLocalizationKey.locRetry)
+                        tooltip: message.role == .user ? L.t(AppLocalizationKey.locResend) : L.t(AppLocalizationKey.locRetry),
+                        appearance: appearance
                     ) {
                         let name: Notification.Name = message.role == .user ? .resendMessage : .retryMessage
                         postMessageAction(name)
@@ -94,17 +95,18 @@ extension MessageRow {
             // Откат диалога к этому запросу пользователя: возвращает состояние
             // чата и файлов к моменту запроса (через RollbackCoordinator).
             if message.role == .user && !message.isStreaming {
-                MessageActionButton(icon: "arrow.uturn.backward", tooltip: L.t("Roll back to this request")) {
+                MessageActionButton(icon: "arrow.uturn.backward", tooltip: L.t("Roll back to this request"),
+                                    appearance: appearance) {
                     postMessageAction(.visibleChatRollbackRequested)
                 }
             }
         }
         .padding(4)
-        .background(Color.mimo.surface)
+        .background(appearance?.color(\.surface) ?? Color.mimo.surface)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(
             RoundedRectangle(cornerRadius: 6)
-                .stroke(Color.mimo.border, lineWidth: 1)
+                .stroke(appearance?.color(\.border) ?? Color.mimo.border, lineWidth: 1)
         )
     }
 }

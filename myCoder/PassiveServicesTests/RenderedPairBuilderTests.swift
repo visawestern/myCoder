@@ -1,5 +1,10 @@
 import Foundation
 import Testing
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
@@ -13,10 +18,10 @@ struct RenderedPairBuilderTests {
     @Test("build собирает сегменты, сегменты контента и inline-пути")
     func buildCollectsAllData() throws {
         // Реальный PNG-файл, чтобы inlineImagePaths мог его резолвить.
-        let imageURL = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("rendered-pair-test-\(UUID().uuidString).png")
+        let fixtureDirectory = try OwnedPassiveFixtureDirectory.make()
+        defer { fixtureDirectory.remove() }
+        let imageURL = fixtureDirectory.root.appendingPathComponent("rendered-pair-test-\(UUID().uuidString).png")
         try Data([0x89, 0x50, 0x4E, 0x47]).write(to: imageURL)
-        defer { try? FileManager.default.removeItem(at: imageURL) }
 
         let message = Message(
             role: .assistant,
@@ -53,9 +58,44 @@ struct RenderedPairBuilderTests {
         #expect(kinds.contains("tools(1)"))
         #expect(kinds.contains("text"))
 
-        // Inline-пути картинок: только существующие файлы.
-        #expect(row.inlineImagePaths.contains(imageURL.path))
+        // Inline-пути картинок: точный существующий файл; Foundation may emit
+        // /tmp instead of /private/tmp on macOS for that same physical fixture.
+        let ownsImage = row.inlineImagePaths.contains {
+            Self.samePhysicalFixtureImage($0, expected: imageURL.path)
+        }
+        #expect(ownsImage)
         #expect(!row.inlineImagePaths.contains("img.png"))
+    }
+
+    /// - Input: a reported image path and this test's already owned fixture path.
+    /// - Output: true only for the exact same existing regular file.
+    /// - What: accept only identical spelling or a known macOS system alias,
+    ///   with POSIX canonical path and device/inode confirmation; never an arbitrary symlink.
+    /// - Dependencies: realpath, lstat; no ambient lookup of foreign candidate paths.
+    private static func samePhysicalFixtureImage(_ observed: String, expected: String) -> Bool {
+        func spelling(_ path: String) -> String {
+            #if os(macOS)
+            if path.hasPrefix("/tmp/") || path.hasPrefix("/var/folders/") {
+                return "/private" + path
+            }
+            #endif
+            return path
+        }
+        let physical = spelling(expected)
+        guard spelling(observed).utf8.elementsEqual(physical.utf8),
+              let expectedReal = expected.withCString({ realpath($0, nil) }) else { return false }
+        defer { free(expectedReal) }
+        guard String(cString: expectedReal).utf8.elementsEqual(physical.utf8),
+              let observedReal = observed.withCString({ realpath($0, nil) }) else { return false }
+        defer { free(observedReal) }
+        guard String(cString: observedReal).utf8.elementsEqual(physical.utf8) else { return false }
+        var expectedInfo = stat()
+        var observedInfo = stat()
+        guard expected.withCString({ lstat($0, &expectedInfo) }) == 0,
+              observed.withCString({ lstat($0, &observedInfo) }) == 0,
+              expectedInfo.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              observedInfo.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { return false }
+        return expectedInfo.st_dev == observedInfo.st_dev && expectedInfo.st_ino == observedInfo.st_ino
     }
 
     @Test("buildRow: displayTexts — очищенные тексты в порядке частей, без повторной чистки (S1d)")
@@ -121,14 +161,12 @@ struct RenderedPairBuilderTests {
     func projectRootChangesContentHash() throws {
         let message = Message(role: .assistant, content: "смотри images/a.png", isStreaming: false)
         let fileManager = FileManager.default
-        let a = fileManager.temporaryDirectory
-            .appendingPathComponent("mimo-render-root-a-\(UUID().uuidString)", isDirectory: true).path
-        let b = fileManager.temporaryDirectory
-            .appendingPathComponent("mimo-render-root-b-\(UUID().uuidString)", isDirectory: true).path
-        defer {
-            try? fileManager.removeItem(atPath: a)
-            try? fileManager.removeItem(atPath: b)
-        }
+        let first = try OwnedPassiveFixtureDirectory.make()
+        defer { first.remove() }
+        let second = try OwnedPassiveFixtureDirectory.make()
+        defer { second.remove() }
+        let a = first.root.path
+        let b = second.root.path
         let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         for root in [a, b] {
             let dir = URL(fileURLWithPath: root).appendingPathComponent("images", isDirectory: true)

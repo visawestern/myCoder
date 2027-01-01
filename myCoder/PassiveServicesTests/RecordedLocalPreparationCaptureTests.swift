@@ -167,7 +167,7 @@ struct RecordedLocalPreparationCaptureTests {
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: URL(fileURLWithPath: root))
         let phases = TurnPhaseCenter()
         let store = MessageStore(bridge: bridge, historyTurnPhases: phases,
-            initialRenderAppearance: (textColor: .black, isLightInterface: true))
+            initialRenderAppearance: (textColor: .black, isLightInterface: true), initialAppTheme: .paper)
         store.currentSessionID = session
         store.feeds[session] = .init()
         return (store, bridge, phases)

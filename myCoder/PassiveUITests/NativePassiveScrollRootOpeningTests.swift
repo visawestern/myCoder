@@ -23,9 +23,6 @@ struct NativePassiveScrollRootOpeningTests {
     func offscreenRootRejectsScreenSample() async throws {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
-        let previousTheme = Color.mimo.appThemeNow
-        Color.mimo.setTheme(Self.theme)
-        defer { Color.mimo.setTheme(previousTheme) }
         for total in [20, 200, 4_000] {
             _ = try await measure(total: total, candidate: true, token: total,
                                   drawsToScreen: false)
@@ -40,9 +37,6 @@ struct NativePassiveScrollRootOpeningTests {
         try #require(TestRunDetector.isRunningTests)
         _ = NSApplication.shared
         try #require(NSScreen.main != nil)
-        let previousTheme = Color.mimo.appThemeNow
-        Color.mimo.setTheme(Self.theme)
-        defer { Color.mimo.setTheme(previousTheme) }
         for total in [20, 200, 4_000] {
             var before: [Double] = [], after: [Double] = []
             for round in 1...3 {
@@ -150,10 +144,11 @@ struct NativePassiveScrollRootOpeningTests {
                 loadingIndicator: { EmptyView() }, rows: {
                     PassiveChatFeedSurface.makeRows(feed: opening.feed, frameStamp: opening.stamp,
                         proseOpeningTicket: opening.ticket, confirmedChatID: { fixture.store.currentSessionID },
-                        separator: { WorkedTimeSeparator(label: $0) },
+                        separator: { WorkedTimeSeparator(label: $0, appearance: .init(theme: Self.theme, language: .english)) },
                         row: { message, pairIndex in
                             MessageRow(message: message, projectRoot: fixture.root.path, sessionID: fixture.owner.chatID,
-                                pairIndex: pairIndex, theme: Self.theme)
+                                pairIndex: pairIndex, theme: Self.theme,
+                                appearance: .init(theme: Self.theme, language: .english))
                         })
                     Color.clear.frame(height: 1).id(ChatScrollLogic.bottomAnchorID)
                 })
@@ -164,6 +159,7 @@ struct NativePassiveScrollRootOpeningTests {
     private final class FixtureWindow: NSWindow {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     }
 
     struct Geometry {
@@ -191,22 +187,28 @@ struct NativePassiveScrollRootOpeningTests {
         let fixture = try Fixture(total: total, candidate: candidate, token: token, tailMode: tailMode)
         defer { fixture.close() }
         let host = NSHostingView(rootView: Content(fixture: fixture))
-        let frame = CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: Self.viewportSize)
+        let screens = NSScreen.screens
+        let right = try #require(screens.map { $0.frame.maxX }.max())
+        let previousKey = NSApp.keyWindow
+        let frame = CGRect(origin: CGPoint(x: right + 2_000, y: 2_000), size: Self.viewportSize)
         let window = FixtureWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.isRestorable = false
         window.isExcludedFromWindowsMenu = true; window.ignoresMouseEvents = true
         window.animationBehavior = .none
         host.frame = NSRect(origin: .zero, size: frame.size)
         window.contentView = host
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
         if drawsToScreen {
             let screen = try #require(NSScreen.main)
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX + 20, y: screen.visibleFrame.minY + 20))
             window.showPassiveTestWindow()
         } else {
             window.setFrameOrigin(frame.origin)
+            try #require(screens.allSatisfy { !$0.frame.intersects(window.frame) })
             window.orderBack(nil)
+            try #require(screens.allSatisfy { !$0.frame.intersects(window.frame) }
+                         && !window.isKeyWindow && !window.isMainWindow && NSApp.keyWindow === previousKey)
         }
-        defer { window.orderOut(nil); window.contentView = nil; window.close() }
         let mountedBy = ContinuousClock.now + .seconds(4)
         while fixture.button == nil && ContinuousClock.now < mountedBy {
             host.layoutSubtreeIfNeeded()
@@ -304,7 +306,8 @@ struct NativePassiveScrollRootOpeningTests {
             clippedGlyph(view, scroll: scroll) ? prose(view).flatMap { texts[$0] } : nil
         })
         let frame = last.convert(last.bounds, to: clip)
-        guard frame.minY.isFinite, frame.height.isFinite, frame.height > 0 else { return nil }
+        guard frame.minY.isFinite, frame.height.isFinite, frame.height > 0,
+              last.renderPoolKey?.appTheme == Self.theme else { return nil }
         let bound = views.filter { view in
             guard clippedGlyph(view, scroll: scroll), view.proseTiming === fixture.timing,
                   let ticket = view.proseTimingTicket,

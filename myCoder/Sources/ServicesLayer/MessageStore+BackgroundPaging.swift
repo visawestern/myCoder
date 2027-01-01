@@ -36,13 +36,16 @@ package struct OlderPageRenderProfile: Sendable {
     package let projectRoot: String?
     package let codeSettings: CodeDisplaySettings
     package let isLightInterface: Bool
+    package let appTheme: AppTheme?
 
-    package init(fontSize: CGFloat, textColor: Color, projectRoot: String? = nil, codeSettings: CodeDisplaySettings, isLightInterface: Bool) {
+    package init(fontSize: CGFloat, textColor: Color, projectRoot: String? = nil, codeSettings: CodeDisplaySettings, isLightInterface: Bool,
+                 appTheme: AppTheme? = nil) {
         self.fontSize = fontSize
         self.textColor = textColor
         self.projectRoot = projectRoot
         self.codeSettings = codeSettings
         self.isLightInterface = isLightInterface
+        self.appTheme = appTheme
     }
 }
 
@@ -129,7 +132,7 @@ extension MessageStore {
     private func currentOlderPageRenderProfile() -> OlderPageRenderProfile {
         .init(fontSize: markdownPrewarmFontSize, textColor: markdownPrewarmTextColor,
               projectRoot: markdownPrewarmProjectRoot, codeSettings: markdownPrewarmCodeSettings,
-              isLightInterface: markdownPrewarmIsLightInterface)
+              isLightInterface: markdownPrewarmIsLightInterface, appTheme: markdownPrewarmAppTheme)
     }
 
     /// - Input: explicit local page request and exact current canonical feed.
@@ -295,7 +298,7 @@ extension MessageStore {
             projectRoot: MessageStore.markdownCacheRoot(profile.projectRoot),
             codeSettings: profile.codeSettings,
             isLightInterface: profile.isLightInterface,
-            threshold: 0
+            threshold: 0, appThemeOverride: profile.appTheme
         )
         var rows: [String: RenderedRowData] = [:]
         for message in fresh where RenderedMessageCacheLogic.shouldCache(isStreaming: message.isStreaming) {

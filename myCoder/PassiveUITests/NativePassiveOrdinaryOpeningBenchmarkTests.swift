@@ -38,17 +38,12 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
         let geometry: Geometry
     }
 
-    @Test("Real local source and ordinary MessageRow first visible glyph: short, eligible trim, large lazy control")
+    @Test("Real local source and ordinary MessageRow first visible glyph: short control, eager trim, bounded lazy trim")
     func sourceToFirstVisibleGlyph() async throws {
         try #require(TestRunDetector.isRunningTests)
         try #require(ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1")
         _ = NSApplication.shared
         try #require(!NSScreen.screens.isEmpty)
-        // The production row uses the process palette. Freeze only the test
-        // process's in-memory palette and restore it; no preference is written.
-        let previousTheme = Color.mimo.appThemeNow
-        Color.mimo.setTheme(Self.theme)
-        defer { Color.mimo.setTheme(previousTheme) }
 
         for total in [20, 200, 4_000] {
             var baseline: [Double] = []
@@ -77,13 +72,14 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
 
     /// - Input: the two independently cold loads of the same persisted workload shape.
     /// - Output: equal final native visible prose and expected actual first-body policy.
-    /// - What: 20 and 4,000 are controls; only the eligible 200-row chat
-    ///   has the real 60→20 first-body structural receipt on this path.
+    /// - What: 20 rows are the unchanged control; both the eligible eager 200-row
+    ///   and bounded-lazy 4,000-row sources must retain raw60 and present the proved latest20.
     /// - Dependencies: production eager threshold, exact native geometry.
     private func compare(_ full: Sample, _ selected: Sample) {
         #expect(full.total == selected.total && full.raw == selected.raw && full.eager == selected.eager)
         #expect(full.presented == min(full.total, ChatWindowLogic.initialTail))
-        #expect(selected.presented == (full.total == 200 ? 20 : full.presented))
+        #expect(full.eager == (full.total <= 250))
+        #expect(selected.presented == (full.total > 20 ? 20 : full.presented))
         #expect(full.geometry.visibleProseIDs == selected.geometry.visibleProseIDs)
         let pixel = 1 / selected.geometry.backingScale
         #expect(abs(full.geometry.latestRelativeY - selected.geometry.latestRelativeY) < pixel)
@@ -131,7 +127,7 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
             let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
             let owner = ChatTurnDisplayPolicy.Owner(windowID: UUID(), chatID: session, displayGeneration: UUID())
             let cache = WorkspaceRenderedRowsPresentation(ownerID: owner.windowID)
-            let color = Color.mimo.textPrimary
+            let color = PassiveRenderAppearance(theme: .paper, language: .english).color(\.textPrimary)
             let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic history writer") })
             let store = MessageStore(streamingWriter: writer, bridge: bridge,
                 initialRenderAppearance: (color, true))
@@ -140,6 +136,7 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
             store.markdownPrewarmFontSize = 14
             store.markdownPrewarmTextColor = color
             store.markdownPrewarmCodeSettings = CodeDisplaySettings()
+            store.markdownPrewarmAppTheme = .paper
             store.currentSessionID = session
             store.loadingSessionID = session
             let openingID = UUID()
@@ -167,7 +164,7 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
     /// - Input: one fresh in-memory source fixture and whether real fresh-view proof is used.
     /// - Output: the ordinary canonical snapshot and its exact passive first body.
     /// - What: both modes run the same actual history read; candidate only
-    ///   consumes the same-read proof when production admits the eligible eager chat.
+    ///   consumes the same-read proof through production eager or bounded-lazy admission.
     /// - Dependencies: MessageStore, PassiveFreshOpeningIntent, PassiveChatPresentationWindow.
     private func firstBody(_ fixture: SourceFixture, total: Int, candidate: Bool)
         throws -> (canonical: ChatFeedSnapshot, presented: ChatFeedSnapshot, read: Duration, eager: Bool, start: ContinuousClock.Instant) {
@@ -189,28 +186,52 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
         let eager = fixture.store.visibleUsesEagerFeedStack
         try #require(raw.count == min(total, ChatWindowLogic.initialTail) && canonical.count == raw.count)
         try #require(InterruptedTurnRepairLogic.changedIDs(in: raw).isEmpty && !fixture.store.hasUnsavedHistoryChanges)
-        if total <= 250 {
-            try #require(opened?.totalMessageCount == total)
+        let result = try #require(opened)
+        let generation = try #require(fixture.db.startupReadReceipt)
+        let witness = try #require(result.read.witness)
+        try #require(result.request == fixture.request && result.totalMessageCount == total
+                     && witness.databaseGeneration == generation
+                     && result.read.messages.map(\.id) == raw.map(\.id))
+        try #require(eager == (total <= 250))
+        if eager {
+            #expect(!result.isBoundedLazyOpening && result.storageEpoch == nil)
         } else {
-            #expect(opened == nil && !eager)
+            // The current large-chat contract returns the same-read raw60 receipt,
+            // not nil. Both arms must obtain it; only the candidate consumes it.
+            let epoch = try #require(fixture.store.passiveOpeningStorageEpoch)
+            try #require(result.isBoundedLazyOpening && result.storageEpoch == epoch)
         }
         var presented = canonical
-        if candidate, let opened {
+        if candidate {
             let completed = intent.complete(scope: fixture.scope, sourceRevision: fixture.sourceRevision)
             try #require(completed)
             let protected = try #require(fixture.store.passiveStructuralProtectedHistoryIDs(
                 sessionID: fixture.owner.chatID, visitID: fixture.scope.hydrationVisitID))
-            let proof = intent.consume(scope: fixture.scope, sourceRevision: fixture.sourceRevision,
-                conditions: facts, eager: eager, databaseGeneration: fixture.db.startupReadReceipt,
-                read: opened.read, raw: raw, canonical: canonical, protectedRawIDs: protected)
-            if total == 200 {
+            let proof: PassiveFreshOpeningIntent.Proof?
+            if eager {
+                proof = intent.consume(scope: fixture.scope, sourceRevision: fixture.sourceRevision,
+                    conditions: facts, eager: true, databaseGeneration: generation,
+                    read: result.read, raw: raw, canonical: canonical, protectedRawIDs: protected)
+            } else {
+                // Same production one-shot bounded-lazy admission and current
+                // storage epoch as ChatPanelView, without mounting AppState.
+                proof = intent.consumeLazy(scope: fixture.scope, sourceRevision: fixture.sourceRevision,
+                    conditions: facts, databaseGeneration: generation, result: result,
+                    currentEpoch: fixture.store.passiveOpeningStorageEpoch,
+                    raw: raw, canonical: canonical, protectedRawIDs: protected)
+            }
+            if total > 20 {
                 let exact = try #require(proof)
-                let generation = try #require(fixture.db.startupReadReceipt)
+                #expect(exact.coverage.latestUserAnchors.count == 10)
+                #expect(exact.coverage.hiddenRawIDs == raw.dropLast(20).map(\.id))
+                #expect(exact.coverage.hiddenDisplayedIDs == canonical.messages.dropLast(20).map(\.id))
                 let evidence = try #require(PassiveChatPresentationWindow.Evidence.validatedFreshOpening(
                     proof: exact, canonical: canonical, scope: fixture.scope,
                     sourceRevision: fixture.sourceRevision, databaseGeneration: generation))
                 let window = PassiveChatPresentationWindow(canonical: canonical, evidence: evidence)
+                try #require(window.hasHiddenCanonicalRows)
                 presented = window.presentation(canonical: canonical, owner: fixture.owner)
+                try #require(presented.messages.map(\.id) == canonical.messages.suffix(20).map(\.id))
             } else {
                 #expect(proof == nil)
             }
@@ -225,7 +246,7 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
         let body = try firstBody(fixture, total: total, candidate: candidate)
         let projectionReady = body.start.duration(to: .now)
         let latest = try #require(body.presented.messages.last)
-        let mount = Mount(Content(feed: body.presented, eager: body.eager, owner: fixture.owner,
+        let mount = try Mount(Content(feed: body.presented, eager: body.eager, owner: fixture.owner,
             projectRoot: fixture.root.path, cache: fixture.cache))
         defer { mount.close() }
         let timing = try await observeLatest(latest, feed: body.presented, mount: mount, start: body.start)
@@ -396,10 +417,12 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
                     capture: .init(chatID: owner.chatID, projectRoot: projectRoot),
                     boundOwner: .init(owner: owner, projectRoot: projectRoot), loadingIndicator: { EmptyView() }, rows: {
                         PassiveChatFeedSurface.makeRows(feed: feed, frameStamp: nil,
-                            confirmedChatID: { owner.chatID }, separator: { WorkedTimeSeparator(label: $0) },
+                            confirmedChatID: { owner.chatID }, separator: { WorkedTimeSeparator(label: $0,
+                                appearance: .init(theme: NativePassiveOrdinaryOpeningBenchmarkTests.theme, language: .english)) },
                             row: { message, pairIndex in
                                 MessageRow(message: message, projectRoot: projectRoot, sessionID: owner.chatID,
-                                    pairIndex: pairIndex, theme: NativePassiveOrdinaryOpeningBenchmarkTests.theme)
+                                    pairIndex: pairIndex, theme: NativePassiveOrdinaryOpeningBenchmarkTests.theme,
+                                    appearance: .init(theme: NativePassiveOrdinaryOpeningBenchmarkTests.theme, language: .english))
                             })
                         Color.clear.frame(height: 1).id(ChatScrollLogic.bottomAnchorID)
                     })
@@ -419,6 +442,7 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
     private final class FixtureWindow: NSWindow {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     }
 
     @MainActor
@@ -426,8 +450,11 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
         let host: NSView
         let window: NSWindow
 
-        init<V: SwiftUI.View>(_ content: V) {
-            let frame = NSRect(x: -20_000, y: -20_000, width: 640, height: 360)
+        init<V: SwiftUI.View>(_ content: V) throws {
+            let screens = NSScreen.screens
+            let right = try #require(screens.map { $0.frame.maxX }.max())
+            let previousKey = NSApp.keyWindow
+            let frame = NSRect(x: right + 2_000, y: 2_000, width: 640, height: 360)
             host = NSHostingView(rootView: content)
             host.frame = NSRect(origin: .zero, size: frame.size)
             window = FixtureWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -438,7 +465,15 @@ struct NativePassiveOrdinaryOpeningBenchmarkTests {
             window.animationBehavior = .none
             window.contentView = host
             window.setFrameOrigin(frame.origin)
-            window.orderBack(nil)
+            do {
+                try #require(screens.allSatisfy { !$0.frame.intersects(window.frame) })
+                window.orderBack(nil)
+                try #require(screens.allSatisfy { !$0.frame.intersects(window.frame) }
+                             && !window.isKeyWindow && !window.isMainWindow && NSApp.keyWindow === previousKey)
+            } catch {
+                close()
+                throw error
+            }
         }
 
         func close() {

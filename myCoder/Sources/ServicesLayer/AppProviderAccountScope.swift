@@ -18,4 +18,12 @@ package final class AppProviderAccountScope {
     package init(defaults: UserDefaults = .standard) {
         internalModels = InternalModelStore(defaults: defaults)
     }
+
+    /// - Input: an already owned internal-model store.
+    /// - Output: one provider scope with that exact store and new quota/health state.
+    /// - What: allows a standalone in-memory scope without consulting process preferences.
+    /// - Dependencies: InternalModelStore.
+    package init(internalModels: InternalModelStore) {
+        self.internalModels = internalModels
+    }
 }

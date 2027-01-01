@@ -197,7 +197,8 @@ extension MarkdownAttributedStringBuilder {
         projectRoot: String?,
         codeSettings: CodeDisplaySettings = .default,
         isLightInterface: Bool,
-        threshold: Int = 800
+        threshold: Int = 800,
+        appThemeOverride: AppTheme? = nil
     ) -> Int {
         guard !texts.isEmpty else { return 0 }
         var built = 0
@@ -209,7 +210,8 @@ extension MarkdownAttributedStringBuilder {
                 textColor: textColor,
                 projectRoot: projectRoot,
                 codeSettings: codeSettings,
-                isLightInterface: isLightInterface
+                isLightInterface: isLightInterface,
+                appThemeOverride: appThemeOverride
             )
             if !result.wasHit { built += 1 }
         }

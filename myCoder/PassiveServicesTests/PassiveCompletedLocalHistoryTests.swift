@@ -13,7 +13,7 @@ struct PassiveCompletedLocalHistoryTests {
         let db = DatabaseManager.createInMemory()
         let sql = try #require(db.db)
         let generation = try #require(db.startupReadReceipt)
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("passive-local-history-" + UUID().uuidString)
+        let home = try OwnedPassiveFixtureDirectory.absentChild("passive-local-history-" + UUID().uuidString)
         let root = home.appendingPathComponent("project").path
         let a = "synthetic-A", b = "synthetic-B", empty = "synthetic-empty"
         try db.insertProject(id: root, name: "Fixture", path: root)
@@ -30,7 +30,7 @@ struct PassiveCompletedLocalHistoryTests {
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic history writer") })
         let store = MessageStore(streamingWriter: writer, bridge: bridge,
-                                 initialRenderAppearance: (.black, true))
+                                 initialRenderAppearance: (.black, true), initialAppTheme: .paper)
         try sql.execute("PRAGMA query_only = ON")
         let before = sql.totalChanges
 
@@ -100,7 +100,7 @@ struct PassiveCompletedLocalHistoryTests {
     @MainActor
     func emptyFeedDoesNotRevive() throws {
         let db = DatabaseManager.createInMemory()
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("passive-empty-" + UUID().uuidString)
+        let home = try OwnedPassiveFixtureDirectory.absentChild("passive-empty-" + UUID().uuidString)
         let root = home.appendingPathComponent("project").path
         let session = "synthetic-empty-revival"
         try db.insertProject(id: root, name: "Fixture", path: root)
@@ -109,7 +109,7 @@ struct PassiveCompletedLocalHistoryTests {
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
         let writer = StreamingMessageWriter(write: { _, _ in Issue.record("Unexpected synthetic deferred writer") })
         let store = MessageStore(streamingWriter: writer, bridge: bridge,
-                                 initialRenderAppearance: (.black, true))
+                                 initialRenderAppearance: (.black, true), initialAppTheme: .paper)
         store.loadFromDatabase(sessionId: session, limit: 60)
         let visit = store.partsHydrationVisitID
         try #require(store.hasCompletedPassiveLocalHistory(sessionID: session, visitID: visit))
@@ -128,7 +128,7 @@ struct PassiveCompletedLocalHistoryTests {
     @MainActor
     func canonicalAliasCannotBorrow() throws {
         let db = DatabaseManager.createInMemory()
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("passive-alias-" + UUID().uuidString)
+        let home = try OwnedPassiveFixtureDirectory.absentChild("passive-alias-" + UUID().uuidString)
         let root = home.appendingPathComponent("project").path
         let nfc = "synthetic-Caf\u{e9}", nfd = "synthetic-Cafe\u{301}"
         try #require(nfc == nfd && !nfc.utf8.elementsEqual(nfd.utf8))
@@ -138,7 +138,7 @@ struct PassiveCompletedLocalHistoryTests {
             try db.insertMessage(id: id, sessionId: session, role: "user", content: id)
         }
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: home)
-        let store = MessageStore(bridge: bridge, initialRenderAppearance: (.black, true))
+        let store = MessageStore(bridge: bridge, initialRenderAppearance: (.black, true), initialAppTheme: .paper)
         store.loadFromDatabase(sessionId: nfc, limit: 60)
         let visit = store.partsHydrationVisitID
         try #require(store.hasCompletedPassiveLocalHistory(sessionID: nfc, visitID: visit))

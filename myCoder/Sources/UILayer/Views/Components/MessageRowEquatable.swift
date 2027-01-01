@@ -40,7 +40,7 @@ extension MessageRow: Equatable {
         let rightInspectorSnapshot = rhs.partsHydration == nil ? nil : rhs.message.liteToolResultSnapshotID
         return lhs.message.id == rhs.message.id
             && leftInspectorSnapshot == rightInspectorSnapshot
-            && lhs.theme == rhs.theme
+            && lhs.theme == rhs.theme && lhs.appearance == rhs.appearance
             && lhs.projectRoot == rhs.projectRoot
             && lhs.sessionID == rhs.sessionID
             && lhs.partsHydration == rhs.partsHydration
