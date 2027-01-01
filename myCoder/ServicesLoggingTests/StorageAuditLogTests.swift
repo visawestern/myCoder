@@ -12,8 +12,9 @@ import Foundation
 struct StorageAuditLogTests {
 
     @Test func appendCreatesLogInHomeDir() throws {
-        let home = try makeTempHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try makeTempHome()
+        let home = fixture.root
+        defer { fixture.remove() }
 
         try StorageAuditLog.append(action: "create", detail: "proj", homeDirectory: home)
         let url = StorageAuditLog.logURL(homeDirectory: home)
@@ -24,8 +25,9 @@ struct StorageAuditLogTests {
     }
 
     @Test func appendAddsNewLines() throws {
-        let home = try makeTempHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try makeTempHome()
+        let home = fixture.root
+        defer { fixture.remove() }
 
         try StorageAuditLog.append(action: "archive", detail: "a", homeDirectory: home)
         try StorageAuditLog.append(action: "delete", detail: "b", homeDirectory: home)
@@ -35,8 +37,9 @@ struct StorageAuditLogTests {
     }
 
     @Test func linesAreTimestamped() throws {
-        let home = try makeTempHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try makeTempHome()
+        let home = fixture.root
+        defer { fixture.remove() }
 
         try StorageAuditLog.append(action: "reset", detail: "full", homeDirectory: home)
         let content = try String(contentsOf: StorageAuditLog.logURL(homeDirectory: home), encoding: .utf8)
@@ -45,8 +48,9 @@ struct StorageAuditLogTests {
     }
 
     @Test func logIsAppendOnlyNeverRewrites() throws {
-        let home = try makeTempHome()
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try makeTempHome()
+        let home = fixture.root
+        defer { fixture.remove() }
 
         try StorageAuditLog.append(action: "one", detail: "1", homeDirectory: home)
         try StorageAuditLog.append(action: "two", detail: "2", homeDirectory: home)
@@ -62,10 +66,7 @@ struct StorageAuditLogTests {
 
     // MARK: - Helpers
 
-    private func makeTempHome() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("audit-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
+    private func makeTempHome() throws -> OwnedLoggingFixtureDirectory {
+        try OwnedLoggingFixtureDirectory.make()
     }
 }

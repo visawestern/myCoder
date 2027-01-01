@@ -19,26 +19,22 @@ struct ChatConsoleRestartTests {
 
     /// Временный домашний каталог одного теста; удаляется в `remove()`.
     private struct TemporaryHome {
-        let url: URL
+        private let fixture: OwnedLoggingFixtureDirectory
+        var url: URL { fixture.root }
 
         /// - Input: none.
         /// - Output: новый пустой каталог во временной папке.
-        /// - What: у каждого теста свой «домашний каталог» приложения.
-        /// - Dependencies: FileManager, TMPDIR.
+        /// - What: у каждого теста свой явно принадлежащий ему каталог.
+        /// - Dependencies: OwnedLoggingFixtureDirectory.
         init() throws {
-            let temporary = ProcessInfo.processInfo.environment["TMPDIR"]
-                .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
-            url = temporary.appendingPathComponent("console-restart-" + UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            fixture = try OwnedLoggingFixtureDirectory.make()
         }
 
         /// - Input: none. - Output: none.
-        /// - What: удаляет каталог; ошибка удаления на результат теста не влияет.
-        /// - Dependencies: FileManager.
+        /// - What: удаляет только исходный явно принадлежащий тесту каталог.
+        /// - Dependencies: OwnedLoggingFixtureDirectory.
         func remove() {
-            do { try FileManager.default.removeItem(at: url) } catch {
-                // Временный каталог: при неудаче его уберёт система.
-            }
+            fixture.remove()
         }
     }
 

@@ -13,11 +13,8 @@ struct ChatConsoleHistoryTests {
 
     /// - Input: none. - Output: новая пустая временная папка.
     /// - What: у каждого теста своя папка логов. - Dependencies: FileManager.
-    private func makeDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("console-history-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+    private func makeDirectory() throws -> OwnedLoggingFixtureDirectory {
+        try OwnedLoggingFixtureDirectory.make()
     }
 
     /// - Input: папка, имя файла, строки, перевод строки в конце.
@@ -34,8 +31,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("большой файл: ровно последние N строк, прочитан только хвост")
     func bigFileTail() throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         // Пишем блоками по 64 КиБ, чтобы сам тест держал в памяти только хвост.
         let lines = (0..<2_001).map { "14.12 13:24:05.123 → request #\($0) model=qwen" }
         let url = try write([], to: dir)
@@ -54,8 +52,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("крошечная порция, нет \\n в конце, строк меньше N, N = 0, пустой файл")
     func tailEdgeCases() throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         let lines = (1...50).map { "line \($0)" }
         let url = try write(lines, to: dir, name: "a.log")
         #expect(try LogTail.read(url, maxLines: 7, chunkSize: 3).lines == Array(lines.suffix(7)))
@@ -71,8 +70,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("кириллица, разрезанная границей порции, не портится")
     func multibyteAcrossChunks() throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         let lines = ["⚠︎ Ошибка запроса: HTTP 429", "← ответ получен", "✓ write_file → 20 B"]
         let url = try write(lines, to: dir)
         for chunk in 1...9 {
@@ -82,8 +82,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("архив .1 читается, только если в текущем файле не хватило строк")
     func archiveOnlyWhenNeeded() throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         let current = try write(["c1", "c2", "c3"], to: dir, name: "s.log")
         try write(["a1", "a2", "a3", "a4", "a5"], to: dir, name: "s.log.1")
         let both = try LogTail.read(files: [current, current.appendingPathExtension("1")], maxLines: 6)
@@ -97,8 +98,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("перезапуск: строки прошлого запуска видны с пометкой, строки текущего не дублируются")
     func restartShowsPreviousRun() async throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         let previousRun = ChatConsoleFileSink(directory: dir)
         let start = Date()
         await previousRun.append(sessionID: "chat-1", line: "→ request #1", date: start)
@@ -126,8 +128,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("история берёт ровно N последних строк прошлых запусков, в том числе из архива после ротации")
     func previousRunLimitAndRotation() async throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         let previousRun = ChatConsoleFileSink(directory: dir, maxBytes: 200, archiveCount: 4)
         for index in 0..<12 {
             await previousRun.append(sessionID: "chat-2", line: "old \(index)", date: Date())
@@ -146,8 +149,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("Ротация больше одного архива: видны старые строки каждого чата, а не живые")
     func priorRowsAcrossArchiveRing() async throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let a = "archive-chat-a"
         let b = "archive-chat-b"
@@ -185,8 +189,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("Режим без архивов не открывает оставшийся от старой конфигурации .1")
     func disabledArchiveRingIgnoresStaleArchive() async throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         let current = try write(["current from previous run"], to: dir, name: "no-archive.log")
         try write(["stale archive"], to: dir, name: "no-archive.log.1")
         let sink = ChatConsoleFileSink(directory: dir, archiveCount: 0)
@@ -197,8 +202,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("«Сброс» после загрузки: история не возвращается при повторном открытии")
     func clearKeepsHistoryAway() async throws {
-        let dir = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try makeDirectory()
+        let dir = fixture.root
+        defer { fixture.remove() }
         let sink = ChatConsoleFileSink(directory: dir)
         await sink.append(sessionID: "chat-3", line: "→ request", date: Date())
         let store = GenerationLogStore()
@@ -214,8 +220,9 @@ struct ChatConsoleHistoryTests {
 
     @Test("Отменённое открытие консоли не читает журнал и не лишает повторное открытие истории")
     func abandonedOpeningDoesNotConsumeHistory() async throws {
-        let directory = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixture = try makeDirectory()
+        let directory = fixture.root
+        defer { fixture.remove() }
         let a = "synthetic-a"
         let b = "synthetic-b"
         try write(["old A"], to: directory, name: "\(a).log")

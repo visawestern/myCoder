@@ -27,9 +27,9 @@ struct LoggingConcurrencyStressTests {
 
     @Test("ChatConsoleFileSink: 1000 строк из параллельных задач — в файле каждая ровно раз")
     func consoleFileKeepsEveryLine() async throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("console-stress-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
+        let fixture = try OwnedLoggingFixtureDirectory.make()
+        let dir = fixture.root.appendingPathComponent("console", isDirectory: true)
+        defer { fixture.remove() }
         let sink = ChatConsoleFileSink(directory: dir, maxBytes: 50_000_000)
         await withTaskGroup(of: Void.self) { group in
             for index in 0..<1_000 {

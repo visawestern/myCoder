@@ -27,9 +27,9 @@ struct LogBudgetFamiliesTests {
 
     @Test("аудит и консоль пишут параллельно: сумма ≤ бюджета, аудит цел, хвост чата переживает перезапуск")
     func auditAndChatShareBudget() async throws {
-        let home = FileManager.default.temporaryDirectory
-            .appendingPathComponent("log-budget-families-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: home) }
+        let fixture = try OwnedLoggingFixtureDirectory.make()
+        let home = fixture.root.appendingPathComponent("home", isDirectory: true)
+        defer { fixture.remove() }
         let logs = MyCoderPaths.logsDir(homeDirectory: home)
         let chats = logs.appendingPathComponent("chats", isDirectory: true)
         let auditURL = StorageAuditLog.logURL(homeDirectory: home)
