@@ -8,10 +8,17 @@ import MyCoderTestSupport
 struct ExecutionFileLifecycleTests {
     private typealias Commands = CommandFileManager
 
+    private final class MemoryDisabledCommands: CommandDisabledStateStore {
+        private var names: [String] = []
+        func disabledCommandNames() -> [String] { names }
+        func replaceDisabledCommandNames(_ names: [String]) { self.names = names }
+    }
+
     @Test @MainActor func enabledStateFollowsFilenameAndDeleteClearsDisabledFlag() throws {
         try SyntheticFixtureDirectory.withDirectory { fixture in
             let home = fixture.root
-            let defaults = TestDefaults(#function)
+            let defaults = MemoryDisabledCommands()
+            let independent = MemoryDisabledCommands()
             let path = Commands.fileURL(name: "z", homeDirectory: home)
             #expect(Commands.load(homeDirectory: home, defaults: defaults).isEmpty)
             #expect(Commands.frontmatter(of: path).name == nil)
@@ -25,7 +32,10 @@ struct ExecutionFileLifecycleTests {
             #expect(Commands.isAvailable(name: "z", path: path.path, homeDirectory: home, isEnabled: { $0 == "z" }))
             #expect(!Commands.toggleEnabled(name: "z", defaults: defaults))
             #expect(Commands.load(homeDirectory: home, defaults: defaults).last?.isEnabled == false)
+            #expect(!Commands.isDisabled("z", defaults: independent))
+            #expect(Commands.load(homeDirectory: home, defaults: independent).last?.isEnabled == true)
             #expect(Commands.toggleEnabled(name: "z", defaults: defaults))
+            #expect(Commands.load(homeDirectory: home, defaults: defaults).last?.isEnabled == true)
             try Commands.update(from: "z", name: "b", description: "", template: "new", homeDirectory: home)
             #expect(Commands.templateBody(named: "z", argument: "", homeDirectory: home) == nil)
             #expect(Commands.templateBody(named: "b", argument: "", homeDirectory: home) == "new")

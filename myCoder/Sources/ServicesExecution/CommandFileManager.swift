@@ -24,12 +24,37 @@ package struct CommandEntry: Identifiable, Equatable {
 
 }
 
+/// Narrow disabled-name state used by command CRUD. The normal app still
+/// uses its existing UserDefaults key; isolated callers can supply local state.
+package protocol CommandDisabledStateStore {
+    func disabledCommandNames() -> [String]
+    func replaceDisabledCommandNames(_ names: [String])
+}
+
+extension UserDefaults: CommandDisabledStateStore {
+    /// - Input: the existing command preferences adapter.
+    /// - Output: disabled names as previously persisted.
+    /// - What: retain the original key and empty default.
+    /// - Dependencies: CommandFileManager.disabledKey.
+    package func disabledCommandNames() -> [String] {
+        stringArray(forKey: CommandFileManager.disabledKey) ?? []
+    }
+
+    /// - Input: updated disabled names.
+    /// - Output: none.
+    /// - What: retain the original default-store write.
+    /// - Dependencies: CommandFileManager.disabledKey.
+    package func replaceDisabledCommandNames(_ names: [String]) {
+        set(names, forKey: CommandFileManager.disabledKey)
+    }
+}
+
 /// CRUD + template-resolution store for user slash commands (SET-07).
 /// Foundation-only and injectable so the whole surface is unit-testable.
 package enum CommandFileManager {
 
     package static let directoryName = "commands"
-    private static let disabledKey = "disabledCommands"
+    fileprivate static let disabledKey = "disabledCommands"
 
     // MARK: - Paths
 
@@ -94,7 +119,7 @@ package enum CommandFileManager {
     /// - Dependencies: `FileManager.default`, `FileManager`, `CommandEntry`, `isDisabled`.
     package static func load(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                      fileManager: FileManager = .default,
-                     defaults: UserDefaults = .standard) -> [CommandEntry] {
+                     defaults: any CommandDisabledStateStore = UserDefaults.standard) -> [CommandEntry] {
         let dir = commandsDirectory(homeDirectory: homeDirectory)
         guard isOwnedDirectory(homeDirectory: homeDirectory),
               let files = try? fileManager.contentsOfDirectory( // best-effort: an absent or unreadable command directory supplies no commands.
@@ -292,7 +317,7 @@ package enum CommandFileManager {
     package static func delete(named name: String,
                        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                        fileManager: FileManager = .default,
-                       defaults: UserDefaults = .standard) throws -> Bool {
+                       defaults: any CommandDisabledStateStore = UserDefaults.standard) throws -> Bool {
         let clean = sanitized(name: name)
         let url = fileURL(name: clean, homeDirectory: homeDirectory)
         guard fileManager.fileExists(atPath: url.path) else { return false }
@@ -325,9 +350,9 @@ package enum CommandFileManager {
     /// - Input: имя команды и настройки команд.
     /// - Output: true, если команда отключена.
     /// - What: ищет в списке disabledKey.
-    /// - Dependencies: `UserDefaults`, `disabledKey`.
-    package static func isDisabled(_ name: String, defaults: UserDefaults = .standard) -> Bool {
-        let disabled = defaults.stringArray(forKey: disabledKey) ?? []
+    /// - Dependencies: CommandDisabledStateStore.
+    package static func isDisabled(_ name: String, defaults: any CommandDisabledStateStore = UserDefaults.standard) -> Bool {
+        let disabled = defaults.disabledCommandNames()
         return disabled.contains(name)
     }
 
@@ -335,40 +360,40 @@ package enum CommandFileManager {
     /// - Input: имя и настройки команд.
     /// - Output: Bool
     /// - What: Toggle a command's enabled state; returns the new state.
-    /// - Dependencies: `UserDefaults`, `isDisabled`.
-    package static func toggleEnabled(name: String, defaults: UserDefaults = .standard) -> Bool {
-        var disabled = defaults.stringArray(forKey: disabledKey) ?? []
+    /// - Dependencies: CommandDisabledStateStore, isDisabled.
+    package static func toggleEnabled(name: String, defaults: any CommandDisabledStateStore = UserDefaults.standard) -> Bool {
+        var disabled = defaults.disabledCommandNames()
         if disabled.contains(name) {
             disabled.removeAll { $0 == name }
         } else {
             disabled.append(name)
         }
-        defaults.set(disabled, forKey: disabledKey)
+        defaults.replaceDisabledCommandNames(disabled)
         return !isDisabled(name, defaults: defaults)
     }
 
     /// - Input: имя, флаг и настройки команд.
     /// - Output: нет.
     /// - What: убирает или добавляет имя в список отключённых.
-    /// - Dependencies: `disabledKey`.
-    package static func setEnabled(_ name: String, enabled: Bool, defaults: UserDefaults = .standard) {
-        var disabled = defaults.stringArray(forKey: disabledKey) ?? []
+    /// - Dependencies: CommandDisabledStateStore.
+    package static func setEnabled(_ name: String, enabled: Bool, defaults: any CommandDisabledStateStore = UserDefaults.standard) {
+        var disabled = defaults.disabledCommandNames()
         if enabled {
             disabled.removeAll { $0 == name }
         } else if !disabled.contains(name) {
             disabled.append(name)
         }
-        defaults.set(disabled, forKey: disabledKey)
+        defaults.replaceDisabledCommandNames(disabled)
     }
 
     /// - Input: имя и настройки команд.
     /// - Output: нет.
     /// - What: удаляет имя из списка отключённых.
-    /// - Dependencies: `disabledKey`.
-    private static func removeDisabled(_ name: String, defaults: UserDefaults) {
-        var disabled = defaults.stringArray(forKey: disabledKey) ?? []
+    /// - Dependencies: CommandDisabledStateStore.
+    private static func removeDisabled(_ name: String, defaults: any CommandDisabledStateStore) {
+        var disabled = defaults.disabledCommandNames()
         disabled.removeAll { $0 == name }
-        defaults.set(disabled, forKey: disabledKey)
+        defaults.replaceDisabledCommandNames(disabled)
     }
 
     /// Keep only `[a-zA-Z0-9-_]` (dashes/slashes would break the trigger).

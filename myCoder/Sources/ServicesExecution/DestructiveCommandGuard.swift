@@ -15,11 +15,12 @@ package enum DestructiveCommandGuard {
     /// Вход: полная shell-команда и папка проекта (пустая — без исключения).
     /// Выход: RU-причина блокировки или nil.
     /// Зависимости: `isWithinProject` (удаление внутри проекта не блокируется).
-    /// - Input: `command` — String, `projectRoot` — String
+    /// - Input: command, projectRoot and optional explicit home for path classification.
     /// - Output: String?
     /// - What: Проверяет команду на разрушительные паттерны.
     /// - Dependencies: нет
-    package static func blockReason(for command: String, projectRoot: String = "") -> String? {
+    package static func blockReason(for command: String, projectRoot: String = "",
+                                    home: String? = nil) -> String? {
         // Чистим кавычки/скобки по всем токенам (F-TRT-11): раньше проверка
         // `contains("rm")` смотрела сырые токены, и `bash -c 'rm -rf /'`
         // проходила (`'rm` ≠ `rm`).
@@ -33,7 +34,7 @@ package enum DestructiveCommandGuard {
             .map(cleanToken)
             .filter { !$0.isEmpty }
 
-        if let reason = rootDeletionReason(tokens, projectRoot: projectRoot) { return reason }
+        if let reason = rootDeletionReason(tokens, projectRoot: projectRoot, home: home) { return reason }
         if let reason = deviceWipeReason(tokens) { return reason }
         if let reason = systemPowerReason(tokens) { return reason }
         if let reason = forkBombReason(command) { return reason }
@@ -74,24 +75,28 @@ package enum DestructiveCommandGuard {
     ///
     /// Вход: токены команды и папка проекта. Выход: причина или nil.
     /// Зависимости: `isWithinProject`.
-    /// - Input: `tokens` — [String], `projectRoot` — String
+    /// - Input: tokens, projectRoot, and optional explicit home.
     /// - Output: String?
     /// - What: Блокирует удаление корня, домашней или системной папки через `rm -rf`/`rm -fr`/`rm -r -f` (+ `--recursive --force`).
     /// - Dependencies: `Deleting`
-    private static func rootDeletionReason(_ tokens: [String], projectRoot: String) -> String? {
+    private static func rootDeletionReason(_ tokens: [String], projectRoot: String,
+                                           home: String?) -> String? {
         guard tokens.contains(where: { commandBaseName($0) == "rm" }) else { return nil }
         // Слипшиеся кластеры коротких флагов: -rfv, -frba и т.п. (F-TRT-11).
         let recursive = tokens.contains(where: { $0.hasPrefix("-rf") || $0.hasPrefix("-fr") })
             || (tokens.contains("-r") && tokens.contains("-f"))
             || (tokens.contains("--recursive") && tokens.contains("--force"))
         guard recursive else { return nil }
+        // No project means no exception; it need not resolve a person's home.
+        // Nonempty production scopes keep the existing default home semantics.
+        let projectHome = projectRoot.isEmpty ? "" : (home ?? NSHomeDirectory())
 
         // `cd / && rm -rf *` не содержит токена `/` рядом с rm, но удаляет
         // всё содержимое корня. Проверяем цель перехода и маску удаления.
         if let chdirIndex = tokens.firstIndex(of: "cd"),
            tokens.count > chdirIndex + 1 {
             let target = cleanToken(tokens[chdirIndex + 1])
-            let insideProject = isWithinProject(target, projectRoot: projectRoot, allowRoot: true)
+            let insideProject = isWithinProject(target, projectRoot: projectRoot, home: projectHome, allowRoot: true)
             let deletesEverything = tokens.contains("*") || tokens.contains("./*")
                 || tokens.contains("*.") || tokens.contains("/*")
             if deletesEverything {
@@ -114,7 +119,7 @@ package enum DestructiveCommandGuard {
             // папками и блокировало безопасный `/bin/rm -rf ./build`.
             if isExecutableToken(at: index, in: tokens) { continue }
             // Owner 2026-12-13: внутри папки проекта жёсткого запрета нет.
-            if isWithinProject(value, projectRoot: projectRoot) { continue }
+            if isWithinProject(value, projectRoot: projectRoot, home: projectHome) { continue }
             if value == "/" || value == "/*" || value == "//" {
                 return rootReason
             }
