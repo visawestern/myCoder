@@ -185,7 +185,22 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, response) = try await session.data(for: request)
+        let owner = CapturedBrowserRESTScope.active(for: ObjectIdentifier(self))
+        // A captured localhost API operation cannot silently follow a second
+        // physical route inside URLSession. The existing direct input session
+        // already rejects every redirect; legacy unbound callers keep theirs.
+        let physicalSession = owner == nil ? session : browserRESTNoRedirectSession
+        try await requireCurrentRESTOwner(owner, endpoint: endpoint)
+        let received: (Data, URLResponse)
+        do {
+            received = try await physicalSession.data(for: request)
+        } catch {
+            // Cancellation must win over a stale HTTP error/recovery decision.
+            try await requireCurrentRESTOwner(owner, endpoint: endpoint)
+            throw error
+        }
+        try await requireCurrentRESTOwner(owner, endpoint: endpoint)
+        let (data, response) = received
         guard let http = response as? HTTPURLResponse else {
             throw error(10, "API без ответа: \(endpoint.baseURL)\(path)")
         }
@@ -194,6 +209,20 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
             throw apiError(AntiBrowserAPIFailure(status: http.statusCode, body: data))
         }
         return json
+    }
+
+    /// - Input: this invocation's optional captured owner and exact HTTP connection.
+    /// - Output: cancellation on owner loss or endpoint reconfiguration.
+    /// - What: rechecks the endpoint after the owner await without retargeting a request.
+    /// - Dependencies: CapturedBrowserRESTScope, browserConnection.
+    private func requireCurrentRESTOwner(_ owner: CapturedBrowserRESTScope?,
+                                         endpoint: BrowserInputConnection) async throws {
+        guard let owner else { return }
+        try await owner.requireCurrent()
+        guard browserConnection == endpoint else {
+            _ = owner.fence.refuse(.cancelled)
+            throw CancellationError()
+        }
     }
 
     /// - Input: разобранный отказ API.
@@ -228,13 +257,17 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
             return ["ok": true]
         }
         try Task.checkCancellation()
+        let owner = CapturedBrowserRESTScope.active(for: ObjectIdentifier(self))
+        try await owner?.requireCurrent()
         await ensureEngineStartedIfNeeded()
+        try await owner?.requireCurrent()
         return try await withBrowserRequestPermit {
             try await requireConfiguredBrowserEndpoint()
             let connection = browserConnection
             do {
                 return try await request(path, body: body, connection: connection)
             } catch let caught {
+                try await owner?.requireCurrent()
                 guard Self.apiFailure(of: caught)?.isUnauthorized == true,
                       let refreshed = reloadTokenFromProfile(after: connection) else {
                     throw caught
@@ -312,7 +345,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         guard let bootstrap else { return }
         let isReady = await MainActor.run { bootstrap.isReady }
         if browserConnection.token.isEmpty || !isReady {
+            let owner = CapturedBrowserRESTScope.active(for: ObjectIdentifier(self))
+            if let owner, await owner.fence.currentSubstepRefusal() != nil { return }
             await bootstrap.start()
+            if let owner, await owner.fence.currentSubstepRefusal() != nil { return }
             let profile = endpoint.withLock { ($0.connection, $0.profileDir) }
             let fresh = Self.readToken(profileDir: profile.1)
             endpoint.withLock { current in
@@ -442,6 +478,8 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
             let state: [String: Any]?
             do {
                 state = try await page("state")
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 // A transient readiness failure is retried only until the deadline.
                 state = nil

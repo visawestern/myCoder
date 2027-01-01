@@ -59,7 +59,9 @@ private final class BrowserInputNoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-private let browserInputSession: URLSession = {
+/// Fixed direct REST transport for physical input and captured local tool calls.
+/// No redirect, cache, cookie or credential storage can retarget a request.
+let browserRESTNoRedirectSession: URLSession = {
     let config = URLSessionConfiguration.ephemeral
     config.requestCachePolicy = .reloadIgnoringLocalCacheData
     config.urlCache = nil
@@ -102,7 +104,7 @@ extension AntiBrowserAutomationBridge {
     /// - Input: an action, payload and immutable connection.
     /// - Output: confirmed success only when the server acknowledges it.
     /// - What: checks the exact active key before each physical input, without retry.
-    /// - Dependencies: request, browserInputSession.
+    /// - Dependencies: request, browserRESTNoRedirectSession.
     private func sendBrowserInput(_ path: String, _ body: [String: Any],
                                   endpoint: BrowserInputConnection,
                                   validate: () throws -> Void) async throws {
@@ -125,7 +127,7 @@ extension AntiBrowserAutomationBridge {
     /// - Input: a fixed selector script and immutable connection.
     /// - Output: the result, without trying to recover a missing tab.
     /// - What: computes or verifies input against the exact existing keyed tab.
-    /// - Dependencies: request, browserInputSession.
+    /// - Dependencies: request, browserRESTNoRedirectSession.
     private func evaluateBrowserInput(_ script: String, endpoint: BrowserInputConnection) async throws -> Any? {
         let result = try await requestBrowserInput("/page/evaluate", body: ["tab_key": tabKey, "script": script],
                                                    endpoint: endpoint)
@@ -145,7 +147,7 @@ extension AntiBrowserAutomationBridge {
         try checkBrowserInputConnection(endpoint)
         do {
             let result = try await request(path, body: body, method: method,
-                                           connection: endpoint, session: browserInputSession)
+                                           connection: endpoint, session: browserRESTNoRedirectSession)
             try checkBrowserInputConnection(endpoint)
             return result
         } catch {

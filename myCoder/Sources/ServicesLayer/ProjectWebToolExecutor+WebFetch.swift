@@ -43,6 +43,19 @@ extension ProjectWebToolExecutor {
         }
     }
 
+    /// - Input: this already-admitted browser tool's original owner and delegation receipts.
+    /// - Output: typed refusal if the original dispatch cannot continue, else nil.
+    /// - What: rechecks before the next browser operation and before publishing its result.
+    /// - Dependencies: delegatedDispatchRefusal, capturedExecutionFence and task cancellation.
+    func browserSubstepRefusal() async -> String? {
+        if let refusal = await delegatedDispatchRefusal() { return refusal }
+        if let refusal = await capturedExecutionFence?.currentSubstepRefusal() { return refusal }
+        guard !Task.isCancelled else {
+            return capturedExecutionFence?.refuse(.cancelled) ?? ToolCallSkipReason.cancelled.text
+        }
+        return nil
+    }
+
     /// Advanced browser fetch through the AntiBrowser REST engine: navigate,
     /// optionally click a selector, then read (page text | selector text |
     /// JS expression) and optionally return a screenshot. Pure parts
@@ -60,42 +73,64 @@ extension ProjectWebToolExecutor {
             guard let bridge else {
                 return "error: browser_fetch requires an active browser session (bridge not available)"
             }
-            do {
-                try await bridge.navigate(to: plan.url)
-                if let selector = plan.clickSelector {
-                    try await bridge.click(selector: selector)
+            if let concrete = bridge as? AntiBrowserAutomationBridge, let fence = capturedExecutionFence {
+                let scope = CapturedBrowserRESTScope(bridgeID: ObjectIdentifier(concrete), fence: fence)
+                return await CapturedBrowserRESTScope.$current.withValue(scope) {
+                    await executeBrowserFetch(plan, bridge: bridge, didCaptureImage: didCaptureImage)
                 }
-                var mainText = ""
-                var scriptResult: Any? = nil
-                var didEvaluateScript = false
-                if let script = plan.script {
-                    scriptResult = try await bridge.evaluateJS(script)
-                    didEvaluateScript = true
-                } else if let selector = plan.readSelector {
-                    mainText = try await bridge.readText(selector: selector)
-                } else {
-                    mainText = try await bridge.pageText()
-                }
-                var png: Data? = nil
-                if plan.screenshot {
-                    if let data = try? await bridge.screenshot(selector: nil),
-                       let source = CGImageSourceCreateWithData(data as CFData, nil),
-                       CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
-                       CGImageSourceCreateImageAtIndex(source, 0, nil) != nil {
-                        png = data
-                        didCaptureImage()
-                    }
-                }
-                return BrowserFetchRendering.render(
-                    text: mainText,
-                    scriptResult: scriptResult,
-                    includeScript: didEvaluateScript,
-                    screenshotPNG: png,
-                    limit: plan.limit
-                )
-            } catch {
-                return "error: browser_fetch failed for \(plan.url): \(error.localizedDescription)"
             }
+            return await executeBrowserFetch(plan, bridge: bridge, didCaptureImage: didCaptureImage)
+        }
+    }
+
+    /// - Input: parsed browser request, already-selected bridge and image receipt.
+    /// - Output: a current result or the captured owner's refusal.
+    /// - What: keeps high-level checks for generic bridges as well as the real REST client.
+    /// - Dependencies: browserSubstepRefusal, BrowserFetchRendering.
+    private func executeBrowserFetch(_ plan: BrowserFetchPlan, bridge: BrowserAutomationBridge,
+                                     didCaptureImage: () -> Void) async -> String {
+        do {
+            if let refusal = await browserSubstepRefusal() { return refusal }
+            try await bridge.navigate(to: plan.url)
+            if let refusal = await browserSubstepRefusal() { return refusal }
+            if let selector = plan.clickSelector {
+                try await bridge.click(selector: selector)
+                if let refusal = await browserSubstepRefusal() { return refusal }
+            }
+            var mainText = ""
+            var scriptResult: Any? = nil
+            var didEvaluateScript = false
+            if let script = plan.script {
+                scriptResult = try await bridge.evaluateJS(script)
+                didEvaluateScript = true
+            } else if let selector = plan.readSelector {
+                mainText = try await bridge.readText(selector: selector)
+            } else {
+                mainText = try await bridge.pageText()
+            }
+            if let refusal = await browserSubstepRefusal() { return refusal }
+            var png: Data? = nil
+            if plan.screenshot {
+                let screenshot = try? await bridge.screenshot(selector: nil)
+                if let refusal = await browserSubstepRefusal() { return refusal }
+                if let data = screenshot,
+                   let source = CGImageSourceCreateWithData(data as CFData, nil),
+                   CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+                   CGImageSourceCreateImageAtIndex(source, 0, nil) != nil {
+                    png = data
+                    didCaptureImage()
+                }
+            }
+            return BrowserFetchRendering.render(
+                text: mainText,
+                scriptResult: scriptResult,
+                includeScript: didEvaluateScript,
+                screenshotPNG: png,
+                limit: plan.limit
+            )
+        } catch {
+            if let refusal = await browserSubstepRefusal() { return refusal }
+            return "error: browser_fetch failed for \(plan.url): \(error.localizedDescription)"
         }
     }
 

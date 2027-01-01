@@ -72,7 +72,9 @@ extension ProjectWebToolExecutor {
         guard !Task.isCancelled, !windows.isEmpty,
               let work = PlanWorkMatch(tool: tool, arguments: call.arguments, result: result, screenshot: screenshot),
               let window = work.uniqueTarget(in: windows) else { return }
+        if tool == .browserFetch, await browserSubstepRefusal() != nil { return }
         await recordConsole("todo \(window.itemID) · \(tool.rawValue) · ok")
+        if tool == .browserFetch, await browserSubstepRefusal() != nil { return }
         let ledger = services.evidence
         let key = ledger.windows(sessionID: planEvidenceKey).contains(window) ? planEvidenceKey : evidenceKey
         ledger.record(sessionID: key, window: window, tool: tool.rawValue, hasScreenshot: screenshot)

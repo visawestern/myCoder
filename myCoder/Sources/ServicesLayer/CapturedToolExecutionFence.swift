@@ -83,6 +83,16 @@ final class CapturedToolExecutionFence: Sendable {
         return Self.resolve(call, boundary: boundary, mode: mode, runtime: runtime)
     }
 
+    /// - Input: the same already-admitted invocation, between its physical substeps.
+    /// - Output: first recorded refusal, or nil while its captured owner remains current.
+    /// - What: never grant new permission or resend; stop a multi-operation tool on owner loss.
+    /// - Dependencies: the immutable attempt's isCurrent, cancellation and first refusal.
+    func currentSubstepRefusal() async -> String? {
+        if let failure { return failure.refusalText }
+        guard !Task.isCancelled, await isCurrent(), !Task.isCancelled else { return refuse(.cancelled) }
+        return failure?.refusalText
+    }
+
     /// - Input: typed host refusal from the physical boundary.
     /// - Output: bounded feedback and a separate local receipt for the caller.
     /// - What: never treat no-dispatch denial as tool output, cache entry or external read.
@@ -96,4 +106,29 @@ final class CapturedToolExecutionFence: Sendable {
     }
 
     var failure: Resolution? { refusal.withLock { $0 } }
+}
+
+/// Deny-only receipt scoped to one captured browser tool invocation. A cast,
+/// background operation or sibling bridge does not share this task's owner.
+struct CapturedBrowserRESTScope: Sendable {
+    @TaskLocal static var current: CapturedBrowserRESTScope? = nil
+    let bridgeID: ObjectIdentifier
+    let fence: CapturedToolExecutionFence
+
+    /// - Input: the exact client instance about to contact its REST endpoint.
+    /// - Output: this invocation's receipt or nil for an unrelated bridge/caller.
+    /// - What: never mutate or borrow authority from a shared browser client.
+    /// - Dependencies: ObjectIdentifier, task-local inheritance.
+    static func active(for bridgeID: ObjectIdentifier) -> Self? {
+        guard let current, current.bridgeID == bridgeID else { return nil }
+        return current
+    }
+
+    /// - Input: this already-admitted tool's original owner.
+    /// - Output: cancellation on the first stale observation.
+    /// - What: guard each physical HTTP boundary while keeping the typed fence receipt.
+    /// - Dependencies: CapturedToolExecutionFence.
+    func requireCurrent() async throws {
+        if await fence.currentSubstepRefusal() != nil { throw CancellationError() }
+    }
 }

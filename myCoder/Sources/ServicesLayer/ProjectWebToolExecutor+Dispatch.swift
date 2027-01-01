@@ -49,8 +49,11 @@ extension ProjectWebToolExecutor {
         } else {
             result = await performTool(tool, call: call) { capturedImage = true }
         }
+        if tool == .browserFetch, let refusal = await browserSubstepRefusal() { return refusal }
         await recordPlanEvidence(windows: windows, tool: tool, call: call,
                                  result: result, screenshot: capturedImage)
+        // A late console await must not publish a result for a retired owner.
+        if tool == .browserFetch, let refusal = await browserSubstepRefusal() { return refusal }
         return result
     }
 
