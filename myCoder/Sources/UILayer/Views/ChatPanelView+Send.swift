@@ -394,8 +394,8 @@ extension ChatPanelView {
     /// - What: Move a queued message back into the composer. The draft that was already in the composer is stashed and restored after the edited message is sent.
     /// - Dependencies: `QueuedMessage`, `ComposerDraftSnapshot`, `MessageType`
     package func editQueuedMessage(_ queued: QueuedMessage) {
-        guard messageQueue.remove(id: queued.id) != nil else { return }
-        appState.environment.expectedTasks.settleQueuedDirective(queued, as: .cancelled)
+        guard messageQueue.removeSettlingDirective(id: queued.id,
+            store: appState.environment.expectedTasks, status: .cancelled) != nil else { return }
         let current = ComposerDraftSnapshot(
             text: messageText,
             files: attachmentStore.attachedFiles,

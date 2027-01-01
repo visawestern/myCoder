@@ -45,15 +45,26 @@ package class MessageQueue: ObservableObject {
     package func restoreInline(_ tasks: [ExpectedTask], type: MessageType) -> Bool {
         var restored = false
         for task in tasks where task.status == .queuedInline {
-            guard !pendingMessages.contains(where: { $0.expectedTaskID == task.id }) else { continue }
-            enqueue(text: task.text, files: task.files, images: task.images, type: type,
-                    sessionID: task.sessionID, expectedTaskID: task.id)
-            restored = true
+            restored = enqueue(text: task.text, files: task.files, images: task.images, type: type,
+                               sessionID: task.sessionID, expectedTaskID: task.id) || restored
         }
         return restored
     }
 
     @Published package var pendingMessages: [QueuedMessage] = []
+    // @Published observers can re-enter before enqueue/settlement has finished.
+    // Only the original synchronous publication may release its task reservation.
+    private var expectedTaskPublications: Set<UUID> = []
+
+    /// - Input: expected-task IDs being enqueued or settled and the synchronous publication.
+    /// - Output: original publication result.
+    /// - What: nested observers cannot restore the same task before queue/task state agrees.
+    /// - Dependencies: the queue's in-memory reservations.
+    private func withExpectedTaskPublications<T>(_ ids: [UUID], _ body: () -> T) -> T {
+        let inserted = ids.filter { expectedTaskPublications.insert($0).inserted }
+        defer { for id in inserted { expectedTaskPublications.remove(id) } }
+        return body()
+    }
     /// While paused, completions do not auto-drain the queue. Force-send uses
     /// this so the interrupted turn cannot start the next item concurrently.
     @Published package private(set) var isPaused = false
@@ -129,14 +140,16 @@ package class MessageQueue: ObservableObject {
                   task.text.utf8.elementsEqual(item.text.utf8), task.status == .queuedInline
             else { return .notCommitted }
         }
-        let outcome = history.appendQueuedUserAfterCommit(message, scope: scope,
-            isClaimCurrent: { canAcknowledgeProcessing(claim) }, acknowledge: {
-                guard acknowledgeProcessing(claim) else { return false }
-                expectedTasks.settleQueuedDirective(item, as: .done)
-                return true
-            })
-        holdCommittedWithoutAcknowledgement(claim, outcome: outcome)
-        return outcome
+        return withExpectedTaskPublications(item.expectedTaskID.map { [$0] } ?? []) {
+            let outcome = history.appendQueuedUserAfterCommit(message, scope: scope,
+                isClaimCurrent: { canAcknowledgeProcessing(claim) }, acknowledge: {
+                    guard acknowledgeProcessing(claim) else { return false }
+                    expectedTasks.settleQueuedDirective(item, as: .done)
+                    return true
+                })
+            holdCommittedWithoutAcknowledgement(claim, outcome: outcome)
+            return outcome
+        }
     }
 
     /// - Input: Exact item nonce and the persistence outcome returned by MessageStore.
@@ -193,6 +206,7 @@ package class MessageQueue: ObservableObject {
     /// - Output: нет.
     /// - What: создаёт QueuedMessage и кладёт его в очередь.
     /// - Dependencies: `QueuedMessage`, `pendingMessages`.
+    @discardableResult
     package func enqueue(
         text: String,
         files: [FileInfo] = [],
@@ -201,7 +215,11 @@ package class MessageQueue: ObservableObject {
         sessionID: String? = nil,
         expectedTaskID: UUID? = nil,
         queuedSince: TurnTimeline.QueueStart = .init()
-    ) {
+    ) -> Bool {
+        if let expectedTaskID {
+            guard !expectedTaskPublications.contains(expectedTaskID),
+                  !pendingMessages.contains(where: { $0.expectedTaskID == expectedTaskID }) else { return false }
+        }
         let msg = QueuedMessage(
             text: text,
             files: files,
@@ -211,7 +229,10 @@ package class MessageQueue: ObservableObject {
             expectedTaskID: expectedTaskID,
             queuedSince: queuedSince
         )
-        pendingMessages.append(msg)
+        return withExpectedTaskPublications(expectedTaskID.map { [$0] } ?? []) {
+            pendingMessages.append(msg)
+            return true
+        }
     }
     
     /// - Input: Original queue claim after its exact outer reservation has been released.
@@ -260,8 +281,13 @@ package class MessageQueue: ObservableObject {
         if waitsForAdmission {
             activeProcessingClaim = .init(itemID: next.id)
             processingAcknowledged = false
-        } else { pendingMessages.remove(at: index) }
-        handler(next)
+            handler(next)
+        } else {
+            withExpectedTaskPublications(next.expectedTaskID.map { [$0] } ?? []) {
+                pendingMessages.remove(at: index)
+                handler(next)
+            }
+        }
     }
 
     /// - Input: нет.
@@ -307,6 +333,21 @@ package class MessageQueue: ObservableObject {
         return pendingMessages.remove(at: index)
     }
     
+    /// - Input: exact queued item and the intended final directive status.
+    /// - Output: removed item or nil if it is already absent.
+    /// - What: removal and task settlement share one synchronous publication reservation.
+    /// - Dependencies: remove, ExpectedTaskStore.settleQueuedDirective.
+    @discardableResult
+    @MainActor package func removeSettlingDirective(id: UUID, store: ExpectedTaskStore,
+        status: ExpectedTask.Status) -> QueuedMessage? {
+        guard let item = pendingMessages.first(where: { $0.id == id }) else { return nil }
+        return withExpectedTaskPublications(item.expectedTaskID.map { [$0] } ?? []) {
+            guard let removed = remove(id: id) else { return nil }
+            store.settleQueuedDirective(removed, as: status)
+            return removed
+        }
+    }
+
     /// - Input: индекс.
     /// - Output: нет.
     /// - What: удаляет по индексу и уведомляет onDiscard.
@@ -326,9 +367,13 @@ package class MessageQueue: ObservableObject {
     /// - Dependencies: `onDiscard`.
     package func cancelPending(id: UUID) {
         let wasClaimed = activeProcessingClaim?.itemID == id && !processingAcknowledged
-        guard let removed = remove(id: id) else { return }
-        onDiscard?(removed)
-        if wasClaimed { processNext() }
+        guard let item = pendingMessages.first(where: { $0.id == id }) else { return }
+        let didRemove = withExpectedTaskPublications(item.expectedTaskID.map { [$0] } ?? []) {
+            guard let removed = remove(id: id) else { return false }
+            onDiscard?(removed)
+            return true
+        }
+        if didRemove, wasClaimed { processNext() }
     }
 
     /// - Input: нет.
@@ -337,10 +382,12 @@ package class MessageQueue: ObservableObject {
     /// - Dependencies: `pendingMessages`, `onDiscard`.
     package func cancelAll() {
         let removed = pendingMessages
-        if let claim = activeProcessingClaim { _ = revokeUnacknowledgedProcessing(for: claim.itemID) }
-        committedWithoutAcknowledgementIDs.removeAll()
-        pendingMessages.removeAll()
-        removed.forEach { onDiscard?($0) }
+        withExpectedTaskPublications(removed.compactMap(\.expectedTaskID)) {
+            if let claim = activeProcessingClaim { _ = revokeUnacknowledgedProcessing(for: claim.itemID) }
+            committedWithoutAcknowledgementIDs.removeAll()
+            pendingMessages.removeAll()
+            removed.forEach { onDiscard?($0) }
+        }
     }
 }
 
@@ -358,9 +405,10 @@ extension ExpectedTaskStore {
     /// - Dependencies: `ExpectedTaskStore`, `ExpectedTaskStatusLogic`.
     @MainActor
     package func settleQueuedDirective(_ queued: QueuedMessage, as status: ExpectedTask.Status) {
-        guard let taskID = queued.expectedTaskID,
-              let sessionID = queued.sessionID
-                ?? self.task(id: taskID)?.sessionID else { return }
+        guard let taskID = queued.expectedTaskID, let sessionID = queued.savedChatID,
+              let current = tasks(for: sessionID).first(where: { $0.id == taskID }),
+              current.sessionID.utf8.elementsEqual(sessionID.utf8),
+              current.text.utf8.elementsEqual(queued.text.utf8), current.status == .queuedInline else { return }
         self.update(id: taskID, sessionID: sessionID) { stored in
             _ = ExpectedTaskStatusLogic.transition(&stored, to: status)
         }
@@ -395,8 +443,7 @@ extension MessageQueue {
         guard !committedWithoutAcknowledgementIDs.contains(id),
               (activeProcessingClaim == nil || processingAcknowledged), pendingMessages.contains(where: { $0.id == id }) else { return false }
         pause()
-        guard let queued = remove(id: id) else { return false }
-        store.settleQueuedDirective(queued, as: .done)
+        guard removeSettlingDirective(id: id, store: store, status: .done) != nil else { return false }
         stop()
         return true
     }
