@@ -221,6 +221,95 @@ class ExactCoverageTests(unittest.TestCase):
         self.assertIsNone(cov.join_branches(first, {}))
         self.assertEqual(cov.changed_branches(CORE, {CORE: first}, {3}, True)["status"], "not_applicable")
 
+    def test_explicit_paired_zero_branch_outcomes_require_both_exports(self):
+        r = record(self.root, CORE, {1: 1})
+        doc = report(r)
+        def paired(native):
+            return cov.read_pair(doc, native, self.root, self.inventory)[1][CORE]
+        raw = trace(self.root, CORE, {1: 1})
+        zero = raw.replace("end_of_record", "BRF:0\nBRH:0\nend_of_record")
+        self.assertEqual(paired(zero), {})
+        for bad in (
+            raw,  # missing independent branch witness
+            zero.replace("BRH:0", "BRH:1"),
+            zero.replace("BRF:0", "BRF:1"),
+            zero.replace("BRF:0", "BRF:0\nBRF:0"),
+            zero.replace("BRF:0", "BRDA:1,0,0,0\nBRF:0"),
+            zero.replace("BRF:0", "BRDA:bogus\nBRF:0"),
+            zero + raw,  # duplicate file with no branch evidence
+            zero + zero.replace("BRH:0", "BRH:1"),
+        ):
+            with self.subTest(native=bad):
+                self.assertIsNone(paired(bad))
+        missing = deepcopy(doc)
+        del missing["data"][0]["files"][0]["branches"]
+        self.assertIsNone(cov.read_pair(missing, zero, self.root, self.inventory)[1][CORE])
+        self.assertEqual(cov.read_pair(doc, zero + zero, self.root, self.inventory)[1][CORE], {})
+
+    def test_malformed_branch_prefix_cannot_certify_zero(self):
+        doc = report(record(self.root, CORE, {1: 1}))
+        raw = trace(self.root, CORE, {1: 1})
+        zero = raw.replace("end_of_record", "BRF:0\nBRH:0\nend_of_record")
+        self.assertEqual(cov.read_pair(doc, zero, self.root, self.inventory)[1][CORE], {})
+        for malformed in ("BRDA", "BRFfoo", "BRH", " BRDA:1,0,0,1", "\tBRF:0"):
+            with self.subTest(malformed=malformed):
+                native = zero.replace("end_of_record", malformed + "\nend_of_record")
+                lines, branches = cov.read_pair(doc, native, self.root, self.inventory)
+                self.assertEqual(lines[CORE], {1: True})
+                self.assertIsNone(branches[CORE])
+                metric = cov.changed_branches(CORE, branches, {1}, True)
+                self.assertEqual(metric["status"], "unavailable")
+                self.assertIsNone(metric["percent"])
+
+    def test_measured_branch_totals_and_duplicate_native_union_stay_exact(self):
+        yes = [1, 1, 1, 4, 3, 0, 0, 0, 4]
+        no = [1, 1, 1, 4, 0, 7, 0, 0, 4]
+        raw = trace(self.root, CORE, {1: 1})
+        first = raw.replace("end_of_record", "BRDA:1,0,0,3\nBRDA:1,0,1,-\nBRF:2\nBRH:1\nend_of_record")
+        second = raw.replace("end_of_record", "BRDA:1,0,0,0\nBRDA:1,0,1,7\nBRF:2\nBRH:1\nend_of_record")
+        a, b = record(self.root, CORE, {1: 1}, [yes]), record(self.root, CORE, {1: 1}, [no])
+        _, partial = cov.read_pair(report(a), first, self.root, self.inventory)
+        self.assertEqual(cov.changed_branches(CORE, partial, {1}, True)["status"], "fail")
+        doc = report(a)
+        doc["data"].append({"files": [b]})
+        _, joined = cov.read_pair(doc, first + second, self.root, self.inventory)
+        self.assertEqual(cov.changed_branches(CORE, joined, {1}, True)["status"], "pass")
+        for bad in (raw, first.replace("BRH:1", "BRH:0"),
+                    first.replace("BRDA:1,0,1,-", "BRDA:1,0,0,0"),
+                    first.replace("BRDA:1", "BRDA:2"),  # equal totals, wrong source line
+                    first.replace("BRDA:1,0,1,-", "BRDA:1,0,1,8").replace("BRH:1", "BRH:2")):
+            with self.subTest(native=bad):
+                self.assertIsNone(cov.read_pair(report(a), bad, self.root, self.inventory)[1][CORE])
+
+    def test_conditional_branch_gate_never_waives_lines_receipts_or_measured_outcomes(self):
+        yes = [1, 1, 1, 4, 3, 0, 0, 0, 4]
+        no = [1, 1, 1, 4, 0, 7, 0, 0, 4]
+        measured = cov.join_branches(cov.branch_map(record(self.root, CORE2, {1: 1}, [yes]), 3),
+                                     cov.branch_map(record(self.root, CORE2, {1: 1}, [no]), 3))
+        partial = cov.branch_map(record(self.root, CORE2, {1: 1}, [yes]), 3)
+        paths = {CORE, CORE2}
+        complete_lines = {CORE: {1: True}, CORE2: {1: True}}
+        change = {CORE: {1}, CORE2: {1}}
+        def aggregate(records, lines=complete_lines):
+            return cov.aggregate(self.inventory, {"MyCoderCore"}, change, lines, records, Fraction(95), paths)
+        metrics = aggregate({CORE: {}, CORE2: measured})
+        item = metrics["MyCoderCore"]["changedBranches"][CORE]
+        self.assertEqual(item["status"], "unavailable_or_no_branch_records")
+        self.assertIsNone(item["hit"])
+        self.assertIsNone(item["executable"])
+        self.assertIsNone(item["percent"])
+        self.assertEqual(cov.acceptance_result(metrics, True, True), 0)
+        self.assertEqual(cov.branch_availability(metrics)["noMetricPairedZeroPaths"], [CORE])
+        self.assertEqual(cov.branch_availability(metrics)["measuredChangedOutcomePaths"], [CORE2])
+        self.assertEqual(cov.acceptance_result(metrics, False, True), 2)
+        self.assertEqual(cov.acceptance_result(metrics, True, False), 2)
+        self.assertEqual(cov.acceptance_result(aggregate({CORE: {}, CORE2: partial}), True, True), 1)
+        self.assertEqual(cov.acceptance_result(aggregate({CORE: None, CORE2: measured}), True, True), 2)
+        missing = {CORE: {1: True}}
+        self.assertEqual(cov.acceptance_result(aggregate({CORE: {}, CORE2: measured}, missing), True, True), 2)
+        uncovered = {CORE: {1: False}, CORE2: {1: True}}
+        self.assertEqual(cov.acceptance_result(aggregate({CORE: {}, CORE2: measured}, uncovered), True, True), 1)
+
     def test_invalid_json_and_incomplete_lcov(self):
         doc = report(record(self.root, CORE, {1: 1}))
         bad = deepcopy(doc)

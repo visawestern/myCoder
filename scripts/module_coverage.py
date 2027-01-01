@@ -380,13 +380,15 @@ def join_branches(first, second):
 
 
 def lcov_maps(text, identify, lengths):
-    """DA lines are the native line witness; compare union by exact path and line."""
-    result = {}
+    """Union exact DA records and retain independent native branch outcome totals."""
+    result, branch_maps = {}, {}
     current, hits, totals, path = False, {}, {}, None
+    branch_hits, branch_totals, branch_invalid = {}, {}, False
     for row in text.replace("\r\n", "\n").split("\n"):
         if row.startswith("SF:"):
             require(not current, "unfinished LCOV file")
             path, current, hits, totals = identify(row[3:]), True, {}, {}
+            branch_hits, branch_totals, branch_invalid = {}, {}, False
         elif row == "end_of_record":
             require(current, "LCOV record terminator without SF")
             if path is not None:
@@ -395,7 +397,36 @@ def lcov_maps(text, identify, lengths):
                 require(all(actual[key] == value for key, value in totals.items())
                         or summary_can_overcount(totals, actual), f"implausible LCOV summary: {path}")
                 union_bits(result.setdefault(path, {}), hits)
+                expected_branches = {"BRF": len(branch_hits), "BRH": sum(branch_hits.values())}
+                observed = branch_hits if not branch_invalid and branch_totals == expected_branches else None
+                if path in branch_maps:
+                    previous = branch_maps[path]
+                    if previous is None or observed is None or previous.keys() != observed.keys():
+                        observed = None
+                    else:
+                        observed = {key: previous[key] or observed[key] for key in previous}
+                branch_maps[path] = observed
             current = False
+        elif row.startswith(("BRDA:", "BRF:", "BRH:")):
+            require(current, "LCOV branch data without SF")
+            if path is None:
+                continue
+            key, value = row.split(":", 1)
+            if key == "BRDA":
+                parts = value.split(",")
+                if (len(parts) != 4 or not all(re.fullmatch(r"[0-9]+", p) for p in parts[:3])
+                        or not (parts[3] == "-" or re.fullmatch(r"[0-9]+", parts[3]))):
+                    branch_invalid = True
+                    continue
+                coordinate = tuple(map(int, parts[:3]))
+                if not 0 < coordinate[0] <= lengths[path] or coordinate in branch_hits:
+                    branch_invalid = True
+                    continue
+                branch_hits[coordinate] = parts[3] != "-" and int(parts[3]) > 0
+            elif key in branch_totals or not re.fullmatch(r"[0-9]+", value):
+                branch_invalid = True
+            else:
+                branch_totals[key] = int(value)
         elif row.startswith(("DA:", "LF:", "LH:")):
             require(current, "LCOV data without SF")
             if path is None:
@@ -411,8 +442,25 @@ def lcov_maps(text, identify, lengths):
             else:
                 require(key not in totals and re.fullmatch(r"[0-9]+", value), "malformed LCOV total")
                 totals[key] = int(value)
+        elif row.lstrip().startswith(("BRDA", "BRF", "BRH")):
+            # A malformed branch-looking record must not vanish beside valid
+            # BRF:0/BRH:0 and be mistaken for a proven zero-outcome witness.
+            require(current, "malformed LCOV branch data without SF")
+            if path is not None:
+                branch_invalid = True
     require(not current, "unfinished LCOV record")
-    return result
+    return result, branch_maps
+
+
+def branch_outcomes_agree(records, native):
+    """Compare complete reported outcome counts and hits by physical start line."""
+    if records is None or native is None:
+        return False
+    # JSON retains columns and expansion identity; LCOV supplies line and
+    # branch IDs. Keep the detailed JSON map, never guess a column mapping.
+    expected = Counter((key[0], hit) for key, pair in records.items() for hit in pair)
+    observed = Counter((key[0], hit) for key, hit in native.items())
+    return expected == observed
 
 
 def read_pair(document, lcov, artifact_root, inventory):
@@ -424,13 +472,18 @@ def read_pair(document, lcov, artifact_root, inventory):
         return source_identity(root, filename, inventory, lengths)
 
     json_lines, branches = json_maps(document, identify, lengths)
-    native = lcov_maps(lcov, identify, lengths)
+    native, native_branches = lcov_maps(lcov, identify, lengths)
     # JSON zero-line records may legitimately be absent from LCOV. A
     # nonempty map must have the same exact file/line/hit in both exports.
     require({p: m for p, m in json_lines.items() if m} == {p: m for p, m in native.items() if m},
             "JSON segment / native LCOV line maps differ")
     require(set(native) <= set(json_lines), "LCOV has a file absent from JSON")
     require(json_lines, "no target production source recorded")
+    # An explicit paired empty map is distinct from absent, malformed, or
+    # disagreeing branch witnesses; only the former demonstrates no metric.
+    for path, records in branches.items():
+        if not branch_outcomes_agree(records, native_branches.get(path)):
+            branches[path] = None
     return json_lines, branches
 
 
@@ -463,11 +516,13 @@ def metric(bits, threshold, *, complete=True):
 def changed_branches(path, branches, changed, pure):
     records = branches.get(path)
     if records is None:
-        return {"status": "unavailable", "hit": None, "executable": None, "pureLogicRequired": pure}
+        return {"status": "unavailable", "hit": None, "executable": None, "percent": None,
+                "evidence": "missing_or_inconsistent_branch_witness", "pureLogicRequired": pure}
     active = [pair for (start, _, end, end_col, *_), pair in records.items()
               if any(start <= line <= end - (end_col == 1 and end > start) for line in changed)]
     if not records:
-        return {"status": "unavailable_or_no_branch_records", "hit": None, "executable": None, "pureLogicRequired": pure}
+        return {"status": "unavailable_or_no_branch_records", "hit": None, "executable": None, "percent": None,
+                "evidence": "paired_explicit_zero_branch_outcomes", "pureLogicRequired": pure}
     result = metric([hit for pair in active for hit in pair], Fraction(100))
     result["pureLogicRequired"] = pure
     return result
@@ -494,6 +549,35 @@ def aggregate(inventory, modules, change, lines, branches, threshold, pure_paths
             "changedBranches": {p: changed_branches(p, branches, change[p], p in pure_paths) for p in diff_paths},
         }
     return result
+
+
+def required_branch_records(metrics):
+    return {p: record for module in metrics.values()
+            for p, record in module["changedBranches"].items() if record["pureLogicRequired"]}
+
+
+def acceptance_result(metrics, receipts_complete, pure_declared):
+    """Book A7.07: 100% changed pure-logic outcomes where the metric is available."""
+    lines = [m[k]["status"] for m in metrics.values() for k in ("allLines", "changedLines")]
+    branches = [r["status"] for r in required_branch_records(metrics).values()]
+    # The paired explicit zero-outcome witness satisfies only the conditional
+    # availability clause, never a measured percentage or missing evidence.
+    branch_evidence_states = {"pass", "fail", "not_applicable", "unavailable_or_no_branch_records"}
+    if (not metrics or not receipts_complete or not pure_declared or "incomplete" in lines
+            or any(s not in branch_evidence_states for s in branches)):
+        return 2
+    return 1 if "fail" in lines or "fail" in branches else 0
+
+
+def branch_availability(metrics):
+    records = required_branch_records(metrics)
+    return {
+        "measuredChangedOutcomePaths": sorted(p for p, r in records.items() if r["status"] in ("pass", "fail")),
+        "noChangedMappedOutcomePaths": sorted(p for p, r in records.items() if r["status"] == "not_applicable"),
+        "noMetricPairedZeroPaths": sorted(p for p, r in records.items()
+                                         if r["status"] == "unavailable_or_no_branch_records"),
+        "missingOrInconsistentPaths": sorted(p for p, r in records.items() if r["status"] == "unavailable"),
+    }
 
 
 def main(argv=None):
@@ -561,17 +645,14 @@ def main(argv=None):
         missing_targets = sorted(set(required_targets) - {r["target"] for r in receipts})
         receipts_complete = bool(required_targets) and len(receipts) == len(artifacts) and not missing_targets
         pure_declared = bool(args.pure_logic_path) or args.no_pure_logic_changes
-        states = [m[k]["status"] for m in metrics.values() for k in ("allLines", "changedLines")]
-        branch_states = [record["status"] for m in metrics.values()
-                         for path, record in m["changedBranches"].items() if path in args.pure_logic_path]
-        result = 2 if (not metrics or not receipts_complete or not pure_declared or "incomplete" in states
-                       or any(s.startswith("unavailable") for s in branch_states)) else (
-                           1 if "fail" in states or "fail" in branch_states else 0)
+        result = acceptance_result(metrics, receipts_complete, pure_declared)
         summary = {"base": base, "target": target, "diffSHA256": patch_hash,
                    "llvmVersion": subprocess.check_output([str(tool), "--version"]).decode().splitlines()[0],
                    "threshold": str(args.threshold), "scope": "production Swift targets, whole module + changed executable lines",
                    "proofLimit": "Exact production and complete tracked input snapshots (package manifest, tests, harness and resources), paired exports and supplied full-test receipts checked. Does not authenticate the external receipt writer or prove actual UI/provider behaviour.",
-                   "branchScope": "explicit pure-logic paths only; unavailable/empty branch records never imply 100%",
+                   "branchScope": "100% of changed pure-logic outcomes when paired LLVM records are available; "
+                                  "validated paired zero has no metric, never 100%; missing/inconsistent is incomplete",
+                   "branchAvailability": branch_availability(metrics),
                    "pureLogicPaths": sorted(args.pure_logic_path), "noPureLogicChangesDeclared": args.no_pure_logic_changes,
                    "requiredTestTargets": required_targets, "missingTestTargets": missing_targets,
                    "testReceipts": receipts, "testReceiptsComplete": receipts_complete,
