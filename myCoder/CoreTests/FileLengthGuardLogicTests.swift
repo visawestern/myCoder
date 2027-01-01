@@ -73,4 +73,66 @@ struct FileLengthGuardLogicTests {
         }
         #expect(!FileLengthGuardLogic.requestsSingleFile("implement modules"))
     }
+
+    @Test("Negated, quoted and discussed single-file phrases cannot waive the real module budget", arguments: [
+        "Do not create a standalone HTML file. Use separate modules.",
+        "Don't make it a single-file application.",
+        "Не создавай standalone файл.",
+        "Сделай не в одном файле, а отдельными модулями.",
+        "В одном файле делать не надо.",
+        "Standalone HTML is not needed.",
+        "Explain the phrase standalone HTML.",
+        "Он сказал: Создай standalone файл",
+        "Example: \"Create a standalone HTML file\". Implement separate modules.",
+        "Пример: «сделай в одном файле». Теперь раздели на модули.",
+        "The docs show `single-file HTML`; keep the normal modules.",
+        "Code sample:\n~~~\nCreate a standalone HTML file\n~~~\nImplement modules.",
+        "What does standalone mean?",
+        "Standalone HTML is just an example.",
+        "Create a standalone HTML file. Cancel that.",
+        "Create a plan to compare standalone HTML approaches.",
+        "Create an explanation of single-file formats.",
+        "Create a standalone mode for chat.",
+        "Build a standalone agent with multiple modules.",
+        "I want to compare single-file HTML.",
+        "Single-file HTML?"
+    ])
+    func noImplicitStandaloneException(_ request: String) {
+        let body = String(repeating: "x\n", count: 601)
+        let exception = FileLengthGuardLogic.requestsSingleFile(request)
+        #expect(!exception)
+        for tool in ["write_file", "edit_file", "append_file"] {
+            let refusal = FileLengthGuardLogic.refusal(action: tool, path: "index.html", content: body,
+                singleFile: exception)
+            #expect(refusal?.contains("601 lines") == true)
+        }
+    }
+
+    @Test("Actual positive format requests survive unrelated project restrictions and literal file examples", arguments: [
+        "Create a standalone HTML file. Keep the entire result in one file.",
+        "Update the standalone HTML file without splitting it.",
+        "Could you make a standalone HTML file?",
+        "Single-file HTML",
+        "в одном файле",
+        "Сделай standalone HTML: Views/result.html\nБез сети; не меняй README.",
+        "Создай standalone файл fixtures/result.html. Не трогай README.md.",
+        "Don't split the code; keep one file.",
+        "Create HTML: all code in one file.",
+        "Сделай standalone HTML, без сетевых запросов.",
+        "Самодостаточный HTML",
+        "Create HTML without network access in one file.",
+        "Создай без сетевых запросов standalone HTML.",
+        "Нужен standalone HTML.",
+        "Build a standalone app in one HTML file.",
+        "- Single-file HTML"
+    ])
+    func explicitStandaloneException(_ request: String) {
+        let body = String(repeating: "x\n", count: 601)
+        let exception = FileLengthGuardLogic.requestsSingleFile(request)
+        #expect(exception)
+        for tool in ["write_file", "edit_file", "append_file"] {
+            #expect(FileLengthGuardLogic.refusal(action: tool, path: "index.html", content: body,
+                singleFile: exception) == nil)
+        }
+    }
 }

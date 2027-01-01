@@ -12,10 +12,84 @@ package enum FileLengthGuardLogic {
     /// - Input: Original human request for this turn.
     /// - Output: Whether the deliverable must remain in one file.
     /// - What: Override only the formatting budget, never tool authorization.
-    /// - Dependencies: Foundation regular expressions.
+    /// - Dependencies: TaskInstructionCatalog.intentProse and Foundation regular expressions.
     package static func requestsSingleFile(_ request: String) -> Bool {
-        let pattern = #"(?i)\b(?:stand[ -]?alone|single[ -]file|self[ -]contained|one (?:html )?file|од(?:ин|ном|ним) (?:html[- ])?файл(?:е|ом)?|однофайлов\w*|самодостаточн\w* (?:html|файл)\w*)\b"#
-        return request.range(of: pattern, options: .regularExpression) != nil
+        // This projection is only for the budget exception. Quoted examples,
+        // code and filenames must never turn a mention into a delivery constraint.
+        let prose = TaskInstructionCatalog.intentProse(request)
+        let clauses = prose.split { ".!?;,\n\r！？".contains($0) }
+        var requested = false
+        for raw in clauses {
+            let clause = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if retractedStandaloneDirective(clause) { return false }
+            let question = raw.endIndex < prose.endIndex && "?？".contains(prose[raw.endIndex])
+            var cursor = clause.startIndex
+            while cursor < clause.endIndex,
+                  let range = clause.range(of: singleFilePhrase, options: .regularExpression,
+                                           range: cursor..<clause.endIndex) {
+                let before = String(clause[..<range.lowerBound])
+                let after = String(clause[range.upperBound...])
+                if negatedStandalonePhrase(before: before, after: after) { return false }
+                if affirmativeStandalonePhrase(String(clause[range]), before: before,
+                                               after: after, question: question) { requested = true }
+                cursor = range.upperBound
+            }
+        }
+        return requested
+    }
+
+    private static let singleFilePhrase = #"(?i)\b(?:stand[ -]?alone|single[ -]file|self[ -]contained|one (?:html )?file|од(?:ин|ном|ним) (?:html[- ])?файл(?:е|ом)?|однофайлов\w*|самодостаточн\w* (?:html|файл)\w*)\b"#
+
+    /// - Input: one unquoted clause surrounding a recognized single-file phrase.
+    /// - Output: true when this occurrence explicitly rejects the format.
+    /// - What: negative action and format cues bind immediately to this phrase, not unrelated no-network constraints.
+    /// - Dependencies: Foundation regular expressions.
+    private static func negatedStandalonePhrase(before: String, after: String) -> Bool {
+        let englishAction = #"(?i)\b(?:do\s+not|don['’]t|never)\s+(?:create|make|build|write|generate|produce|deliver|save|provide|give|implement|keep|use|update|edit|append|change|modify|repair|fix|render|export|return|want|need)\b(?:\s+(?:it|this|that|a|an|the|any|as|in|to|into|another|new|single|code|project|app|application|solution|result|deliverable|final))*\s*$"#
+        let russianAction = #"(?i)\bне\s+(?:(?:надо|нужно|следует)\s+)?(?:создавай|создавать|сделай|сделать|делай|делать|пиши|писать|реализуй|реализовать|дели|сохраняй|сохранять|оставляй|оставлять|используй|использовать|делай|хочу)\b(?:\s+(?:это|его|её|в|как|отдельный|новый|результат|файл))*\s*$"#
+        let exclusion = #"(?i)\b(?:no|not|avoid|instead\s+of|without|не|нет|без)\b(?:\s+(?:a|an|the|any|in|as|в|как|нужно|надо|нужен|нужна|хочу|отдельный))*\s*$"#
+        let following = #"(?i)\b(?:(?:is|are|was|were)\s+not\s+(?:needed|required|wanted|allowed|necessary)|(?:isn['’]t|aren['’]t)\s+(?:needed|required|wanted|allowed|necessary)|not\s+(?:needed|required|wanted|allowed|necessary)|не\s+(?:нуж\w*|надо|нужно|требу\w*|подход\w*))\b"#
+        return [englishAction, russianAction, exclusion].contains { before.range(of: $0, options: .regularExpression) != nil }
+            || after.range(of: following, options: .regularExpression) != nil
+    }
+
+    /// - Input: matched format and visible prose on both sides of it.
+    /// - Output: true for a direct delivery instruction or literal format shorthand, not a question about the format.
+    /// - What: distinguish an authored requirement from discussion, reporting, examples or standalone app mode.
+    /// - Dependencies: standaloneArtifact, Foundation regular expressions and exact clause boundary.
+    private static func affirmativeStandalonePhrase(_ phrase: String, before: String, after: String, question: Bool) -> Bool {
+        guard standaloneArtifact(phrase, after: after) else { return false }
+        let discussion = #"(?i)\b(?:(?:plan|proposal|outline|explanation|definition|comparison|discussion|example|guide|report)\s+(?:to|for|of|about|on)|(?:to\s+)?(?:compare|explain|discuss|research|investigate|understand)|(?:план|описание|объяснение|пример|сравнение|руководство)\s+(?:для|по|о)|(?:обсудить|сравнить|исследовать|понять|объяснить|изучить))\b"#
+        guard before.range(of: discussion, options: .regularExpression) == nil else { return false }
+        let direct = #"(?i)^\s*(?:[-*•]\s+)?(?:(?:please|kindly|пожалуйста)\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:(?:please|kindly)\s+)?(?:create|make|build|write|generate|produce|deliver|save|provide|give|implement|keep|use|update|edit|append|change|modify|repair|fix|render|export|return|i\s+(?:want|need)|создай|сделай|напиши|реализуй|сгенерируй|выдай|сохрани|оставь|обнови|исправь|добавь|допиши|измени|подготовь|отдай|выпусти|нужно|надо|нужен|нужна|хочу|давай)\b"#
+        if before.range(of: direct, options: .regularExpression) != nil { return true }
+        guard !question else { return false }
+        let shorthand = #"(?i)^\s*(?:[-*•]\s+)?(?:(?:in|as|в|all\s+code\s+in|everything\s+in|весь\s+код\s+в|всё\s+в|все\s+в|format\s*:|delivery\s*:|формат\s*:|результат\s+в)\s*)?$"#
+        let artifact = #"(?i)^\s*(?:(?:html|htm|file|document|script|page|app|application|файл\w*|документ\w*|скрипт\w*|страниц\w*|приложени\w*)\s*)*(?::.*)?$"#
+        return before.range(of: shorthand, options: .regularExpression) != nil
+            && after.range(of: artifact, options: .regularExpression) != nil
+    }
+
+    /// - Input: the recognized single-file phrase and its immediate tail.
+    /// - Output: true for an explicit one-file phrase or an unambiguous standalone artifact.
+    /// - What: standalone mode, agent or app is not necessarily a single physical file.
+    /// - Dependencies: existing format vocabulary and Foundation regular expressions.
+    private static func standaloneArtifact(_ phrase: String, after: String) -> Bool {
+        let lower = phrase.lowercased()
+        guard lower.hasPrefix("stand") || lower.hasPrefix("self") else { return true }
+        let tail = after.trimmingCharacters(in: .whitespacesAndNewlines)
+        if tail.isEmpty { return true }
+        return tail.range(of: #"(?i)^(?:html|htm|file|document|script|page|файл\w*|html[- ]?файл\w*|документ\w*|скрипт\w*|страниц\w*)\b"#,
+                          options: .regularExpression) != nil
+    }
+
+    /// - Input: one visible prose clause, including a potential second thought.
+    /// - Output: true for a complete, explicit cancellation of the preceding request.
+    /// - What: retain cancellation rather than treating earlier positive wording as authority.
+    /// - Dependencies: fixed exact cancellation phrases.
+    private static func retractedStandaloneDirective(_ clause: String) -> Bool {
+        ["cancel that", "never mind", "don't do it", "don’t do it", "do not do it",
+         "отмени это", "не делай этого", "стоп", "stop"].contains(clause.lowercased())
     }
 
     /// Maximum physical lines for a source file.
