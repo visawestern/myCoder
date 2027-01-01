@@ -41,8 +41,8 @@ package final class PromptArchiveService: Sendable {
 
     /// - Input: нет.
     /// - Output: нет — заполняет `importFinished`/`importError` и пишет лог.
-    /// - What: импорт при старте (из фона); идемпотентен, повторные вызовы —
-    ///   no-op. Ошибка импорта запоминается, а не роняет приложение.
+    /// - What: импорт при старте (из фона); после успешного импорта повторные
+    ///   вызовы — no-op. Ошибка запоминается до успешного повтора.
     /// - Dependencies: `PromptArchiveBundle`, `PromptArchiveStore`,
     ///   bound workspace database and `importState`.
     package func preloadIfNeeded() {
@@ -55,6 +55,7 @@ package final class PromptArchiveService: Sendable {
                     return
                 }
                 let result = try PromptArchiveStore.importSnapshot(snapshot, into: connection)
+                state.error = nil
                 state.finished = true
                 switch result {
                 case .imported(let count):
