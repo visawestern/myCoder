@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderServices
 @testable import MyCoderServicesLogging
@@ -8,27 +9,40 @@ import Testing
 struct PlanWorkEvidenceTests {
     @Test func unchangedTaskIsAnError() throws {
         let tool = try executor()
-        defer { try? FileManager.default.removeItem(atPath: tool.projectRoot) }
+        defer { cleanup(tool) }
         _ = tool.todoWrite(todosJson: #"[{"id":"2","content":"Check UI","status":"pending"}]"#)
         #expect(tool.taskUpdate(id: "2", content: nil, status: "in_progress").hasPrefix("ok:"))
         #expect(tool.taskUpdate(id: "2", content: "Check UI", status: "in_progress").hasPrefix("error:"))
         #expect(tool.taskUpdate(id: "2", content: "Check UX", status: "in_progress").hasPrefix("ok:"))
     }
 
+    /// - Input: optional independent in-memory console.
+    /// - Output: one executor with exclusively owned project and explicit LSP home.
+    /// - What: use only runner-pinned fixture scratch; no ambient HOME or profile.
+    /// - Dependencies: TestDatabaseScratch and ToolRuntimeServices.
     private func executor(console: ChatConsole? = nil) throws -> ProjectWebToolExecutor {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let root = try TestDatabaseScratch.directory("plan-evidence")
         return ProjectWebToolExecutor(projectRoot: root.path, sessionId: UUID().uuidString, accessLevel: .fullAccess,
-                                      console: console)
+            homeDirectory: root, console: console,
+            services: ToolRuntimeServices(lsp: LSPManager(homeDirectory: root)))
+    }
+
+    /// - Input: exact executor created by the owned fixture above.
+    /// - Output: none; removes only its still-owned project directory.
+    /// - What: retire the specific fixture without an ambient path cleanup.
+    /// - Dependencies: TestDatabaseScratch cleanup checks.
+    private func cleanup(_ executor: ProjectWebToolExecutor) {
+        TestDatabaseScratch.cleanup(URL(fileURLWithPath: executor.projectRoot, isDirectory: true))
     }
 
     @Test("Повторное открытие в соседнем чате отменяет старое доказательство только этого пункта")
     func reopenedInAnotherChat() async throws {
         let first = try executor()
-        defer { try? FileManager.default.removeItem(atPath: first.projectRoot) }
+        defer { cleanup(first) }
         // Соседний чат того же приложения делит журнал доказательств (п. 3.4).
         let second = ProjectWebToolExecutor(projectRoot: first.projectRoot, sessionId: UUID().uuidString,
-                                            accessLevel: .fullAccess, services: first.services)
+            accessLevel: .fullAccess, homeDirectory: URL(fileURLWithPath: first.projectRoot, isDirectory: true),
+            services: first.services)
         let both = #"[{"id":"a","content":"Write Auth.swift","status":"in_progress"},{"id":"b","content":"Write Billing.swift","status":"in_progress"}]"#
         _ = first.todoWrite(todosJson: both)
         for file in ["Auth.swift", "Billing.swift"] {
@@ -51,7 +65,7 @@ struct PlanWorkEvidenceTests {
         // Своя консоль теста (книга, п. 3.4): общей консоли больше нет.
         let store = await GenerationLogStore()
         let exec = try executor(console: ChatConsole(store: store))
-        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        defer { cleanup(exec) }
         let write = WebToolCall(name: "write_file", arguments: ["path": "Auth.swift", "content": "struct Auth {}"])
         let first = #"{"id":"a","content":"Fix Auth.swift","status":"completed"}"#
         let second = #"{"id":"b","content":"Fix Billing.swift","status":"completed"}"#
@@ -83,7 +97,7 @@ struct PlanWorkEvidenceTests {
         // Своя консоль теста (книга, п. 3.4): общей консоли больше нет.
         let store = await GenerationLogStore()
         let exec = try executor(console: ChatConsole(store: store))
-        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        defer { cleanup(exec) }
         let session = try #require(exec.sessionId)
         let open = #"[{"id":"a","content":"Fix Auth.swift","status":"in_progress"},"#
             + #"{"id":"b","content":"Fix Billing.swift","status":"in_progress"}]"#
@@ -115,7 +129,7 @@ struct PlanWorkEvidenceTests {
     @Test("Одна операция не закрывает два дела, повторное открытие требует новой работы")
     func cannotReuseEvidence() async throws {
         let exec = try executor()
-        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        defer { cleanup(exec) }
         let first = exec.taskCreate(content: "Fix Auth.swift", status: "in_progress")
         let second = exec.taskCreate(content: "Fix Billing.swift", status: "in_progress")
         let a = String(first.split(separator: " ")[3])
@@ -130,7 +144,7 @@ struct PlanWorkEvidenceTests {
     @Test("Запрос скриншота сам по себе не доказывает браузерную проверку")
     func missingScreenshot() async throws {
         let exec = try executor()
-        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        defer { cleanup(exec) }
         let created = exec.taskCreate(content: "Browser verification", status: "in_progress")
         let id = String(created.split(separator: " ")[3])
         let result = await exec.execute(WebToolCall(name: "browser_fetch", arguments: [
@@ -143,7 +157,7 @@ struct PlanWorkEvidenceTests {
     @Test("Недопустимые id и смена формулировки не открывают обход")
     func preventsIdentityReuse() async throws {
         let exec = try executor()
-        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        defer { cleanup(exec) }
         let item = #"{"id":"1","content":"Write a.txt","status":"in_progress"}"#
         #expect(exec.todoWrite(todosJson: "[\(item),\(item)]").hasPrefix("error:"))
         _ = exec.todoWrite(todosJson: "[\(item)]")
@@ -154,7 +168,7 @@ struct PlanWorkEvidenceTests {
     @Test("Одновременные добавления задач не затирают друг друга")
     func concurrentTasks() async throws {
         let exec = try executor()
-        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        defer { cleanup(exec) }
         await withTaskGroup(of: String.self) { group in
             for index in 0..<10 {
                 group.addTask { exec.taskCreate(content: "Write \(index).txt", status: "in_progress") }
@@ -167,7 +181,7 @@ struct PlanWorkEvidenceTests {
     @Test("Два todo_write с одним снимком сохраняют независимые изменения и добавления")
     func concurrentReplacements() async throws {
         let exec = try executor()
-        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        defer { cleanup(exec) }
         let a = #"{"id":"a","content":"Write a.txt","status":"pending"}"#
         let b = #"{"id":"b","content":"Write b.txt","status":"pending"}"#
         let activeA = a.replacingOccurrences(of: "pending", with: "in_progress")
@@ -196,7 +210,7 @@ struct PlanWorkEvidenceTests {
         // Своя консоль теста (книга, п. 3.4): общей консоли больше нет.
         let store = await GenerationLogStore()
         var exec = try executor(console: ChatConsole(store: store))
-        defer { try? FileManager.default.removeItem(atPath: exec.projectRoot) }
+        defer { cleanup(exec) }
         let item = #"{"id":"web","content":"Browser verification","status":"in_progress"}"#
         _ = exec.todoWrite(todosJson: "[\(item)]")
         let close = WebToolCall(name: "task_update", arguments: ["id": "web", "status": "completed"])
