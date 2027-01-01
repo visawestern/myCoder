@@ -27,12 +27,14 @@ struct ExpectedStrategyTypedProposalTests {
         let provider: String
         let objection: String
 
-        init(project: URL, withBase: Bool) throws {
+        init(project: URL, withBase: Bool, explicitText: Bool = false,
+             originalSource: OriginalStrategyReplanSource? = nil, idleOriginal: Bool = false) throws {
             let projectRoot = ChatSession.normalizedPath(project.path)
             let session = "synthetic-strategy-parent"
             let modelID = "strategy-fixture-model"
             let providerID = "strategy-fixture-provider"
-            let authored = "Why start from scratch instead of reuse? EXPECTED_STRATEGY_FIXTURE"
+            let authored = explicitText ? "пересмотри и скорректируй план"
+                : "Why start from scratch instead of reuse? EXPECTED_STRATEGY_FIXTURE"
             let manager = DatabaseManager.createInMemory()
             try #require(manager.isInMemory && manager.dbPath == ":memory:")
             try manager.insertProject(id: projectRoot, name: "Synthetic", path: projectRoot)
@@ -61,11 +63,24 @@ struct ExpectedStrategyTypedProposalTests {
             let bridge = DatabaseBridge(db: manager, projectHomeDirectory: project)
             let taskStore = ExpectedTaskStore(bridge: bridge, markInterrupted: false)
             let expected = ExpectedTask(sessionID: session, text: authored)
-            taskStore.add(expected)
             let scope = try manager.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: projectRoot,
                 expectedGeneration: generation)
             let persisted = try manager.captureComposerLaunchStorage(scope: scope, workspaceRoot: nil,
                 expectedGeneration: generation)
+            let original: OriginalStrategyReplanCapture?
+            if let originalSource {
+                original = try OriginalStrategyReplanCapture.capture(source: originalSource, plainRequest: true,
+                    task: expected, database: bridge, scope: scope, persisted: persisted)
+            } else {
+                original = nil
+            }
+            if let original {
+                let admitted = taskStore.addPreparedOriginalStrategyReplan(expected, capture: original)
+                try #require(admitted)
+            } else {
+                try #require(!idleOriginal)
+                taskStore.add(expected)
+            }
             let route = try #require(try manager.expectedTaskOwnerRoute(scope: scope, taskID: expected.id,
                 authoredText: expected.text, status: .pending))
             self.root = projectRoot
@@ -91,7 +106,7 @@ struct ExpectedStrategyTypedProposalTests {
             let endpoint = try #require(URL(string: "https://strategy-capture.invalid/v1"))
             var context = SubagentRunner.Context(parentSessionID: parent, projectKey: root, directory: root,
                 projectRoot: root, transport: .openAICompatible(baseURL: endpoint, apiKey: "", model: model),
-                allowedTools: [])
+                allowedTools: [], toolServices: ToolRuntimeServices(lsp: LSPManager(homeDirectory: URL(fileURLWithPath: root))))
             context.requestDatabase = bridge
             context.expectedTaskChildOwner = owner
             let storage = db, original = owner, taskStore = tasks
@@ -194,6 +209,228 @@ struct ExpectedStrategyTypedProposalTests {
         let nodes = try f.plan.nodes(revisionID: base.id)
         #expect(nodes.count == 1 && nodes.first?.externalKey == "N1")
         #expect(nodes.first?.status == (scenario == .changedBase ? "done" : "pending"))
+        try assertReviewedPresentation(f, task: task, digest: digest, isVerified: verifiedProposal)
+    }
+
+    enum OriginalAcceptanceScenario: CaseIterable, Equatable, Sendable {
+        case authorized, authorizedIdle, why, generated, queuedOrAPI, wrongClaim, revokedFinalGate, retiredAtGate, wrongDigest, changedBase
+
+        var source: OriginalStrategyReplanSource {
+            switch self {
+            case .generated: return .generated
+            case .queuedOrAPI: return .queuedOrAPI
+            default: return .directComposerHuman
+            }
+        }
+
+        var wire: Scenario {
+            switch self {
+            case .wrongDigest: return .wrongDigest
+            case .changedBase: return .changedBase
+            default: return .verified
+            }
+        }
+    }
+
+    @Test("Actual independent worker + verifier commits only under original explicit same assessment command",
+          arguments: OriginalAcceptanceScenario.allCases)
+    func actualOriginalAcceptance(scenario: OriginalAcceptanceScenario) async throws {
+        try #require(TestRunDetector.isRunningTests && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1")
+        let log = try #require(AppLog.scopedTestLogDestination)
+        let scratch = log.deletingLastPathComponent().deletingLastPathComponent()
+        let expectedDefault = scratch.appendingPathComponent("mycoder-tests/default-home").standardizedFileURL
+        try #require(WebToolProtocolEmulator.resolvedPath(ProjectDatabaseManager.defaultHomeDirectory.path)
+            == WebToolProtocolEmulator.resolvedPath(expectedDefault.path))
+        let project = scratch.appendingPathComponent("strategy-original-accept-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer {
+            do { try FileManager.default.removeItem(at: project) }
+            catch { Issue.record("Owned fixture cleanup failed: \(error)") }
+        }
+        let f = try Fixture(project: project, withBase: true,
+            explicitText: scenario != .why, originalSource: scenario.source, idleOriginal: scenario == .authorizedIdle)
+        defer { f.db.disconnectForReset() }
+        if scenario == .authorizedIdle {
+            #expect(ExpectedTaskIntakeLogic.shouldAdmitIdleOriginalStrategy(source: .directComposerHuman, loading: false,
+                plain: true, queuedEdit: false, hasAttachments: false, mode: .orchestrator, agentMode: .build, text: f.task.text))
+            let idle = Self.idleSnapshot(session: f.parent, tasks: f.tasks.tasks(for: f.parent))
+            let proposal = IntakeProposal(disposition: .inline, reason: "Model offered inline", targetFiles: [], gateCommit: true)
+            let admitted = OrchestratorIntakeLogic.clamp(proposal, taskText: f.task.text, snapshot: idle, projectRoot: f.root)
+            #expect(admitted.disposition == .parallel && admitted.parallelPrompt != nil)
+        }
+        let claim = try #require(f.tasks.claimAssessment(f.task, owner: f.owner))
+        defer { f.tasks.finishAssessment(f.task.id, claim: claim) }
+        // The real assessment lane stores this intermediate deferred/parallel image before dispatch.
+        let assessing = try #require(f.tasks.task(id: f.task.id))
+        let deferred = f.tasks.update(id: f.task.id, sessionID: f.parent, expected: assessing, owner: f.owner) {
+            _ = ExpectedTaskStatusLogic.transition(&$0, to: .deferred)
+            $0.disposition = .parallel
+        }
+        try #require(deferred)
+        let changeBase: (@MainActor @Sendable () throws -> Void)?
+        if scenario == .changedBase { changeBase = { @MainActor in try f.changeOriginalPlan() } }
+        else { changeBase = nil }
+        let wire = try Wire(scenario: scenario.wire, beforeFirstReply: changeBase)
+        let search = SearchWire()
+        let dispatcher = ExpectedTaskDispatcher(store: f.tasks)
+        let assignment = OrchestratorWorkOrder.compose(f.objection, plan: nil, priorRequirements: "Preserve original plan")
+        let context = try f.context(wire, search: search)
+        let authorization: DirectRequestDispatch.Authorization = {
+            guard let done = f.tasks.task(id: f.task.id), done.status == .done,
+                  f.tasks.ownsAssessment(f.task.id, claim: claim),
+                  f.tasks.isCommittedCurrent(done, owner: f.owner)
+            else { throw CancellationError() }
+            if scenario == .revokedFinalGate { throw CancellationError() }
+            // Returning from a callback cannot substitute a retired original assessment.
+            if scenario == .retiredAtGate { f.tasks.finishAssessment(f.task.id, claim: claim) }
+        }
+        let handle = try #require(dispatcher.enqueue(taskID: f.task.id, sessionID: f.parent,
+            context: context, prompt: assignment,
+            originalAssessmentClaim: scenario == .wrongClaim ? UUID() : claim,
+            originalAcceptanceAuthorization: authorization))
+        await handle.value
+        let posts = await wire.bodies
+        let queries = await search.queries
+        #expect(posts.count == 4)
+        #expect(queries == [Wire.firstQuery, Wire.secondQuery])
+        let task = try #require(f.tasks.task(id: f.task.id))
+        let verified = ![.wrongDigest, .changedBase].contains(scenario)
+        #expect(task.status == (verified ? .done : .failed))
+        let history = try f.plan.history(projectID: f.root)
+        let proposals = history.filter { $0.action == "strategy_plan_proposed" }
+        let accepted = history.filter { $0.action == "strategy_plan_accepted" }
+        #expect(proposals.count == (verified ? 1 : 0))
+        let applies = scenario == .authorized || scenario == .authorizedIdle
+        #expect(accepted.count == (applies ? 1 : 0))
+        let revisions = try f.plan.revisions(projectID: f.root)
+        let base = try #require(f.baseRevision)
+        #expect(revisions.count == (applies ? 2 : 1))
+        let savedOld = try f.plan.nodes(revisionID: base.id)
+        #expect(savedOld.map(\.externalKey) == ["N1"])
+        #expect(savedOld.first?.status == (scenario == .changedBase ? "done" : "pending"))
+        let publication = f.tasks.reviewedPlanAcceptance(for: f.parent)
+        #expect(f.tasks.reviewedPlanAcceptance(for: "foreign-sibling") == nil)
+        guard applies else {
+            #expect(publication == nil)
+            #expect(f.tasks.reviewedPlanPresentationEpoch(for: f.parent) == nil)
+            return
+        }
+        let published = try #require(publication)
+        let revision = try #require(revisions.last)
+        let proposal = try #require(proposals.first)
+        let event = try #require(accepted.first)
+        #expect(published.receipt.proposalID == proposal.id)
+        #expect(published.receipt.revisionID == revision.id && published.receipt.version == revision.version)
+        #expect(f.tasks.reviewedPlanPresentationEpoch(for: f.parent) == published.epoch)
+        #expect(published.owner.scope.owner == f.owner.scope.owner)
+        #expect(revision.version == base.version + 1 && revision.parentRevisionID == base.id)
+        let payload = try #require(event.payloadJSON)
+        let encoded = try #require(try JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+        #expect(encoded["authorizationKind"] as? String == "original_expected_task")
+        #expect(encoded["humanID"] as? String == f.task.id.uuidString)
+        #expect(event.actor == "user" && event.entityID == revision.id)
+        let nodes = try f.plan.nodes(revisionID: revision.id)
+        let original = try #require(nodes.first { $0.externalKey == "N1" })
+        let prerequisite = try #require(nodes.first { $0.externalKey == "CHECK" })
+        #expect(nodes.count == 2 && original.title == "Original task" && original.status == "pending")
+        #expect(prerequisite.sortOrder < original.sortOrder)
+        let edges = try f.plan.edges(revisionID: revision.id)
+        #expect(edges.count == 1 && edges.first?.fromNodeID == original.id && edges.first?.toNodeID == prerequisite.id)
+        // No separate later confirmation user message is fabricated by the host.
+        let connection = try #require(f.db.db)
+        let count = try connection.scalar("SELECT count(*) FROM main.messages WHERE session_id=? AND role='user'", f.parent) as? Int64
+        #expect(count == 0)
+        let reviewed = try f.db.readReviewedStrategyPlanProposals(scope: f.owner.scope)
+        let acceptedPlan = try #require(reviewed.acceptedPlan)
+        #expect(acceptedPlan.matches(published.receipt))
+        let shownOriginal = try #require(acceptedPlan.nodes.first { $0.key == "N1" })
+        let shownPrerequisite = try #require(acceptedPlan.nodes.first { $0.key == "CHECK" })
+        #expect(acceptedPlan.nodes.count == 2 && shownOriginal.dependsOn == ["CHECK"])
+        #expect(shownPrerequisite.title == prerequisite.title && shownPrerequisite.status == prerequisite.status)
+        #expect(shownOriginal.status == original.status && shownOriginal.title == original.title)
+    }
+
+    @Test("Idle explicit admission does not intercept ordinary, Point, queued, generated, API, plan or mere question")
+    func idleAdmissionOnly() {
+        let command = "пересмотри и скорректируй план"
+        func admits(source: OriginalStrategyReplanSource = .directComposerHuman, loading: Bool = false,
+                    plain: Bool = true, queued: Bool = false, attachments: Bool = false,
+                    mode: ContextMode = .orchestrator, agent: AgentMode = .build, text: String = command) -> Bool {
+            ExpectedTaskIntakeLogic.shouldAdmitIdleOriginalStrategy(source: source, loading: loading,
+                plain: plain, queuedEdit: queued, hasAttachments: attachments, mode: mode, agentMode: agent, text: text)
+        }
+        #expect(admits())
+        #expect(!admits(source: .generated))
+        #expect(!admits(source: .queuedOrAPI))
+        #expect(!admits(loading: true))
+        #expect(!admits(plain: false))
+        #expect(!admits(queued: true))
+        #expect(!admits(attachments: true))
+        #expect(!admits(mode: .normal))
+        #expect(!admits(mode: .pointContext))
+        #expect(!admits(agent: .plan))
+        #expect(!admits(text: "Почему не поискал готовый проект?"))
+        #expect(!admits(text: "если нужно пересмотри и скорректируй план"))
+        let idle = Self.idleSnapshot(session: "synthetic", tasks: [])
+        let proposed = IntakeProposal(disposition: .parallel, reason: "Model offered parallel", targetFiles: [], gateCommit: true)
+        let ordinary = OrchestratorIntakeLogic.clamp(proposed, taskText: "Why not reuse an existing template?",
+            snapshot: idle, projectRoot: "/synthetic")
+        #expect(ordinary.disposition == .inline)
+        var revision = ExpectedTask(sessionID: "synthetic", text: command)
+        revision.deferTrigger = .afterMainTurn
+        #expect(!OrchestratorIntakeLogic.shouldExecuteNow(revision, snapshot: idle))
+        var unrelated = ExpectedTask(sessionID: "synthetic", text: "Read existing files")
+        unrelated.deferTrigger = .afterMainTurn
+        #expect(OrchestratorIntakeLogic.shouldExecuteNow(unrelated, snapshot: idle))
+    }
+
+    private static func idleSnapshot(session: String, tasks: [ExpectedTask]) -> ChatWorkSnapshot {
+        .init(sessionID: session, isLoading: false, stage: .research, filesTouchedThisTurn: [],
+              pendingApprovals: [], runningSubagents: [], expectedTasks: tasks, gitDirtyFiles: [])
+    }
+
+    private func assertReviewedPresentation(_ f: Fixture, task: ExpectedTask, digest: String, isVerified: Bool) throws {
+        let scope = f.owner.scope
+        let history = try f.plan.history(projectID: f.root).map(\.id)
+        let snapshot = try f.db.readReviewedStrategyPlanProposals(scope: scope)
+        #expect(snapshot.owner == scope.owner && snapshot.storage == scope.storage)
+        #expect(!snapshot.hasOlderCandidates)
+        #expect(snapshot.proposals.count == (isVerified ? 1 : 0))
+        #expect(try f.plan.history(projectID: f.root).map(\.id) == history)
+        guard isVerified else { return }
+        let proposal = try #require(snapshot.proposals.first)
+        #expect(proposal.status == .currentBase && proposal.candidateDigest == digest)
+        let base = try #require(f.baseRevision)
+        #expect(proposal.baseRevisionID == base.id && proposal.baseVersion == base.version)
+        #expect(proposal.workerID == task.childSessionID && proposal.verifierID == task.verifySessionID)
+        #expect(try StrategyPlanCandidateProof.canonicalJSON(proposal.change)
+            == StrategyPlanCandidateProof.canonicalJSON(Wire.change(invalid: false)))
+        try assertPresentationRetirement(f, proposal: proposal)
+    }
+
+    private func assertPresentationRetirement(_ f: Fixture, proposal: ReviewedStrategyPlanProposal) throws {
+        let scope = f.owner.scope
+        let sibling = "synthetic-strategy-sibling"
+        try f.db.insertSession(id: sibling, projectId: f.root, title: "Sibling", directory: f.root)
+        let siblingScope = try f.db.readOrdinaryHistoryScope(sessionID: sibling, expectedDirectory: f.root,
+            expectedGeneration: scope.storage.generation)
+        #expect(try f.db.readReviewedStrategyPlanProposals(scope: siblingScope).proposals.isEmpty)
+        try f.changeOriginalPlan()
+        let changed = try f.db.readReviewedStrategyPlanProposals(scope: scope)
+        let historical = try #require(changed.proposals.first)
+        #expect(historical.id == proposal.id && historical.status == .historicalBase)
+        #expect(changed.proposals.count == 1)
+        _ = try f.plan.appendRevision(projectID: f.root, contentMarkdown: "New incomplete plan",
+            summary: nil, source: "planner", parentRevisionID: proposal.baseRevisionID, createdAt: 102)
+        let incomplete = try f.db.readReviewedStrategyPlanProposals(scope: scope)
+        #expect(incomplete.proposals.count == 1 && incomplete.proposals.first?.status == .historicalBase)
+        let connection = try #require(f.db.db)
+        try connection.run("UPDATE main.sessions SET subagent_status='running' WHERE id=? COLLATE BINARY", proposal.verifierID)
+        try connection.run("UPDATE main.sessions SET subagent_status='done' WHERE id=? COLLATE BINARY", proposal.verifierID)
+        #expect(try f.db.readReviewedStrategyPlanProposals(scope: scope).proposals.isEmpty)
+        #expect(try f.plan.revisions(projectID: f.root).count == 2)
+        #expect(try f.plan.history(projectID: f.root).allSatisfy { $0.action != "strategy_plan_accepted" })
     }
 
     @Test("Exact consecutive plaintext digest footer, not indented code or an unfinished quote")

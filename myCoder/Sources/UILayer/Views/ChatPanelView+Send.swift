@@ -133,7 +133,9 @@ extension ChatPanelView {
     /// - Output: нет.
     /// - What: проверяет доступ, валидирует ввод и запускает отправку в выбранный маршрут.
     /// - Dependencies: `SubagentChatAccessLogic`, `L.t`, `messageText`, `attachmentStore`.
-    package func sendMessage() { _ = sendMessageWithAdmission(origin: .composerHuman) }
+    package func sendMessage() {
+        _ = ComposerHumanSendAdmission.submit { origin in sendMessageWithAdmission(origin: origin) }
+    }
 
     /// - Input: this exact composer and root-bound target.
     /// - Output: whether the synchronous host accepted, held or refused the input.
@@ -274,6 +276,13 @@ extension ChatPanelView {
         }
         
         let wasLoading = appState.isLoading
+        if ExpectedTaskIntakeLogic.shouldAdmitIdleOriginalStrategy(
+            source: origin == .composerHuman ? .directComposerHuman : .queuedOrAPI,
+            loading: wasLoading, plain: isPlainComposerRequest, queuedEdit: composerHoldsQueuedMessage,
+            hasAttachments: !attachmentStore.attachedFiles.isEmpty || !attachmentStore.attachedImages.isEmpty,
+            mode: appState.effectiveContextMode, agentMode: appState.agentMode, text: messageText) {
+            return sendIdleOriginalStrategyReplan(targetSessionID: targetSessionID)
+        }
         let environment = appState.environment
         let predecessor: OrdinaryStoredHistoryScope?
         let reservation: UUID?
@@ -305,24 +314,28 @@ extension ChatPanelView {
         let serveOrchestrator = LegacyServeOrchestratorIntake.capture(view: self, origin: origin,
             wasLoading: wasLoading, plainRequest: isPlainComposerRequest, predecessor: predecessor,
             sessionID: targetSessionID, reservation: reservation, prompt: text, files: files, images: images)
+        // Capture the actual directive and original human consent before clearing or restoring drafts.
+        let expectedDirective = ExpectedTaskIntakeLogic.shouldCreateExpectedTask(
+            isLoading: wasLoading, mode: appState.effectiveContextMode)
+            ? ExpectedTask(sessionID: targetSessionID ?? "", text: text, files: files, images: images) : nil
+        let originalStrategyReplan = expectedDirective.flatMap {
+            captureOriginalStrategyReplan(task: $0, origin: origin, plainRequest: isPlainComposerRequest)
+        }
+        if let task = expectedDirective, ExpectedTaskIntakeLogic.isOriginalStrategyRequest(
+            source: origin == .composerHuman ? .directComposerHuman : .queuedOrAPI,
+            plain: isPlainComposerRequest, queuedEdit: composerHoldsQueuedMessage,
+            hasAttachments: !files.isEmpty || !images.isEmpty, mode: appState.effectiveContextMode,
+            agentMode: appState.agentMode, text: text) {
+            return admitPreparedOriginalStrategyReplan(task: task, captured: originalStrategyReplan)
+        }
         if wasLoading {
             pointGuidePreferenceOverride = nil
             messageText = ""
             clearDraft()
             attachmentStore.clear()
             restoreStashedDraftIfNeeded()
-            let sessionID = messageStore.currentSessionID ?? appState.selectedSession?.id ?? ""
-            if ExpectedTaskIntakeLogic.shouldCreateExpectedTask(
-                isLoading: true, mode: appState.effectiveContextMode) {
-                // Orchestrator mode: the directive becomes an expected task
-                // that is assessed against the running turn instead of a
-                // blind queue entry (the orchestrator decides when/how it runs).
-                let task = ExpectedTask(
-                    sessionID: sessionID,
-                    text: text,
-                    files: files,
-                    images: images
-                )
+            if let task = expectedDirective {
+                // Orchestrator mode: assess the original captured directive instead of a blind queue entry.
                 appState.environment.expectedTasks.add(task)
                 assessExpectedTask(task)
                 return .accepted

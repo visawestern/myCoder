@@ -150,7 +150,8 @@ package final class ExpectedTaskDispatcher: ObservableObject {
     package func enqueue(taskID: UUID,
                  sessionID: String,
                  context: SubagentRunner.Context,
-                 prompt: String) -> Task<Void, Never>? {
+                 prompt: String, originalAssessmentClaim: UUID? = nil,
+                 originalAcceptanceAuthorization: DirectRequestDispatch.Authorization? = nil) -> Task<Void, Never>? {
         if let existing = running[taskID] { return existing }
         // Per-chat cap: leave the directive deferred instead of piling up.
         let active = store.tasks(for: sessionID).filter {
@@ -166,7 +167,9 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         let handle = Task { [weak self] in
             await gate.acquire()
             if let self, !Task.isCancelled {
-                await self.run(task: admitted, context: context, prompt: prompt)
+                await self.run(task: admitted, context: context, prompt: prompt,
+                    originalAssessmentClaim: originalAssessmentClaim,
+                    originalAcceptanceAuthorization: originalAcceptanceAuthorization)
             }
             await gate.release()
             self?.running[taskID] = nil
@@ -249,7 +252,8 @@ package final class ExpectedTaskDispatcher: ObservableObject {
     /// - Output: none; every externally visible status is verified persisted first.
     /// - What: preserve the pre-await task image; a stale callback or refused write never publishes green.
     /// - Dependencies: exact task CAS, original owner and worker verification.
-    private func run(task: ExpectedTask, context: SubagentRunner.Context, prompt: String) async {
+    private func run(task: ExpectedTask, context: SubagentRunner.Context, prompt: String,
+        originalAssessmentClaim: UUID?, originalAcceptanceAuthorization: DirectRequestDispatch.Authorization?) async {
         let taskID = task.id, sessionID = task.sessionID, owner = context.expectedTaskChildOwner
         guard [.pending, .deferred, .assessing].contains(task.status),
               !isNowTerminal(taskID: taskID, sessionID: sessionID),
@@ -267,7 +271,8 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         guard admitsExpectedParent(context, task: runningTask) else { return }
         // A strategy objection is local history, not its model-facing role.
         let research = OrchestratorWorkOrder.challengesApproach(task.text)
-        let planEvidence = research ? ExpectedStrategyPlanCapture.prepare(task: runningTask, context: context, store: store) : nil
+        let planEvidence = research ? ExpectedStrategyPlanCapture.prepare(task: runningTask, context: context, store: store,
+            originalAssessmentClaim: originalAssessmentClaim, originalAcceptanceAuthorization: originalAcceptanceAuthorization) : nil
         let workerContext = research ? store.strategyResearchContext(task: task, context: context) : context
         let workerInput = planEvidence?.capturing(workerContext, phase: .worker) ?? workerContext
         let workerPrompt = planEvidence?.workerPrompt(prompt) ?? prompt
@@ -348,14 +353,21 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         switch verdict {
         case .pass:
             guard let committed = currentTask(taskID: taskID, sessionID: sessionID, status: .done) else { return }
-            // Store evidence-only history against the original base before an outward callback.
-            // This never revises the graph or accepts a model's proposed changes.
-            let proposalSaved = planEvidence?.recordIfVerified(task: committed, worker: outcome, verifier: verification,
-                candidate: candidate) ?? false
+            // Independent typed evidence never grants its own mutation. Only the separately captured
+            // original explicit human revision command can authorize the checked graph transaction.
+            let settlement = planEvidence?.recordIfVerified(task: committed, worker: outcome, verifier: verification,
+                candidate: candidate, store: store) ?? .noProposal
+            if case .accepted(let receipt) = settlement, let owner {
+                store.publishReviewedPlanAcceptance(receipt, task: committed, owner: owner)
+            }
+            // Published acceptance can synchronously reenter/reset the owner before the next notice.
+            guard store.isCommittedCurrent(committed, owner: owner) else { return }
             noteSink?(sessionID, "✅ Parallel sub-agent finished and verified: \(title).")
             if research, store.isCommittedCurrent(committed, owner: owner) {
                 let summary: String
-                if proposalSaved {
+                if case .accepted(let receipt) = settlement {
+                    summary = "Independent comparison and typed plan verified. Original requested plan revision applied (version \(receipt.version))."
+                } else if case .proposed = settlement {
                     summary = "Independent comparison checked. Typed plan proposal saved for review; active plan unchanged."
                 } else if case .valid = candidate {
                     summary = "Independent comparison checked. Typed plan proposal could not be saved; active plan unchanged."

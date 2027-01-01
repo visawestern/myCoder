@@ -256,8 +256,53 @@ struct StrategyPlanAcceptanceTests {
         }
     }
 
+    @Test("Original exact retained typed acceptance is idempotent without fabricating a later confirmation")
+    func originalAcceptanceReplay() throws {
+        try withFixture(originalCommand: true) { f in
+            let proposal = try f.typedProposal()
+            let accepted = try f.db.commitOriginalStrategyPlanAcceptance(proposal: proposal)
+            let replay = try f.db.commitOriginalStrategyPlanAcceptance(proposal: proposal)
+            #expect(!accepted.alreadyCommitted && replay.alreadyCommitted)
+            #expect(replay.proposalID == accepted.proposalID && replay.revisionID == accepted.revisionID)
+            #expect(replay.version == accepted.version && accepted.version == f.revision.version + 1)
+            #expect(try f.store.revisions(projectID: f.root).count == 2)
+            let history = try f.store.history(projectID: f.root)
+            #expect(history.filter { $0.action == "strategy_plan_accepted" }.count == 1)
+            #expect(throws: StrategyPlanError.notConfirmed) {
+                try f.db.commitStrategyPlanAcceptance(proposal: proposal, confirmationHumanID: "missing")
+            }
+            try f.assertBase()
+        }
+    }
+
+    @Test("Original exact typed acceptance rolls back graph and journal after injected accepted-history rewrite")
+    func originalAcceptanceRollback() throws {
+        try withFixture(fault: .historyRewritten, originalCommand: true) { f in
+            let proposal = try f.typedProposal()
+            #expect(throws: (any Error).self) {
+                try f.db.commitOriginalStrategyPlanAcceptance(proposal: proposal)
+            }
+            try f.assertNotApplied()
+            try f.assertBase()
+        }
+    }
+
+    @Test("A genuine independently digest-verified ordinary why proposal has no original acceptance authority")
+    func originalAcceptanceRequiresCapturedCommand() throws {
+        let digest = try StrategyPlanCandidateProof.digest(Self.change)
+        let typedVerdict = "STRATEGY_PLAN_CHANGE_SHA256: " + digest + "\nVERDICT: PASS"
+        try withFixture(verdict: typedVerdict) { f in
+            let proposal = try f.typedProposal()
+            #expect(throws: StrategyPlanError.notConfirmed) {
+                try f.db.commitOriginalStrategyPlanAcceptance(proposal: proposal)
+            }
+            try f.assertNotApplied()
+            try f.assertBase()
+        }
+    }
+
     private func withFixture(fault: Fault? = nil, verdict: String = "VERDICT: PASS",
-                             pendingKey: String = "T2", body: (Fixture) throws -> Void) throws {
+                             pendingKey: String = "T2", originalCommand: Bool = false, body: (Fixture) throws -> Void) throws {
         try #require(TestRunDetector.isRunningTests && ProcessInfo.processInfo.environment["MIMO_TEST_MODE"] == "1")
         let log = try #require(AppLog.scopedTestLogDestination)
         let scratch = log.deletingLastPathComponent().deletingLastPathComponent()
@@ -270,7 +315,8 @@ struct StrategyPlanAcceptanceTests {
         let db = DatabaseManager.createInMemory()
         defer { db.disconnectForReset() }
         try #require(db.isInMemory && db.dbPath == ":memory:")
-        try body(Fixture(db: db, directory: directory, fault: fault, verdict: verdict, pendingKey: pendingKey))
+        try body(Fixture(db: db, directory: directory, fault: fault, verdict: verdict, pendingKey: pendingKey,
+            originalCommand: originalCommand))
     }
 
     @MainActor private struct Fixture {
@@ -291,9 +337,17 @@ struct StrategyPlanAcceptanceTests {
         let verifier: ExpectedTaskChildTerminalReceipt
         let verdict: String
 
-        init(db: DatabaseManager, directory: URL, fault: Fault?, verdict: String, pendingKey: String) throws {
+        init(db: DatabaseManager, directory: URL, fault: Fault?, verdict: String, pendingKey: String,
+             originalCommand: Bool) throws {
             self.db = db
-            self.verdict = verdict
+            let actualVerdict: String
+            if originalCommand {
+                actualVerdict = "STRATEGY_PLAN_CHANGE_SHA256: " + (try StrategyPlanCandidateProof.digest(StrategyPlanAcceptanceTests.change))
+                    + "\nVERDICT: PASS"
+            } else {
+                actualVerdict = verdict
+            }
+            self.verdict = actualVerdict
             let root = ChatSession.normalizedPath(directory.path)
             self.root = root
             bridge = DatabaseBridge(db: db, projectHomeDirectory: directory)
@@ -356,20 +410,40 @@ struct StrategyPlanAcceptanceTests {
                 }
             }
             let scope = try db.readOrdinaryHistoryScope(sessionID: session, expectedDirectory: root, expectedGeneration: generation)
-            var task = ExpectedTask(sessionID: session, text: "Why start from scratch instead of adapting an existing project?")
-            try db.insertExpectedTask(task)
+            var task = ExpectedTask(sessionID: session, text: originalCommand ? "пересмотри и скорректируй план"
+                : "Why start from scratch instead of adapting an existing project?")
             let persisted = try db.captureComposerLaunchStorage(scope: scope, workspaceRoot: nil, expectedGeneration: generation)
+            let registry = OriginalStrategyReplanConsentRegistry()
+            if originalCommand {
+                let capture = try #require(try OriginalStrategyReplanCapture.capture(source: .directComposerHuman,
+                    plainRequest: true, task: task, database: bridge, scope: scope, persisted: persisted))
+                let inserted = registry.insertAndRegister(capture, task: task, database: bridge)
+                try #require(inserted)
+            } else {
+                try db.insertExpectedTask(task)
+            }
             let capturedRoute = try db.expectedTaskOwnerRoute(scope: scope, taskID: task.id,
                 authoredText: task.text, status: .pending)
             let route = try #require(capturedRoute)
             let owner = ExpectedTaskChildOwner(scope: scope, persisted: persisted, taskID: task.id, authoredText: task.text,
                 createdAtSeconds: Int64(task.createdAt.timeIntervalSince1970), route: route)
-            base = try db.captureStrategyPlanBase(owner: owner, task: task)
+            let priorBase: StrategyPlanBaseReceipt?
+            if originalCommand {
+                priorBase = nil
+            } else {
+                priorBase = try db.captureStrategyPlanBase(owner: owner, task: task)
+            }
             let original = task
             _ = ExpectedTaskStatusLogic.transition(&task, to: .assessing)
             _ = ExpectedTaskStatusLogic.transition(&task, to: .runningParallel)
             let workerStarted = try db.compareAndUpdateExpectedTask(expected: original, replacement: task, owner: owner)
             try #require(workerStarted)
+            if originalCommand {
+                let consent = try #require(registry.consume(task: task, owner: owner, database: bridge))
+                base = try db.captureStrategyPlanBase(owner: owner, task: task, originalConsent: consent.witness)
+            } else {
+                base = try #require(priorBase)
+            }
             let (child, workerChild) = try db.createExpectedTaskChild(owner: owner, title: "worker", assignment: "Evaluate sources read-only")
             let reply = try db.appendExpectedTaskChildReply(StrategyPlanAcceptanceTests.report, child: workerChild)
             worker = try db.settleExpectedTaskChild(workerChild, failed: false, reply: reply)
@@ -379,7 +453,7 @@ struct StrategyPlanAcceptanceTests {
             let workerSettled = try db.compareAndUpdateExpectedTask(expected: running, replacement: task, owner: owner)
             try #require(workerSettled)
             let (checked, verifierChild) = try db.createExpectedTaskChild(owner: owner, title: "verifier", assignment: "Independently verify")
-            let verified = try db.appendExpectedTaskChildReply(verdict, child: verifierChild)
+            let verified = try db.appendExpectedTaskChildReply(actualVerdict, child: verifierChild)
             verifier = try db.settleExpectedTaskChild(verifierChild, failed: false, reply: verified)
             let verifying = task
             _ = ExpectedTaskStatusLogic.transition(&task, to: .done)
@@ -394,6 +468,11 @@ struct StrategyPlanAcceptanceTests {
                       workerText: String = StrategyPlanAcceptanceTests.report) throws -> StrategyPlanProposalReceipt {
             try db.recordStrategyPlanProposal(base: base, task: task, worker: worker, verifier: verifier,
                 workerText: workerText, verifierText: verdict, change: change)
+        }
+
+        func typedProposal() throws -> StrategyPlanProposalReceipt {
+            try db.recordVerifiedStrategyPlanChange(base: base, task: task, worker: worker, verifier: verifier,
+                workerText: StrategyPlanAcceptanceTests.report, verifierText: verdict, change: StrategyPlanAcceptanceTests.change)
         }
 
         func confirm(_ proposal: StrategyPlanProposalReceipt, role: MessageRole = .user, session: String? = nil) throws -> String {

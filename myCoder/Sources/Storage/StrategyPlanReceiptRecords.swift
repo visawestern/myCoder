@@ -26,11 +26,15 @@ struct StrategyEvidenceRecord: Codable {
 
 struct StrategyProposalRecord: Codable {
     let baseRevisionID: String
+    let baseVersion: Int64
     let baseDigest: Data
+    let presentationOwner: StrategyPlanStoredPresentationOwner
     let taskID: String
     let taskDigest: Data
     let workerID: String
     let verifierID: String
+    let workerIncarnation: Int64
+    let verifierIncarnation: Int64
     let change: StrategyPlanChange
     let approvalFloor: Int64
     let verifiedCandidateDigest: String?
@@ -40,6 +44,7 @@ struct StrategyAcceptanceRecord: Codable {
     let proposalID: String
     let humanID: String
     let humanRow: Int64
+    let authorizationKind: String?
     let revisionID: String
     let graphDigest: Data
 }

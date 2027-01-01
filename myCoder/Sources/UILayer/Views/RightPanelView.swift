@@ -408,6 +408,7 @@ package struct ProgressSection: View {
                 } else {
                     placeholderRow
                 }
+                ReviewedStrategyPlanPanel(store: appState.environment.expectedTasks)
             }
         }
         .padding(RightPanelLayout.sectionInset)

@@ -3,6 +3,13 @@ import Combine
 
 import MyCoderCore
 import MyCoderStorage
+/// Exact originating owner and committed versioned spec receipt; not a live selected-project command.
+package struct ReviewedPlanAcceptancePublication: Sendable {
+    package let epoch: UUID
+    package let receipt: StrategyPlanAcceptanceReceipt
+    package let owner: ExpectedTaskChildOwner
+}
+
 /// In-memory view over persisted `ExpectedTask` rows, one list per chat.
 /// Every mutation writes through to the program database, so a relaunch
 /// restores the queue instead of losing directives.
@@ -11,7 +18,10 @@ package final class ExpectedTaskStore: ObservableObject {
 
     @Published package private(set) var tasksBySessionID: [String: [ExpectedTask]] = [:]
 
+    @Published package private(set) var reviewedPlanAcceptancePublications: [Data: ReviewedPlanAcceptancePublication] = [:]
+
     private let bridge: DatabaseBridge
+    package let originalStrategyReplans = OriginalStrategyReplanConsentRegistry()
     private var assessmentClaims: [UUID: UUID] = [:]
     private var mutatingTaskCache = false
 
@@ -66,6 +76,7 @@ package final class ExpectedTaskStore: ObservableObject {
     /// - Dependencies: assessmentClaims.
     package func finishAssessment(_ taskID: UUID, claim: UUID) {
         guard assessmentClaims[taskID] == claim else { return }
+        originalStrategyReplans.retire(taskID: taskID)
         assessmentClaims[taskID] = nil
     }
 
@@ -107,6 +118,47 @@ package final class ExpectedTaskStore: ObservableObject {
         tasksBySessionID[task.sessionID, default: []].append(task)
     }
 
+    /// - Input: exact pre-clear busy or idle strategy directive and original direct composer capture.
+    /// - Output: true only after the original task was actually inserted.
+    /// - What: keep an unsuccessful idle draft; no phantom cached task or invented original consent.
+    /// - Dependencies: durable pending insert, one-use binding and publication order.
+    package func addPreparedOriginalStrategyReplan(_ task: ExpectedTask, capture: OriginalStrategyReplanCapture) -> Bool {
+        guard !mutatingTaskCache else { return false }
+        mutatingTaskCache = true
+        defer { mutatingTaskCache = false }
+        guard originalStrategyReplans.insertAndRegister(capture, task: task, database: bridge) else { return false }
+        tasksBySessionID[task.sessionID, default: []].append(task)
+        return true
+    }
+
+    /// - Input: exact originating task, physical owner and committed accepted revision.
+    /// - Output: same-session read-only refresh publication, not an update to another plan.
+    /// - What: notify only after the actual committed graph and terminal task have round-tripped.
+    /// - Dependencies: verified Storage receipt and exact current parent.
+    func publishReviewedPlanAcceptance(_ receipt: StrategyPlanAcceptanceReceipt,
+        task: ExpectedTask, owner: ExpectedTaskChildOwner) {
+        guard task.status == .done, task.id == owner.taskID,
+              task.sessionID.utf8.elementsEqual(owner.scope.owner.sessionID.utf8),
+              isCommittedCurrent(task, owner: owner) else { return }
+        reviewedPlanAcceptancePublications[Data(task.sessionID.utf8)] = .init(epoch: UUID(), receipt: receipt, owner: owner)
+    }
+
+    /// - Input: exact chat identity.
+    /// - Output: latest accepted-revision refresh receipt for this chat, or nil.
+    /// - What: no path/global selection fallback and no mutation authority from presentation.
+    /// - Dependencies: original UTF-8 owner key.
+    package func reviewedPlanAcceptance(for sessionID: String) -> ReviewedPlanAcceptancePublication? {
+        reviewedPlanAcceptancePublications[Data(sessionID.utf8)]
+    }
+
+    /// - Input: exact chat identity.
+    /// - Output: newly accepted-plan UI refresh epoch for that chat only.
+    /// - What: allow a checked reader to refresh without replacing the execution todo list.
+    /// - Dependencies: reviewedPlanAcceptance.
+    package func reviewedPlanPresentationEpoch(for sessionID: String) -> UUID? {
+        reviewedPlanAcceptance(for: sessionID)?.epoch
+    }
+
     /// - Input: active expected-task directive and the preexisting child context.
     /// - Output: read-only research context with search only when exact storage proves the owner.
     /// - What: preserve the generic worker tool contract; never add mutation or an unbound search.
@@ -141,6 +193,13 @@ package final class ExpectedTaskStore: ObservableObject {
         do {
             guard try bridge.db.compareAndUpdateExpectedTask(expected: original, replacement: replacement, owner: owner)
             else { return false }
+            // Assessment stores its immediate parallel decision in an interim deferred image.
+            // Only that same live assessment may carry original consent to the worker.
+            let trueDeferral = replacement.status == .deferred
+                && (replacement.disposition != .parallel || assessmentClaims[replacement.id] == nil)
+            if replacement.isTerminal || trueDeferral || replacement.status == .queuedInline {
+                originalStrategyReplans.retire(taskID: replacement.id)
+            }
             tasks[index] = replacement
             tasksBySessionID[sessionID] = tasks
             return try bridge.db.isExpectedTaskCASCurrent(replacement, owner: owner)
@@ -174,6 +233,7 @@ package final class ExpectedTaskStore: ObservableObject {
         defer { mutatingTaskCache = false }
         do {
             guard try bridge.db.isQueuedExpectedTaskSettlementCurrent(settlement) else { return false }
+            if task.isTerminal { originalStrategyReplans.retire(taskID: task.id) }
             tasks[index] = task
             tasksBySessionID[task.sessionID] = tasks
             return try bridge.db.isQueuedExpectedTaskSettlementCurrent(settlement)

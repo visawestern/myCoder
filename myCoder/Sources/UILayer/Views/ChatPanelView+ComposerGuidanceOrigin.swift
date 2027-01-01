@@ -12,6 +12,19 @@ enum ComposerSendProvenance: Equatable, Sendable {
     var isHumanAuthored: Bool { self != .hostAutomatic }
 }
 
+/// Actual human composer gesture entry. API and generated send paths keep
+/// their existing explicit origin and cannot use this branch accidentally.
+@MainActor
+enum ComposerHumanSendAdmission {
+    /// - Input: actual composer send/queue callback.
+    /// - Output: the existing host result using the genuine composer origin.
+    /// - What: keep one production entry for native click/submit and never infer origin from text.
+    /// - Dependencies: ComposerSendProvenance.
+    static func submit<Result>(_ send: (ComposerSendProvenance) -> Result) -> Result {
+        send(.composerHuman)
+    }
+}
+
 extension ChatPanelView {
     /// - Input: exact host send origin, captured loading/plain flags and already selected predecessor.
     /// - Output: optional single-route or routed genuine-human advisory capture.

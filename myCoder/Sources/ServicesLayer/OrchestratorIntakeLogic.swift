@@ -86,7 +86,8 @@ package enum OrchestratorIntakeLogic {
         // висит в очереди вечно: parallel-мутации без worktree морозились
         // и на простаивающем чате, а planner-defer повторялся на каждом
         // чекпоинте.
-        if !idle, OrchestratorWorkOrder.challengesApproach(trimmed) {
+        if OrchestratorWorkOrder.challengesApproach(trimmed),
+           !idle || StrategyExplicitReplanIntent.matches(trimmed) {
             result.targetFiles = []
             result.conflictFiles = []
             guard snapshot.expectedTasks.filter({ activeStatuses.contains($0.status) }).count < maxParallelTasks else {
@@ -217,7 +218,9 @@ package enum OrchestratorIntakeLogic {
     ///   (директива владельца 2026-12-11: задача остаётся в очереди с пометкой).
     /// - Dependencies: `ExpectedTask.DeferTrigger`, `ChatWorkSnapshot`.
     package static func shouldExecuteNow(_ task: ExpectedTask, snapshot: ChatWorkSnapshot) -> Bool {
-        task.deferTrigger == .afterMainTurn
+        // An explicit strategy revision must be reassessed by independent review, never ordinary inline.
+        !StrategyExplicitReplanIntent.matches(task.text)
+            && task.deferTrigger == .afterMainTurn
             && !snapshot.isLoading
             && snapshot.currentToolName == nil
     }
@@ -229,6 +232,9 @@ package enum OrchestratorWorkOrder {
     /// - What: distinguish requests for evidence from a second implementation task.
     /// - Dependencies: Foundation.
     package static func challengesApproach(_ text: String) -> Bool {
+        // The exact explicit revise-plan imperative needs independent read-only review too.
+        // This is only strategy routing; it does not authorize a plan revision.
+        if StrategyExplicitReplanIntent.matches(text) { return true }
         let t = text.lowercased()
         return ["почему", "зачем", "почему бы", "why ", "why not", "wouldn't", "зря "].contains(where: t.contains)
             && ["вместо", "готов", "с нуля", "интернет", "не наш", "альтернатив", "instead", "reuse",

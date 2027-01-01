@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 package struct SendStopButton: View {
     package let isLoading: Bool
     package let canSend: Bool
@@ -9,6 +10,12 @@ package struct SendStopButton: View {
     /// Round 8 P1: human-readable reason the send is blocked (shown as a
     /// tooltip and via the icon color) instead of a silent no-op button.
     package var disabledReason: String? = nil
+    package var appearance: PassiveRenderAppearance? = nil
+    package var controlReceipt: MountedControlReceiptPort? = nil
+
+    private var brand: Color { appearance?.color(\.brand) ?? Color.mimo.brand }
+    private var muted: Color { appearance?.color(\.textMuted) ?? Color.mimo.textMuted }
+    private var error: Color { Color.mimo.error }
 
     package var body: some View {
         if isLoading {
@@ -19,39 +26,38 @@ package struct SendStopButton: View {
                     ZStack(alignment: .bottomTrailing) {
                         Image(systemName: "arrow.up.circle.fill")
                             .interfaceFont(size: 24)
-                            .foregroundColor(canSend ? Color.mimo.brand : Color.mimo.textMuted)
+                            .foregroundColor(canSend ? brand : muted)
                         Image(systemName: "plus")
                             .interfaceFont(size: 8, weight: .bold)
-                            .foregroundColor(Color.mimo.brand)
+                            .foregroundColor(brand)
                             .offset(x: 3, y: 3)
                     }
                 }
-                .buttonStyle(HandCursorButtonStyle())
+                .mountedControlButtonStyle("composer.queue", port: controlReceipt)
                 .disabled(!canSend)
                 .help(canSend
-                    ? L.t(AppLocalizationKey.locQueueMessage)
-                    : (disabledReason ?? L.t(AppLocalizationKey.locSendMessage)))
+                    ? (appearance?.text(.locQueueMessage) ?? L.t(AppLocalizationKey.locQueueMessage))
+                    : (disabledReason ?? appearance?.text(.locSendMessage) ?? L.t(AppLocalizationKey.locSendMessage)))
 
                 Button(action: onStop) {
                     Image(systemName: "stop.circle.fill")
                         .interfaceFont(size: 24)
-                        .foregroundColor(Color.mimo.error)
+                        .foregroundColor(error)
                 }
-                .buttonStyle(HandCursorButtonStyle())
-                .help(L.t(AppLocalizationKey.locStopGeneration))
+                .mountedControlButtonStyle("composer.stop", port: controlReceipt)
+                .help(appearance?.text(.locStopGeneration) ?? L.t(AppLocalizationKey.locStopGeneration))
             }
         } else {
             Button(action: onSend) {
                 Image(systemName: "arrow.up.circle.fill")
                     .interfaceFont(size: 24)
                     .foregroundColor(
-                        canSend ? Color.mimo.brand
-                        : (disabledReason != nil ? Color.mimo.error : Color.mimo.textMuted)
+                        canSend ? brand : (disabledReason != nil ? error : muted)
                     )
             }
-            .buttonStyle(HandCursorButtonStyle())
+            .mountedControlButtonStyle("composer.send", port: controlReceipt)
             .disabled(!canSend)
-            .help(disabledReason ?? L.t(AppLocalizationKey.locSendMessage))
+            .help(disabledReason ?? appearance?.text(.locSendMessage) ?? L.t(AppLocalizationKey.locSendMessage))
         }
     }
 }

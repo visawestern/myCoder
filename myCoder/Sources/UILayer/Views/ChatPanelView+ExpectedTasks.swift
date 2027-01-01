@@ -285,7 +285,11 @@ extension ChatPanelView {
                 } else {
                     let handle = appState.environment.expectedTaskDispatcher.enqueue(
                         taskID: task.id, sessionID: task.sessionID, context: workerContext,
-                        prompt: proposal.parallelPrompt ?? OrchestratorWorkOrder.compose(task.text, plan: nil))
+                        prompt: proposal.parallelPrompt ?? OrchestratorWorkOrder.compose(task.text, plan: nil),
+                        originalAssessmentClaim: admission.strategyAssessmentClaim,
+                        originalAcceptanceAuthorization: {
+                            guard admission.strategyAcceptanceCurrent() else { throw CancellationError() }
+                        })
                     await handle?.value
                 }
             case .inline:

@@ -15,6 +15,28 @@ package enum ExpectedTaskIntakeLogic {
         isLoading && mode == .orchestrator
     }
 
+    /// - Input: original idle composer origin and equivalent current mode/input facts.
+    /// - Output: true only for the exact genuine direct imperative requesting independent plan revision.
+    /// - What: ordinary chat, why/advice, API/queue/generated and nonplain/attached input do not use the special lane.
+    /// - Dependencies: literal explicit intent and typed context/agent modes.
+    package static func shouldAdmitIdleOriginalStrategy(source: OriginalStrategyReplanSource, loading: Bool,
+        plain: Bool, queuedEdit: Bool, hasAttachments: Bool, mode: ContextMode, agentMode: AgentMode, text: String) -> Bool {
+        !loading && isOriginalStrategyRequest(source: source, plain: plain, queuedEdit: queuedEdit,
+            hasAttachments: hasAttachments, mode: mode, agentMode: agentMode, text: text)
+    }
+
+    /// - Input: immutable direct composer origin/mode and exact original request.
+    /// - Output: true only for the explicit review-and-revise request, busy or idle.
+    /// - What: both original composer lanes require checked insertion before consuming the draft.
+    /// - Dependencies: literal intent, source and mode qualification.
+    package static func isOriginalStrategyRequest(source: OriginalStrategyReplanSource, plain: Bool,
+        queuedEdit: Bool, hasAttachments: Bool, mode: ContextMode, agentMode: AgentMode, text: String) -> Bool {
+        guard case .directComposerHuman = source, plain, !queuedEdit, !hasAttachments,
+              mode == .orchestrator, agentMode == .build
+        else { return false }
+        return StrategyExplicitReplanIntent.matches(text)
+    }
+
     /// - Input: exact stored task owner, selected session, feed and workspace.
     /// - Output: whether selected and persisted ownership agree byte-for-byte.
     /// - What: never borrow a visible project's root or provider for a hidden directive.

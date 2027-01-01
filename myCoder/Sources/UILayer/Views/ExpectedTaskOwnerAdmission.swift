@@ -74,6 +74,12 @@ final class ExpectedTaskOwnerAdmission {
         return view.appState.environment.expectedTasks.ownsAssessment(task.id, claim: claim)
     }
 
+    /// - Input: original live planner admission.
+    /// - Output: its exact current assessment nonce; no global or later-claim fallback.
+    /// - What: bind original strategy consent to the held dispatcher handle.
+    /// - Dependencies: the one-time assessment claim.
+    var strategyAssessmentClaim: UUID? { ownsClaim ? claim : nil }
+
     /// - Input: its own claim only.
     /// - Output: no value.
     /// - What: finish the exact nonce, idempotently, without releasing a successor.
@@ -123,6 +129,20 @@ final class ExpectedTaskOwnerAdmission {
             let current = ExpectedTaskWorkerRoute.capture(view: view, scope: scope, route: route, mode: mode)
             return worker != nil && ExpectedTaskWorkerRoute.same(worker, current)
         } catch { return false }
+    }
+
+    /// - Input: actual original task now committed done and retained worker provider configuration.
+    /// - Output: true only for the same live original assessment and checked terminal parent.
+    /// - What: no late approval borrowed from a changed route or successor assessment.
+    /// - Dependencies: same DB, original owner and exact worker catalog route.
+    func strategyAcceptanceCurrent() -> Bool {
+        let expectedTasks = view.appState.environment.expectedTasks
+        guard !Task.isCancelled, ownsClaim, view.appState.databaseBridge === bridge,
+              expectedTasks.ownsDatabase(bridge),
+              let done = expectedTasks.task(id: task.id), done.status == .done,
+              expectedTasks.isCommittedCurrent(done, owner: persistedTaskOwner) else { return false }
+        let currentWorker = ExpectedTaskWorkerRoute.capture(view: view, scope: scope, route: route, mode: mode)
+        return worker != nil && ExpectedTaskWorkerRoute.same(worker, currentWorker)
     }
 
     /// - Input: the planner's actual text-only request.

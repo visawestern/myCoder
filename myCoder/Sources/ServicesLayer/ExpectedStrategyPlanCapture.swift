@@ -8,20 +8,28 @@ import MyCoderStorage
 @MainActor
 final class ExpectedStrategyPlanCapture {
     enum Phase: Sendable { case worker, verifier }
+    enum Settlement {
+        case noProposal, proposed, accepted(StrategyPlanAcceptanceReceipt)
+    }
     typealias Outcome = (childID: String, text: String, failed: Bool)
     private let database: DatabaseBridge
     private let base: StrategyPlanBaseReceipt
     private let owner: ExpectedTaskChildOwner
+    private let originalClaim: UUID?
+    private let originalAcceptanceAuthorization: DirectRequestDispatch.Authorization?
     private var workerEvidence: ExpectedTaskTerminalEvidence?
     private var verifierEvidence: ExpectedTaskTerminalEvidence?
     private var invalid = false
     private var consumed = false
     private var requestedTypedReview = false
 
-    private init(database: DatabaseBridge, base: StrategyPlanBaseReceipt, owner: ExpectedTaskChildOwner) {
+    private init(database: DatabaseBridge, base: StrategyPlanBaseReceipt, owner: ExpectedTaskChildOwner,
+                 originalClaim: UUID?, originalAcceptanceAuthorization: DirectRequestDispatch.Authorization?) {
         self.database = database
         self.base = base
         self.owner = owner
+        self.originalClaim = originalClaim
+        self.originalAcceptanceAuthorization = originalAcceptanceAuthorization
     }
 
     /// - Input: actual admitted running task, explicit original context and task Store.
@@ -29,7 +37,8 @@ final class ExpectedStrategyPlanCapture {
     /// - What: never create a new plan or borrow a visible project's revision.
     /// - Dependencies: exact saved parent and existing read-only graph capture.
     static func prepare(task: ExpectedTask, context: SubagentRunner.Context,
-                        store: ExpectedTaskStore) -> ExpectedStrategyPlanCapture? {
+                        store: ExpectedTaskStore, originalAssessmentClaim: UUID?,
+                        originalAcceptanceAuthorization: DirectRequestDispatch.Authorization?) -> ExpectedStrategyPlanCapture? {
         guard OrchestratorWorkOrder.challengesApproach(task.text), task.status == .runningParallel,
               context.capturedGuidance == nil, context.workingRoot == nil,
               context.expectedTaskTerminalEvidenceSink == nil,
@@ -38,8 +47,16 @@ final class ExpectedStrategyPlanCapture {
               context.projectRoot.utf8.elementsEqual(owner.scope.owner.storedDirectory.utf8)
         else { return nil }
         do {
-            let base = try database.db.captureStrategyPlanBase(owner: owner, task: task)
-            return .init(database: database, base: base, owner: owner)
+            // The admitted direct composer command is consumed once, never reconstructed from the task text.
+            var consent: OriginalStrategyReplanConsent?
+            if let claim = originalAssessmentClaim, originalAcceptanceAuthorization != nil,
+               store.ownsAssessment(task.id, claim: claim) {
+                consent = store.originalStrategyReplans.consume(task: task, owner: owner, database: database)
+            }
+            let base = try database.db.captureStrategyPlanBase(owner: owner, task: task, originalConsent: consent?.witness)
+            return .init(database: database, base: base, owner: owner,
+                originalClaim: consent == nil ? nil : originalAssessmentClaim,
+                originalAcceptanceAuthorization: consent == nil ? nil : originalAcceptanceAuthorization)
         } catch {
             // Absent, stale or unsupported saved plans do not prohibit a comparison.
             return nil
@@ -139,12 +156,12 @@ final class ExpectedStrategyPlanCapture {
     }
 
     /// - Input: actual parent done image and separately captured physical worker/verifier returns.
-    /// - Output: whether an independently digest-verified typed proposal was durably recorded; never a plan change.
-    /// - What: a strict passing verifier is insufficient without both exact terminal receipts and the pre-search base.
+    /// - Output: no proposal, durable review-only proposal, or explicitly authorized accepted graph receipt.
+    /// - What: independent exact typed verification plus a separate original composer capture are required to apply.
     /// - Dependencies: owner-bound Storage transaction, independent verification and exact saved replies.
     func recordIfVerified(task: ExpectedTask, worker: Outcome, verifier: Outcome,
-                          candidate: StrategyPlanCandidateAttempt) -> Bool {
-        guard !consumed else { return false }
+                          candidate: StrategyPlanCandidateAttempt, store: ExpectedTaskStore) -> Settlement {
+        guard !consumed else { return .noProposal }
         consumed = true
         guard !invalid, task.status == .done, task.id == owner.taskID,
               ExpectedTaskVerificationLogic.verdict(from: verifier.text, strategy: true) == .pass,
@@ -152,19 +169,30 @@ final class ExpectedStrategyPlanCapture {
               !workerEvidence.childID.utf8.elementsEqual(verifierEvidence.childID.utf8),
               matches(workerEvidence, outcome: worker, childID: task.childSessionID),
               matches(verifierEvidence, outcome: verifier, childID: task.verifySessionID)
-        else { return false }
+        else { return .noProposal }
         do {
             _ = try database.db.recordVerifiedStrategyPlanEvidence(base: base, task: task,
                 worker: workerEvidence.receipt, verifier: verifierEvidence.receipt,
                 workerText: workerEvidence.text, verifierText: verifierEvidence.text)
-            guard case .valid(let verifiedChange) = candidate else { return false }
-            _ = try database.db.recordVerifiedStrategyPlanChange(base: base, task: task,
+            guard case .valid(let verifiedChange) = candidate else { return .noProposal }
+            let proposal = try database.db.recordVerifiedStrategyPlanChange(base: base, task: task,
                 worker: workerEvidence.receipt, verifier: verifierEvidence.receipt,
                 workerText: workerEvidence.text, verifierText: verifierEvidence.text, change: verifiedChange.change)
-            return true
+            guard let claim = originalClaim, let authorize = originalAcceptanceAuthorization,
+                  store.ownsAssessment(task.id, claim: claim), store.ownsDatabase(database),
+                  !Task.isCancelled else { return .proposed }
+            do {
+                try authorize()
+                guard store.ownsAssessment(task.id, claim: claim), store.isCommittedCurrent(task, owner: owner)
+                else { return .proposed }
+                return .accepted(try database.db.commitOriginalStrategyPlanAcceptance(proposal: proposal))
+            } catch {
+                AppLog.reportFailure("Apply original explicitly requested strategy revision", error: error)
+                return .proposed
+            }
         } catch {
             AppLog.reportFailure("Record verified strategy plan evidence or review proposal", error: error)
-            return false
+            return .noProposal
         }
     }
 }
