@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -13,7 +14,7 @@ import Testing
 struct CodeIndexStoreTests {
 
     private func makeStore(_ label: String = #function) throws -> (store: CodeIndexStore, path: String) {
-        let root = FileManager.default.temporaryDirectory
+        let root = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mycoder-index-\(label)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try CodeIndexStore.open(projectPath: root.path)

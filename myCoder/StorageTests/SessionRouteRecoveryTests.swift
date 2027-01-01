@@ -13,7 +13,7 @@ import MyCoderStorageTestSupport
 struct SessionRouteRecoveryTests {
 
     private func makeTempProjectDir(_ name: String = UUID().uuidString) throws -> String {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mimo-route-\(name)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path

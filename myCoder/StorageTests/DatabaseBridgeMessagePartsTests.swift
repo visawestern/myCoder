@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -371,7 +372,7 @@ struct DatabaseBridgeMessagePartsTests {
     }
 
     private func makeTempProject() throws -> String {
-        let url = FileManager.default.temporaryDirectory
+        let url = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mycoder-parts-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url.path

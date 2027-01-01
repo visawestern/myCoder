@@ -191,7 +191,7 @@ struct SpecWizardDraftTests {
 
     @Test("Draft round-trips through the project metadata store")
     func draftPersistsInProjectDatabase() throws {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mimo-spec-wizard-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer {

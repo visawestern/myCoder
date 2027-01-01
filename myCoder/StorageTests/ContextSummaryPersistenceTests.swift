@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 import MyCoderCore
@@ -8,7 +9,7 @@ import MyCoderCore
 struct ContextSummaryPersistenceTests {
     @Test("Both history loaders restore the reason even without a context pack")
     func contextSummarySurvivesReopeningTheDatabase() throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("context-summary-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer {

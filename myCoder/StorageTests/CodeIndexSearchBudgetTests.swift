@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 import MyCoderCore
@@ -9,7 +10,7 @@ struct CodeIndexSearchBudgetTests {
 
     @Test("Неизменный хеш не обновляет mtime графа при повторном поиске")
     func searchIndexesOnlyEmptyStore() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let path = "Marker.swift"
@@ -120,7 +121,7 @@ struct CodeIndexSearchBudgetTests {
     }
 
     private func withFixture(_ run: (Fixture) throws -> Void) throws {
-        let root = FileManager.default.temporaryDirectory
+        let root = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mycoder-search-audit-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }

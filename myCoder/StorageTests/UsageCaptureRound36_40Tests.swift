@@ -64,7 +64,7 @@ struct UsageParityAndNullTests {
         try globalDB.insertMessage(id: "a", sessionId: "s1", role: "assistant", content: "x",
             usage: UsageCapture(promptTokens: 100, completionTokens: 50, costUSD: 0.01, modelID: "gpt-4o", providerID: "openai"))
 
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mimo-parity-\(UUID().uuidString)")
+        let dir = TestDatabaseScratch.runnerRoot.appendingPathComponent("mimo-parity-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: dir.path); ProjectDatabaseManager.evictProject(projectPath: dir.path) }
         ProjectDatabaseManager.evictProject(projectPath: dir.path)

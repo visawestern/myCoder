@@ -9,7 +9,7 @@ import MyCoderStorageTestSupport
 struct ProjectHistoryIntegrityTests {
 
     private func makeTempProjectDir(_ name: String = UUID().uuidString) throws -> String {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mimo-history-tests-\(name)-\(UUID().uuidString)")
+        let dir = TestDatabaseScratch.runnerRoot.appendingPathComponent("mimo-history-tests-\(name)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
     }
@@ -201,13 +201,18 @@ struct ProjectHistoryIntegrityTests {
         ProjectDatabaseManager.evictProject(projectPath: originalPath)
 
         // Register the project and capture the stable id written into its own project.db.
-        try registry.insertProject(id: ChatSession.normalizedPath(originalPath), name: "Original", path: originalPath)
+        let originalRegistryPath = ChatSession.normalizedPath(originalPath)
+        try registry.insertProject(id: originalRegistryPath, name: "Original", path: originalRegistryPath)
         // Home == project folder so the .mycoder directory travels with the rename.
         let projectDB = try TestDatabaseScratch.manager(forProjectPath: originalPath, home: URL(fileURLWithPath: originalPath, isDirectory: true))
         let stableId = try projectDB.stableProjectId()
 
-        let registryEntry = try registry.getAllProjects().first { $0.path == ChatSession.normalizedPath(originalPath) }
-        #expect(registryEntry?.stableId != nil, "insertProject mints its own registry-side stable id when none is supplied")
+        let registryRows = try registry.getAllProjects()
+        let registryEntry = try #require(registryRows.first {
+            $0.id.utf8.elementsEqual(originalRegistryPath.utf8) && $0.path.utf8.elementsEqual(originalRegistryPath.utf8)
+        })
+        let registryStableID = try #require(registryEntry.stableId,
+            "insertProject mints its own registry-side stable id when none is supplied")
 
         // Simulate: folder gets renamed on disk. The .mycoder/project.db (and its stable id) travels with it.
         let renamedPath = try makeTempProjectDir("relink-renamed")
@@ -234,7 +239,10 @@ struct ProjectHistoryIntegrityTests {
         #expect(newId == ChatSession.normalizedPath(renamedPath))
         let afterRelink = try registry.getAllProjects()
         #expect(!afterRelink.contains { $0.id == ChatSession.normalizedPath(originalPath) }, "stale entry at the old path must be gone")
-        #expect(afterRelink.contains { $0.id == newId })
+        let movedRegistryEntry = try #require(afterRelink.first { $0.id == newId })
+        #expect(movedRegistryEntry.path.utf8.elementsEqual(newId.utf8))
+        #expect(movedRegistryEntry.stableId == registryStableID)
+        #expect(movedRegistryEntry.createdAt == registryEntry.createdAt)
     }
 
     @Test("A moved project can be recognized by stable id even though its registry path is stale")

@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Synchronization
 import Testing
@@ -110,7 +111,7 @@ struct LocalHistoryDisplayProjectionTests {
             let database = DatabaseManager.createInMemory()
             self.database = database
             self.bridge = DatabaseBridge(db: database, projectHomeDirectory:
-                FileManager.default.temporaryDirectory.appendingPathComponent("history-display-\(UUID())"))
+                TestDatabaseScratch.runnerRoot.appendingPathComponent("history-display-\(UUID())"))
             try #require(database.isInMemory && database.dbPath == ":memory:")
             _ = try #require(database.startupReadReceipt)
             let hidden = String(repeating: "🙂界a", count: 30_000)

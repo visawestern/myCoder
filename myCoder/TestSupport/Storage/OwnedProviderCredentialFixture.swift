@@ -20,7 +20,7 @@ package struct OwnedProviderCredentialFixture {
         let store = ProviderAPIKeyStore(ownedBackend: backend)
         self.database = database
         self.store = store
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent(
             "mycoder-synthetic-credential-projects-" + UUID().uuidString, isDirectory: true)
         self.bridge = DatabaseBridge(db: database, projectHomeDirectory: root, apiKeyStore: store)
     }

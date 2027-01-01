@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -14,7 +15,7 @@ import Foundation
 struct Round30MessageUpsertTests {
 
     private func makeTempProjectDir() throws -> String {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mimo-r30-upsert-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path

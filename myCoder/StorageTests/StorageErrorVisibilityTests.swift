@@ -55,7 +55,7 @@ struct StorageErrorVisibilityTests {
 
     @Test("Файл БД занят другим соединением: очистка чеклиста видна в логе, данные целы")
     func busyFileIsLoggedAndDataSurvives() throws {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("busy-db-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }

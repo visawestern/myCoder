@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 import MyCoderCore
@@ -12,7 +13,7 @@ struct PassiveOpeningTailUnicodeIdentityTests {
     func equivalentDistinctIDsFailClosed() throws {
         let database = DatabaseManager.createInMemory()
         try #require(database.isInMemory && database.dbPath == ":memory:")
-        let root = FileManager.default.temporaryDirectory
+        let root = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("opening-identity-\(UUID())")
         let bridge = DatabaseBridge(db: database, projectHomeDirectory: root)
         let session = "synthetic-byte-owner"

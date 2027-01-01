@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Synchronization
 import Testing
@@ -129,7 +130,7 @@ struct DatabaseManagerConcurrencyTests {
 
     @Test("Two concurrent project pin toggles do not lose either write")
     func concurrentProjectPinTogglesPreserveParity() throws {
-        let scratch = FileManager.default.temporaryDirectory
+        let scratch = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("database-pin-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }

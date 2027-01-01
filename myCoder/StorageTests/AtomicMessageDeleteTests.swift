@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Synchronization
 import Testing
@@ -9,7 +10,7 @@ import MyCoderStorage
 struct AtomicMessageDeleteTests {
     @Test("A refusal to delete the body preserves the body and its parts")
     func aFailureAfterThePartsStepRollsBackTheWholeDeletion() throws {
-        let home = FileManager.default.temporaryDirectory
+        let home = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("atomic-delete-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer {

@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -79,7 +80,7 @@ struct PointContextIndexLogicTests {
 
     @Test("Реальный скан сохраняется и перечитывается из file_index.json")
     func realScanPersistsToDisk() throws {
-        let root = FileManager.default.temporaryDirectory
+        let root = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("idx-real-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }

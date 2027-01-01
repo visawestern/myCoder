@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderCore
@@ -45,7 +46,7 @@ struct MessageSearchTriggerTests {
 
     @Test("Restore creates its missing search trigger inside the existing transaction")
     func projectRestoreReinstallsSearchTrigger() throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("search-restore-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer {

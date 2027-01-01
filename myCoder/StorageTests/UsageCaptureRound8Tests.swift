@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -7,7 +8,7 @@ import Foundation
 @Suite("DatabaseBridge.saveMessage usage passthrough (round 8)", .serialized)
 struct DatabaseBridgeUsagePassthroughTests {
     private func makeTempProjectDir(_ name: String = UUID().uuidString) throws -> String {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mimo-bridge-usage-\(name)")
+        let dir = TestDatabaseScratch.runnerRoot.appendingPathComponent("mimo-bridge-usage-\(name)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
     }

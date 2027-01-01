@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import Synchronization
 import Testing
 @testable import MyCoderCore
@@ -12,7 +13,7 @@ struct DatabaseBridgeConcurrencyTests {
 
     @Test("200 записей и чтений из разных потоков: ни одна запись не потеряна")
     func concurrentSavesAndReads() throws {
-        let projectPath = FileManager.default.temporaryDirectory
+        let projectPath = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("dbbridge-concurrency-\(UUID().uuidString)").path
         try FileManager.default.createDirectory(atPath: projectPath, withIntermediateDirectories: true)
         defer {

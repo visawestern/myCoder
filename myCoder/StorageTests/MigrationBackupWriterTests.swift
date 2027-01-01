@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderStorage
@@ -184,7 +185,7 @@ struct MigrationBackupWriterTests {
     /// - What: isolates the SQLite files and tests from any installed application.
     /// - Dependencies: FileManager.
     private func inTemporaryDirectory(_ body: (URL) throws -> Void) throws {
-        let raw = FileManager.default.temporaryDirectory
+        let raw = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("sqlite-snapshot-writer-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: raw, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: raw) }

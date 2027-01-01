@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderCore
@@ -55,7 +56,7 @@ struct TaskGuidanceReviewNoteStorageTests {
 
     @Test("A second SQLite handle's committed change and restoration retires the old publication epoch")
     func otherConnectionABA() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("review-note-epoch-" + UUID().uuidString)
+        let home = TestDatabaseScratch.runnerRoot.appendingPathComponent("review-note-epoch-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
         let file = home.appendingPathComponent("fixture.sqlite")

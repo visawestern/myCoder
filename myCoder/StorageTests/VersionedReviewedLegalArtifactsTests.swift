@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import Testing
 @testable import MyCoderStorage
 
@@ -168,7 +169,7 @@ struct VersionedReviewedLegalArtifactsTests {
     @Test("An isolated empty bundle cannot supply an approved legal resource by name alone")
     func missingResourceRefuses() throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("mycoder-legal-fixture-" + UUID().uuidString + ".bundle")
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent("mycoder-legal-fixture-" + UUID().uuidString + ".bundle")
         let contents = root.appendingPathComponent("Contents", isDirectory: true)
         try fm.createDirectory(at: contents, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) } // best-effort: only this uniquely created empty test fixture

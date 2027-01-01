@@ -10,7 +10,7 @@ import MyCoderStorageTestSupport
 struct DatabaseBridgeIsolatedHomeTests {
 
     private func makeProject(_ label: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
+        let url = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("dbbridge-\(label)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
@@ -21,7 +21,7 @@ struct DatabaseBridgeIsolatedHomeTests {
         // Изоляция задаётся экземпляром, а не перезаписью поля синглтона.
         let bridge = DatabaseBridge(
             db: .shared,
-            projectHomeDirectory: FileManager.default.temporaryDirectory)
+            projectHomeDirectory: TestDatabaseScratch.runnerRoot)
         #expect(bridge.loadSpecWizardDraft(projectPath: "") == nil)
         #expect(!bridge.clearSpecWizardDraft(projectPath: ""))
     }

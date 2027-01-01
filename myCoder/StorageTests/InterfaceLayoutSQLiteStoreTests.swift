@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 import MyCoderCore
@@ -156,7 +157,7 @@ struct InterfaceLayoutSQLiteStoreTests {
     }
 
     private func temporaryDatabase() throws -> (URL, String) {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mycoder-interface-layout-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return (directory, directory.appendingPathComponent("settings.sqlite3").path)

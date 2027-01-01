@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -9,7 +10,7 @@ import Foundation
 struct DatabaseBridgeProjectRoutingTests {
 
     private func makeTempProjectDir(_ name: String = UUID().uuidString) throws -> String {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mimo-bridge-routing-\(name)")
+        let dir = TestDatabaseScratch.runnerRoot.appendingPathComponent("mimo-bridge-routing-\(name)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
     }

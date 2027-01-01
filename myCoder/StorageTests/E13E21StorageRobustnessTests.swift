@@ -1,5 +1,11 @@
 import Testing
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -13,7 +19,7 @@ import Foundation
 struct E13E21StorageRobustnessTests {
 
     private func makeTempBase() throws -> URL {
-        let base = FileManager.default.temporaryDirectory
+        let base = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("e13e21-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
@@ -37,7 +43,7 @@ struct E13E21StorageRobustnessTests {
     }
 
     @Test("currentDatabaseURL стабилен и уважает home")
-    func currentDatabaseURLIsStable() {
+    func currentDatabaseURLIsStable() throws {
         let home = URL(fileURLWithPath: "/tmp/home")
         let a = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: home)
         let b = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: home)
@@ -50,12 +56,25 @@ struct E13E21StorageRobustnessTests {
             let url = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: realHome)
             #expect(url.path.contains("mycoder-test-global.db"))
             if let path = ProcessInfo.processInfo.environment["MYCODER_TEST_TMP"] {
-                let sandbox = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.path + "/"
-                #expect(url.standardizedFileURL.path.hasPrefix(sandbox))
+                // The root exists but the returned database paths are merely
+                // computed, so realpath only the actual root, never a nonexistent leaf.
+                let pointer = try #require(path.withCString { realpath($0, nil) })
+                defer { free(pointer) }
+                let physical = String(cString: pointer)
+                let lexical = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.path
+                var spellings: Set<String> = [physical, lexical]
+                if physical.hasPrefix("/private/tmp/") || physical.hasPrefix("/private/var/folders/") {
+                    spellings.insert(String(physical.dropFirst("/private".count)))
+                }
+                func exactOwnedPath(_ value: URL, suffix: String) -> Bool {
+                    let actual = value.standardizedFileURL.path
+                    return spellings.contains { actual.utf8.elementsEqual(($0 + suffix).utf8) }
+                }
+                #expect(exactOwnedPath(url, suffix: "/mycoder-test-global.db"))
                 let isolatedHome = ProjectDatabaseManager.defaultHomeDirectory
-                #expect(isolatedHome.standardizedFileURL.path.hasPrefix(sandbox))
-                #expect(ProjectDatabaseManager.currentDatabaseURL(homeDirectory: isolatedHome)
-                    .standardizedFileURL.path.hasPrefix(sandbox))
+                #expect(exactOwnedPath(isolatedHome, suffix: "/mycoder-tests/default-home"))
+                #expect(exactOwnedPath(ProjectDatabaseManager.currentDatabaseURL(homeDirectory: isolatedHome),
+                    suffix: "/mycoder-tests/default-home/.mycoder/mycoder.db"))
             }
         }
     }

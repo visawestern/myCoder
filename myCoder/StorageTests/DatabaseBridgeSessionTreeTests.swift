@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderStorageTestSupport
 import Synchronization
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -12,7 +13,7 @@ import Synchronization
 struct DatabaseBridgeSessionTreeTests {
 
     private func makeTempProjectDir() throws -> String {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mimo-tree-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
@@ -42,7 +43,7 @@ struct DatabaseBridgeSessionTreeTests {
 
     @Test("One project list read retains the mounted sidebar tree without including a different project")
     func readsOnlyRequestedProjectTree() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let home = TestDatabaseScratch.runnerRoot.appendingPathComponent(UUID().uuidString)
         let project = ChatSession.normalizedPath(home.appendingPathComponent("owner").path)
         let foreign = ChatSession.normalizedPath(home.appendingPathComponent("foreign").path)
         let bridge = DatabaseBridge(db: .createInMemory(), projectHomeDirectory: home)

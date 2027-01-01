@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import Testing
 
 @testable import MyCoderStorage
@@ -7,7 +8,7 @@ import Testing
 struct StorageSmokeTests {
 
     private func tempProject() throws -> String {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mycoder-storage-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path

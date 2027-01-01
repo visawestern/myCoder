@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -103,7 +104,7 @@ struct PromptArchiveBundleTests {
 
     @Test("Бандл без ресурса отдаёт явную ошибку, а не пустой архив")
     func missingResourceIsReported() throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("Empty-\(UUID().uuidString).bundle", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

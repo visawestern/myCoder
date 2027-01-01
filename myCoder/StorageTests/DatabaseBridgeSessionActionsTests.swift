@@ -1,5 +1,11 @@
 import Testing
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -8,7 +14,7 @@ import Foundation
 struct DatabaseBridgeSessionActionsTests {
 
     private func makeTempProjectDir() throws -> String {
-        let dir = FileManager.default.temporaryDirectory
+        let dir = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mimo-bridge-tests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
@@ -30,7 +36,15 @@ struct DatabaseBridgeSessionActionsTests {
         let bridge = DatabaseBridge()
         bridge.createSession(id: sessionID, projectId: projectPath, title: "Chat", directory: projectPath)
 
-        #expect(bridge.sessionDirectory(forSessionID: sessionID) == projectPath)
+        // The registered path uses the application's normalized spelling; the
+        // runner deliberately allocates its scratch by exact POSIX identity.
+        let savedPath = try #require(bridge.sessionDirectory(forSessionID: sessionID))
+        #expect(savedPath.utf8.elementsEqual(ChatSession.normalizedPath(projectPath).utf8))
+        let original = try #require(projectPath.withCString { realpath($0, nil) })
+        defer { free(original) }
+        let saved = try #require(savedPath.withCString { realpath($0, nil) })
+        defer { free(saved) }
+        #expect(String(cString: saved).utf8.elementsEqual(String(cString: original).utf8))
         #expect(bridge.sessionDirectory(forSessionID: "missing-\(UUID().uuidString)") == nil)
     }
 

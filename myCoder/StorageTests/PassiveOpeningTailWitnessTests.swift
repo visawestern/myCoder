@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Synchronization
 import Testing
@@ -14,7 +15,7 @@ struct PassiveOpeningTailWitnessTests {
     func exactTailAndQueryParity() throws {
         let db = DatabaseManager.createInMemory()
         try #require(db.isInMemory && db.dbPath == ":memory:")
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("opening-tail-\(UUID())")
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent("opening-tail-\(UUID())")
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
         let session = "fixture-owner"
         let foreign = "fixture-foreign"
@@ -137,7 +138,7 @@ struct PassiveOpeningTailWitnessTests {
     func connectionChangeDeniesWitness(swapDuringParts: Bool) throws {
         let database = DatabaseManager.createInMemory()
         let replacement = DatabaseManager.createInMemory()
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("opening-reset-\(UUID())")
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent("opening-reset-\(UUID())")
         for (db, text) in [(database, "Before"), (replacement, "After")] {
             try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
             try db.insertSession(id: "owned", projectId: "fixture", title: "Fixture", directory: root.path)
@@ -179,7 +180,7 @@ struct PassiveOpeningTailWitnessTests {
     @Test("Unknown persisted role preserves ordinary fallback but cannot become an opening anchor")
     func unknownRoleCannotAuthorizeOpening() throws {
         let db = DatabaseManager.createInMemory()
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("opening-role-\(UUID())")
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent("opening-role-\(UUID())")
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
         try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
         try db.insertSession(id: "owned", projectId: "fixture", title: "Fixture", directory: root.path)
@@ -194,7 +195,7 @@ struct PassiveOpeningTailWitnessTests {
     @Test("Empty and invalid limits do not fabricate witness; full tail remains unchanged")
     func emptyAndBounds() throws {
         let db = DatabaseManager.createInMemory()
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("opening-empty-\(UUID())")
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent("opening-empty-\(UUID())")
         let bridge = DatabaseBridge(db: db, projectHomeDirectory: root)
         try db.insertProject(id: "fixture", name: "Fixture", path: root.path)
         try db.insertSession(id: "empty", projectId: "fixture", title: "Fixture", directory: root.path)

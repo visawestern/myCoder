@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -188,7 +189,7 @@ struct MigrationBackupRetentionLogicTests {
     /// - What: isolates file names from the owner's application directory.
     /// - Dependencies: FileManager.temporaryDirectory.
     private func withOwnershipDirectory(_ body: (URL) throws -> Void) throws {
-        let allocated = FileManager.default.temporaryDirectory
+        let allocated = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("backup-ownership-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: allocated, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: allocated) }
@@ -217,7 +218,7 @@ struct MigrationBackupRetentionLogicTests {
 
     @Test("Пустая папка и ошибка удаления не роняют запуск")
     func pruneIsBestEffort() throws {
-        let allocated = FileManager.default.temporaryDirectory
+        let allocated = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("backup-retention-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: allocated, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: allocated) }

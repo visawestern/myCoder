@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderStorage
@@ -115,7 +116,7 @@ struct MigrationBackupValidationTests {
     }
 
     private func withFixture(_ test: (URL, URL, URL) throws -> Void) throws {
-        let allocated = FileManager.default.temporaryDirectory
+        let allocated = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("migration-backup-verify-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: allocated, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: allocated) }

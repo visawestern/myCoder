@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderStorage
@@ -8,7 +9,7 @@ struct PassiveRecordedFileChangeTests {
     @Test("Only successful byte changes leave a pair of opaque identities, preserving attribution and rollback")
     func bytesAndRollback() throws {
         let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = TestDatabaseScratch.runnerRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defer {
             ProjectDatabaseManager.evictProject(projectPath: dir.path)

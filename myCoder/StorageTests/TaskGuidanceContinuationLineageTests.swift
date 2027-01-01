@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderCore
@@ -10,7 +11,7 @@ struct TaskGuidanceContinuationLineageTests {
 
     @Test("Persist only original human metadata, reopen and reobserve the adjacent completed lineage without authority")
     func persistedOnlyThenReopened() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        let directory = TestDatabaseScratch.runnerRoot.appendingPathComponent(
             "synthetic-guidance-lineage-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("synthetic.sqlite")

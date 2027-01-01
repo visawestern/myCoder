@@ -90,7 +90,7 @@ struct ProjectAutoBackupTests {
     }
 
     @Test func preserveForDeletionSurvivesProjectRemoval() throws {
-        let home = FileManager.default.temporaryDirectory
+        let home = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("pauto-home-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: home) }
         let projectDir = try makeProject()
@@ -114,7 +114,7 @@ struct ProjectAutoBackupTests {
     }
 
     @Test func deletedBackupsArePrunedByCount() throws {
-        let home = FileManager.default.temporaryDirectory
+        let home = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("pauto-home-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: home) }
 
@@ -134,7 +134,7 @@ struct ProjectAutoBackupTests {
     }
 
     @Test func deletedBackupsArePrunedByAge() throws {
-        let home = FileManager.default.temporaryDirectory
+        let home = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("pauto-home-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: home) }
 
@@ -156,7 +156,7 @@ struct ProjectAutoBackupTests {
     }
 
     @Test func preserveForDeletionPrunesTheGlobalArea() throws {
-        let home = FileManager.default.temporaryDirectory
+        let home = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("pauto-home-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: home) }
         let projectDir = try makeProject()
@@ -184,7 +184,7 @@ struct ProjectAutoBackupTests {
     // MARK: - Helpers
 
     private func makeProject() throws -> URL {
-        let home = FileManager.default.temporaryDirectory
+        let home = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("pauto-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let projectDir = home.appendingPathComponent("Proj", isDirectory: true)

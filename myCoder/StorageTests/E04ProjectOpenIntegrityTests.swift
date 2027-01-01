@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -22,7 +23,7 @@ struct E04ProjectOpenIntegrityTests {
     }
 
     private func makeIsolatedEnv() throws -> IsolatedEnv {
-        let base = FileManager.default.temporaryDirectory
+        let base = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mimo-e04-tests-\(UUID().uuidString)")
         let projectDir = base.appendingPathComponent("proj")
         let home = base.appendingPathComponent("home")

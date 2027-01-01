@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 import MyCoderCore
@@ -218,7 +219,7 @@ struct OrdinaryWireLedgerTests {
 
     @Test("Private file reopen recovers a confirmed abandoned epoch and preserves pending result evidence")
     func reopenedRecovery() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ordinary-ledger-\(UUID().uuidString)")
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent("ordinary-ledger-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
                                                  attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: root) }
@@ -280,7 +281,7 @@ struct OrdinaryWireLedgerTests {
     @Test("A terminal wire checkpoint survives reopening before the final presentation commit")
     func reopenedTerminalPresentation() throws {
         for state in [Wire.TurnState.completed, .failed, .interrupted] {
-            let root = FileManager.default.temporaryDirectory.appendingPathComponent("ordinary-ledger-terminal-\(UUID().uuidString)")
+            let root = TestDatabaseScratch.runnerRoot.appendingPathComponent("ordinary-ledger-terminal-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
                                                     attributes: [.posixPermissions: 0o700])
             defer { try? FileManager.default.removeItem(at: root) }
@@ -390,7 +391,7 @@ struct OrdinaryWireLedgerTests {
 
     @Test("Restarted explicit retry binds original authored bytes, archives exact old part results, resets atomically")
     func retryAfterReopen() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ordinary-retry-\(UUID().uuidString)")
+        let root = TestDatabaseScratch.runnerRoot.appendingPathComponent("ordinary-retry-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("fixture.sqlite")

@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import MyCoderStorageTestSupport
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
@@ -10,7 +11,7 @@ struct SessionDeleteAndUnarchiveTests {
 
     @Test("unarchiveSession возвращает архивный чат проекта в список")
     func projectUnarchiveTouchesProjectTable() throws {
-        let base = FileManager.default.temporaryDirectory
+        let base = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("unarchive-\(UUID().uuidString)")
         let projectDir = base.appendingPathComponent("project")
         let home = base.appendingPathComponent("home")

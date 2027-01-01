@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderCore
@@ -68,7 +69,7 @@ struct LocalHistoryParallelReadProbeTests {
     @Test("Measure eight independent readonly SQLite worker tasks over the same ten-turn tail")
     func matchedReadonlyReaders() async throws {
         try #require(TestRunDetector.isRunningTests)
-        let root = FileManager.default.temporaryDirectory
+        let root = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("mycoder-sql-read-probe-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer {

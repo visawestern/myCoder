@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderStorageTestSupport
 import SQLite
 import Testing
 @testable import MyCoderStorage
@@ -95,7 +96,7 @@ struct ProjectNamespaceBackupTests {
     /// - What: creates and removes an isolated SQLite project and backup directory.
     /// - Dependencies: FileManager, ProjectDatabaseManager.
     private func withFixture(_ body: (Fixture) throws -> Void) throws {
-        let directory = FileManager.default.temporaryDirectory
+        let directory = TestDatabaseScratch.runnerRoot
             .appendingPathComponent("project-backup-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer {
