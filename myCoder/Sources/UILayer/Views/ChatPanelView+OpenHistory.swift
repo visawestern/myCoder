@@ -180,5 +180,6 @@ extension ChatPanelView {
         messageStore.loadingSessionID = nil
         messageStore.loadedSessionID = sessionID
         flushPendingSpecNodePrompt()
+        resumeExpectedTasksForCurrentOwner(sessionID: sessionID)
     }
 }

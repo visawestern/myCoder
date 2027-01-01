@@ -44,18 +44,33 @@ extension MessageStore {
     /// - What: commit before queue removal and before feed publication, then publish once without a second write.
     /// - Dependencies: DatabaseBridge.commitNewQueuedHuman and original append feed logic.
     package func appendQueuedUserAfterCommit(_ message: Message, scope: OrdinaryStoredHistoryScope,
-                                             composerOwner: ComposerLaunchStorageWitness? = nil, isClaimCurrent: () -> Bool, acknowledge: () -> Bool) -> QueuedUserAppendOutcome {
+                                             composerOwner: ComposerLaunchStorageWitness? = nil,
+                                             expectedTaskSettlement: QueuedExpectedTaskSettlement? = nil,
+                                             isClaimCurrent: () -> Bool, acknowledge: () -> Bool) -> QueuedUserAppendOutcome {
         let sessionID = scope.owner.sessionID
         guard let bridge = dbBridge as? DatabaseBridge,
               !messages(in: sessionID).contains(where: { $0.id.utf8.elementsEqual(message.id.utf8) }),
               isClaimCurrent() else { return .notCommitted }
         let receipt: QueuedHumanAppendReceipt
-        do { receipt = try bridge.commitNewQueuedHuman(message, scope: scope, composerOwner: composerOwner) }
+        do { receipt = try bridge.commitNewQueuedHuman(message, scope: scope, composerOwner: composerOwner,
+            expectedTaskSettlement: expectedTaskSettlement) }
         catch {
             AppLog.reportFailure("Commit queued human chat row", error: error)
             return .notCommitted
         }
+        guard receipt.expectedTaskID == expectedTaskSettlement?.expected.id else { return .committedWithoutAcknowledgement }
+        /// - Input: retained message, receipt and optional expected-task settlement.
+        /// - Output: whether its exact committed owner, human and task image remain current.
+        /// - What: withhold feed/model admission after replacement by a synchronous callback.
+        /// - Dependencies: DatabaseBridge committed queued settlement proof.
+        func settlementCurrent() -> Bool {
+            guard let expectedTaskSettlement else { return true }
+            do { return try bridge.isCommittedQueuedSettlementCurrent(message, receipt: receipt, settlement: expectedTaskSettlement) }
+            catch { return false }
+        }
+        guard settlementCurrent() else { return .committedWithoutAcknowledgement }
         let acknowledged = acknowledge()
+        guard settlementCurrent() else { return .committedWithoutAcknowledgement }
         if let composerOwner {
             // A replacement after the commit cannot receive a stale feed publication.
             do { guard try bridge.db.isComposerLaunchStorageCurrent(composerOwner) else { return .committedWithoutAcknowledgement } }
@@ -64,8 +79,19 @@ extension MessageStore {
         // No generic re-save. If the queue claim unexpectedly vanished after
         // commit, retain the durable human row and explicitly hold the send.
         if !messages(in: sessionID).contains(where: { $0.id.utf8.elementsEqual(message.id.utf8) }) {
+            let admission: (@MainActor () -> Bool)?
+            if expectedTaskSettlement == nil {
+                admission = nil
+            } else {
+                admission = { @MainActor in settlementCurrent() }
+            }
             appendToFeed(message, to: sessionID, recordingLocalPreparation: nil,
-                         storedCountBeforeCommittedAppend: receipt.storedCountBeforeAppend)
+                         storedCountBeforeCommittedAppend: receipt.storedCountBeforeAppend,
+                         afterNotificationAdmission: admission)
+        }
+        if expectedTaskSettlement != nil {
+            guard settlementCurrent(), messages(in: sessionID).contains(where: { $0.id.utf8.elementsEqual(message.id.utf8) })
+            else { return .committedWithoutAcknowledgement }
         }
         return acknowledged ? .committedAndAcknowledged : .committedWithoutAcknowledgement
     }

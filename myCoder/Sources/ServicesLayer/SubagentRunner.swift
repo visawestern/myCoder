@@ -44,65 +44,6 @@ package enum SubagentRunner {
     }
     package static let maxTitleLength = 60
 
-    /// Where the sub-agent model call goes. Mirrors the parent chat's send
-    /// route so the child runs on the same provider the user selected.
-    package enum Transport {
-        case openAICompatible(baseURL: URL, apiKey: String, model: String)
-        case unsupported(reason: String)
-    }
-
-    package struct Context {
-        /// Strictly scoped external search for an independently assigned expected-task strategy review.
-        var strategySearchAuthorization: ExpectedTaskStrategySearchAuthorization?
-        /// Test-only transport injection; production remains the native web_search implementation.
-        var strategySearchFetch: ((URL) async throws -> String)?
-        package let parentSessionID: String
-        package let projectKey: String
-        package let directory: String
-        package let projectRoot: String
-        package let transport: Transport
-        var directTransport: DirectChatTransport = URLSessionDirectChatTransport()
-        /// Extra instructions appended to the sub-agent system prompt. Empty
-        /// for legacy callers; the orchestrator fills them per task.
-        package var directives: [String] = []
-        /// Only the actual parent tool host may attach captured guidance.
-        package var capturedGuidance: CapturedSubagentGuidance?
-        var capturedChild: CapturedGuidedSubagentChildWitness?
-        /// Tools this child may run on its own. Defaults to the read-only set.
-        package var allowedTools: Set<String> = SubagentRunner.readOnlyTools
-        /// Isolated worktree this child works in. Nil = the project itself;
-        /// when set, the executor refuses every path outside it.
-        package var workingRoot: String? = nil
-        /// Одобрение вызова у РОДИТЕЛЯ (книга/владелец 17.12): карточка всплывает
-        /// в родительском чате с пометкой субагента. nil — вызовы исполняются
-        /// без карточки (read-only набор, прежнее поведение).
-        package var approvalRequest: ((WebToolCall) async -> Bool)?
-        /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
-        package var quotaGate: QuotaGate?
-        package var requestDomain: RoleRequestDomain?
-        package var requestQuotaProviders: [CustomProvider]?
-        package var console: ChatConsole?
-        /// Сервисы инструментов приложения: фоновые команды субагента видны
-        /// в панели терминала, память плана — общая с родителем.
-        package var toolServices: ToolRuntimeServices
-
-        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil, approvalRequest: ((WebToolCall) async -> Bool)? = nil, quotaGate: QuotaGate? = nil, console: ChatConsole? = nil, toolServices: ToolRuntimeServices = ToolRuntimeServices()) {
-            self.parentSessionID = parentSessionID
-            self.projectKey = projectKey
-            self.directory = directory
-            self.projectRoot = projectRoot
-            self.transport = transport
-            self.directives = directives
-            self.allowedTools = allowedTools
-            self.workingRoot = workingRoot
-            self.approvalRequest = approvalRequest
-            self.quotaGate = quotaGate
-            self.console = console
-            self.toolServices = toolServices
-        }
-
-    }
-
     /// - Input: `description`.
     /// - Output: однострочный заголовок не длиннее `maxTitleLength`.
     /// - What: убирает переводы строк и trim, затем режет.
@@ -134,14 +75,15 @@ package enum SubagentRunner {
     ///   (`runChild`), чтобы вызывающий мог вернуть id до завершения работы.
     /// - Dependencies: `DatabaseBridge.createSubagentSession/saveMessage`, `title(for:)`.
     package static func makeChild(description: String, prompt: String, context: Context) -> ChatSession {
-        let child = DatabaseBridge.shared.createSubagentSession(
+        let database = context.requestDatabase ?? DatabaseBridge.shared
+        let child = database.createSubagentSession(
             parentSessionID: context.parentSessionID,
             projectKey: context.projectKey,
             directory: context.directory,
             title: title(for: description)
         )
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
-        DatabaseBridge.shared.saveMessage(
+        database.saveMessage(
             Message(role: .user, content: prompt),
             sessionId: child.id
         )
@@ -197,6 +139,12 @@ package enum SubagentRunner {
         executor.webSearchFetch = context.strategySearchFetch
         // A worker in an isolated worktree may only touch that worktree.
         executor.workerWorktreeRoot = context.workingRoot
+        if let database = context.requestDatabase {
+            let childID = child.id
+            executor.expectedTaskGate = {
+                database.allExpectedTasks().filter { $0.sessionID.utf8.elementsEqual(childID.utf8) }
+            }
+        }
 
         // Тот же цикл, что у чата, через общий TurnEngine (книга, п. 3.1):
         // транспорт подагента делает HTTP-раунд и персистит ответ, движок
@@ -210,7 +158,8 @@ package enum SubagentRunner {
                 executor: executor,
                 approvalRequest: context.approvalRequest,
                 guidance: context.capturedGuidance, capturedChild: context.capturedChild, childID: child.id,
-                strategySearchAuthorization: context.strategySearchAuthorization),
+                strategySearchAuthorization: context.strategySearchAuthorization,
+                requestAuthorization: context.expectedTaskChild?.authorization() ?? context.requestAuthorization),
             approvals: SubagentAutoApproval()
         )
         let outcome: (text: String, failed: Bool)
@@ -227,8 +176,13 @@ package enum SubagentRunner {
                 let part = MessagePartContent.toolCall(name: tool, args: "", result: result, callID: id)
                 await MainActor.run {
                     guard !Task.isCancelled else { return }
-                    DatabaseBridge.shared.saveMessage(Message(role: .assistant, content: "", parts: [part],
-                                                             isFinished: true), sessionId: child.id)
+                    if let execution = context.expectedTaskChild {
+                        execution.appendTool(name: tool, callID: id, result: result)
+                    } else {
+                        guard SubagentRunner.guidedChildCurrent(child.id, context: context) else { return }
+                        (context.requestDatabase ?? DatabaseBridge.shared).saveMessage(
+                            Message(role: .assistant, content: "", parts: [part], isFinished: true), sessionId: child.id)
+                    }
                 }
             }
             guard await guidedChildCurrent(child.id, context: context) else { throw CancellationError() }
@@ -252,13 +206,15 @@ package enum SubagentRunner {
     ///   для существующих вызывающих не меняется.
     /// - Dependencies: `makeChild`, `runChild`.
     package static func launch(description: String, prompt: String, context: Context) async -> String {
+        if context.capturedGuidance != nil && context.expectedTaskChildOwner != nil {
+            return CapturedSubagentGuidance.unavailable
+        }
         if context.capturedGuidance != nil {
             guard let (child, capturedContext) = await makeGuidedChild(description: description, prompt: prompt, context: context)
             else { return CapturedSubagentGuidance.unavailable }
             return await runChild(child, description: description, prompt: prompt, context: capturedContext).text
         }
-        let child = makeChild(description: description, prompt: prompt, context: context)
-        return await runChild(child, description: description, prompt: prompt, context: context).text
+        return await runExpectedTaskOrLegacy(description: description, prompt: prompt, context: context).text
     }
 
     /// - Input: `role`.
@@ -286,11 +242,11 @@ package enum SubagentRunner {
                 authorization = {
                     guard guidance.childCurrent(childID, witness: witness) else { throw CancellationError() }
                 }
-            } else { authorization = nil }
+            } else { authorization = context.expectedTaskChild?.authorization() ?? context.requestAuthorization }
             return try await DirectChatClient.send(
                 baseURL: baseURL.absoluteString,
                 apiKey: apiKey,
-                providerID: context.capturedGuidance?.providerID,
+                providerID: context.capturedGuidance?.providerID ?? context.requestProviderID,
                 model: model,
                 messages: conversation.map { message in
                     DirectChatMessage(role: SubagentRunner.roleName(message.role), content: message.content)
@@ -299,7 +255,7 @@ package enum SubagentRunner {
                 transport: context.directTransport,
                 quotaGate: context.quotaGate,
                 quotaProviders: context.requestQuotaProviders,
-                authorizeDispatch: authorization, diagnostics: context.requestDomain?.diagnostics ?? .live,
+                authorizeDispatch: authorization, diagnostics: context.requestDomain?.diagnostics ?? context.requestDiagnostics ?? .live,
                 roleRequestDomain: context.requestDomain
             )
         case .unsupported(let reason):
@@ -329,6 +285,21 @@ private struct SubagentToolExecutor: TurnToolExecuting {
     let capturedChild: CapturedGuidedSubagentChildWitness?
     let childID: String
     let strategySearchAuthorization: ExpectedTaskStrategySearchAuthorization?
+    let requestAuthorization: DirectRequestDispatch.Authorization?
+
+    /// - Input: optional captured request owner.
+    /// - Output: whether the original worker still has authority.
+    /// - What: deny before and after local/external reads; legacy callers remain unchanged.
+    /// - Dependencies: the supplied owner authorization.
+    private func requestCurrent() async -> Bool {
+        guard let requestAuthorization else { return true }
+        guard !Task.isCancelled else { return false }
+        do {
+            try await requestAuthorization()
+            return true
+        }
+        catch { return false }
+    }
 
     /// - Input: вызов инструмента.
     /// - Output: результат или отказ текстом.
@@ -338,6 +309,7 @@ private struct SubagentToolExecutor: TurnToolExecuting {
     /// - Dependencies: `WebToolProtocolEmulator`, `WebToolAccessGate`,
     ///   `ProjectWebToolExecutor`.
     func execute(_ call: WebToolCall) async -> String {
+        guard await requestCurrent() else { return ToolCallSkipReason.cancelled.text }
         let canonicalName = WebToolProtocolEmulator.canonicalized(call).name
         if !allowedTools.contains(canonicalName) {
             return "denied: \(call.name) may not run inside a sub-agent. Ask the parent agent to perform changes; report what you found instead."
@@ -346,7 +318,8 @@ private struct SubagentToolExecutor: TurnToolExecuting {
             return "denied: \(outside) is outside the project. A sub-agent may only read inside the project; ask the parent agent."
         }
         if canonicalName == WebEmulatedTool.webSearch.rawValue, let authority = strategySearchAuthorization {
-            return await executor.executeStrategySearch(call, authority: authority, childID: childID)
+            let result = await executor.executeStrategySearch(call, authority: authority, childID: childID)
+            return await requestCurrent() ? result : ToolCallSkipReason.cancelled.text
         }
         if let guidance {
             guard let witness = capturedChild, await guidance.childCurrent(childID, witness: witness) else {
@@ -370,7 +343,9 @@ private struct SubagentToolExecutor: TurnToolExecuting {
                 return "denied by the user: \(call.name) was not executed. Ask the parent agent how to proceed."
             }
         }
-        return await executor.execute(call, userApproved: true)
+        guard await requestCurrent() else { return ToolCallSkipReason.cancelled.text }
+        let result = await executor.execute(call, userApproved: true)
+        return await requestCurrent() ? result : ToolCallSkipReason.cancelled.text
     }
 }
 
@@ -414,10 +389,17 @@ private actor SubagentPromptTransport: ChatTransport {
         let result = try await SubagentRunner.callModel(conversation: input, context: context, childID: childID)
         if context.capturedGuidance != nil {
             try await SubagentRunner.persistGuidedChildReply(result.content, childID: childID, context: context)
+        } else if let execution = context.expectedTaskChild {
+            try await execution.appendReply(result.content)
         } else {
-            DatabaseBridge.shared.saveMessage(Message(role: .assistant, content: result.content, isFinished: true), sessionId: childID)
+            guard await SubagentRunner.guidedChildCurrent(childID, context: context) else { throw CancellationError() }
+            (context.requestDatabase ?? DatabaseBridge.shared).saveMessage(
+                Message(role: .assistant, content: result.content, isFinished: true), sessionId: childID)
         }
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
+        if context.expectedTaskChildOwner != nil {
+            guard await SubagentRunner.guidedChildCurrent(childID, context: context) else { throw CancellationError() }
+        }
         let events = response.events(content: result.content, finishReason: result.finishReason)
         return AsyncThrowingStream { continuation in
             for event in events { continuation.yield(event) }

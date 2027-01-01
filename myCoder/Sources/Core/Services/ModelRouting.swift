@@ -273,6 +273,53 @@ package struct ModelRoutingStore {
         return read(key: projectKey, id: root)
     }
 
+    /// - Input: exact addressed saved chat and its project root.
+    /// - Output: its saved routing configuration, a normal empty default, or nil on ambiguity/corruption.
+    /// - What: a delayed expected task cannot borrow published routing state from a different chat.
+    /// - Dependencies: the same injected defaults domain and byte-exact stored keys.
+    package func exactOwnedConfiguration(projectRoot: String, sessionID: String) -> ModelRoutingConfiguration? {
+        guard let chats = exactOwnedDictionary(chatKey), let projects = exactOwnedDictionary(projectKey) else { return nil }
+        return Self.resolveOwnedConfiguration(chats: chats, projects: projects, projectRoot: projectRoot, sessionID: sessionID)
+    }
+
+    /// - Input: saved route maps and the addressed identity.
+    /// - Output: exact decoded owned route or nil for ambiguous/malformed data.
+    /// - What: independent of UI selection or ambient preferences.
+    /// - Dependencies: String UTF-8 and JSONDecoder.
+    package static func resolveOwnedConfiguration(chats: [String: Data], projects: [String: Data],
+        projectRoot: String, sessionID: String) -> ModelRoutingConfiguration? {
+        guard !sessionID.isEmpty else { return nil }
+        if let key = chats.keys.first(where: { $0 == sessionID }) {
+            guard key.utf8.elementsEqual(sessionID.utf8), let data = chats[key] else { return nil }
+            return decodeOwnedConfiguration(data)
+        }
+        guard !projectRoot.isEmpty else { return ModelRoutingConfiguration() }
+        let root = ChatSession.normalizedPath(projectRoot)
+        guard let key = projects.keys.first(where: { $0 == root }) else { return ModelRoutingConfiguration() }
+        guard key.utf8.elementsEqual(root.utf8), let data = projects[key] else { return nil }
+        return decodeOwnedConfiguration(data)
+    }
+
+    /// - Input: original routing store key.
+    /// - Output: persisted map; absent is empty, malformed is unavailable.
+    /// - What: distinguish missing data from damaged data instead of choosing another route.
+    /// - Dependencies: injected defaults.
+    private func exactOwnedDictionary(_ key: String) -> [String: Data]? {
+        guard let object = defaults.object(forKey: key) else { return [:] }
+        guard let data = object as? Data else { return nil }
+        do { return try JSONDecoder().decode([String: Data].self, from: data) }
+        catch { return nil }
+    }
+
+    /// - Input: exact owned serialized route configuration.
+    /// - Output: a decoded value or unavailable.
+    /// - What: malformed overrides must not fall through to a project/global route.
+    /// - Dependencies: JSONDecoder.
+    private static func decodeOwnedConfiguration(_ data: Data) -> ModelRoutingConfiguration? {
+        do { return try JSONDecoder().decode(ModelRoutingConfiguration.self, from: data) }
+        catch { return nil }
+    }
+
     /// Project default only (scope toggle in the routing menu reads it when
     /// the user switches editing from «Чат» to «Проект»).
     /// - Input: `projectRoot` — String

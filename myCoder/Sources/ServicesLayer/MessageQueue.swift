@@ -100,18 +100,24 @@ package class MessageQueue: ObservableObject {
         guard item.id == claim.itemID, message.content.utf8.elementsEqual(item.text.utf8),
               let savedChatID = item.savedChatID, savedChatID.utf8.elementsEqual(scope.owner.sessionID.utf8)
         else { return .notCommitted }
-        if let taskID = item.expectedTaskID {
-            guard let task = expectedTasks.task(id: taskID),
-                  task.sessionID.utf8.elementsEqual(scope.owner.sessionID.utf8),
-                  task.text.utf8.elementsEqual(item.text.utf8), task.status == .queuedInline
+        let settlement: QueuedExpectedTaskSettlement?
+        if item.expectedTaskID != nil {
+            guard let database = history.dbBridge as? DatabaseBridge,
+                  expectedTasks.ownsDatabase(database),
+                  let task = expectedTasks.exactQueuedDirective(item),
+                  let prepared = QueuedExpectedTaskSettlement(task: task, scope: scope, database: database.db)
             else { return .notCommitted }
-        }
+            settlement = prepared
+        } else { settlement = nil }
         return withExpectedTaskPublications(item.expectedTaskID.map { [$0] } ?? []) {
             let outcome = history.appendQueuedUserAfterCommit(message, scope: scope,
-                isClaimCurrent: { canAcknowledgeProcessing(claim) }, acknowledge: {
-                    guard acknowledgeProcessing(claim) else { return false }
-                    expectedTasks.settleQueuedDirective(item, as: .done)
-                    return true
+                expectedTaskSettlement: settlement, isClaimCurrent: { canAcknowledgeProcessing(claim) }, acknowledge: {
+                    let acknowledged = acknowledgeProcessing(claim)
+                    if let settlement {
+                        let published = expectedTasks.publishCommittedQueuedSettlement(settlement)
+                        return acknowledged && published
+                    }
+                    return acknowledged
                 })
             holdCommittedWithoutAcknowledgement(claim, outcome: outcome)
             return outcome
@@ -308,9 +314,8 @@ package class MessageQueue: ObservableObject {
         status: ExpectedTask.Status) -> QueuedMessage? {
         guard let item = pendingMessages.first(where: { $0.id == id }) else { return nil }
         return withExpectedTaskPublications(item.expectedTaskID.map { [$0] } ?? []) {
-            guard let removed = remove(id: id) else { return nil }
-            store.settleQueuedDirective(removed, as: status)
-            return removed
+            guard store.settleQueuedDirective(item, as: status) else { return nil }
+            return remove(id: id)
         }
     }
 
@@ -370,14 +375,35 @@ extension ExpectedTaskStore {
     ///   из Stop) ставил её в очередь снова — директива уходила второй раз.
     /// - Dependencies: `ExpectedTaskStore`, `ExpectedTaskStatusLogic`.
     @MainActor
-    package func settleQueuedDirective(_ queued: QueuedMessage, as status: ExpectedTask.Status) {
+    @discardableResult
+    package func settleQueuedDirective(_ queued: QueuedMessage, as status: ExpectedTask.Status) -> Bool {
+        guard queued.expectedTaskID != nil else { return true }
+        guard let task = exactQueuedDirective(queued),
+              ExpectedTaskStatusLogic.canTransition(from: task.status, to: status) else { return false }
+        return update(id: task.id, sessionID: task.sessionID, expected: task) { stored in
+            _ = ExpectedTaskStatusLogic.transition(&stored, to: status)
+        }
+    }
+
+    /// - Input: the actual queued item and immutable persisted directive.
+    /// - Output: original active queued task only if all retained input bytes agree.
+    /// - What: a forged/mismatched queue item cannot consume another directive.
+    /// - Dependencies: exact owner, file and image identities.
+    @MainActor package func exactQueuedDirective(_ queued: QueuedMessage) -> ExpectedTask? {
         guard let taskID = queued.expectedTaskID, let sessionID = queued.savedChatID,
               let current = tasks(for: sessionID).first(where: { $0.id == taskID }),
               current.sessionID.utf8.elementsEqual(sessionID.utf8),
-              current.text.utf8.elementsEqual(queued.text.utf8), current.status == .queuedInline else { return }
-        self.update(id: taskID, sessionID: sessionID) { stored in
-            _ = ExpectedTaskStatusLogic.transition(&stored, to: status)
-        }
+              current.text.utf8.elementsEqual(queued.text.utf8), current.status == .queuedInline,
+              current.files.count == queued.files.count, current.images.count == queued.images.count,
+              zip(current.files, queued.files).allSatisfy({ old, item in
+                  old.name.utf8.elementsEqual(item.name.utf8) && old.type == item.type
+                      && ((old.path == nil && item.path == nil)
+                          || (old.path.map { Data($0.utf8) } == item.path.map { Data($0.utf8) }))
+              }),
+              zip(current.images, queued.images).allSatisfy({ old, item in
+                  old.base64.utf8.elementsEqual(item.base64.utf8) && old.mimeType.utf8.elementsEqual(item.mimeType.utf8)
+              }) else { return nil }
+        return current
     }
 }
 
@@ -408,8 +434,12 @@ extension MessageQueue {
     package func beginForcedSend(id: UUID, store: ExpectedTaskStore, stop: () -> Void) -> Bool {
         guard !committedWithoutAcknowledgementIDs.contains(id),
               (activeProcessingClaim == nil || processingAcknowledged), pendingMessages.contains(where: { $0.id == id }) else { return false }
+        let wasPaused = isPaused
         pause()
-        guard removeSettlingDirective(id: id, store: store, status: .done) != nil else { return false }
+        guard removeSettlingDirective(id: id, store: store, status: .done) != nil else {
+            if !wasPaused { resume() }
+            return false
+        }
         stop()
         return true
     }

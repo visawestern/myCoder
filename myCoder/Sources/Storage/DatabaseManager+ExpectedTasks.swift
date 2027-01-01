@@ -112,6 +112,25 @@ extension DatabaseManager {
         ))
     }
 
+    /// - Input: exact persisted payload fields and retained immutable task attachments.
+    /// - Output: exact file and image arrays, or false on changed/malformed values.
+    /// - What: preserve original task data without canonical alias or malformed empty fallback.
+    /// - Dependencies: existing JSON DTOs and exact ordered field comparison.
+    func expectedTaskPayloadMatches(_ row: Row, task: ExpectedTask) -> Bool {
+        do {
+            let files = try JSONDecoder().decode([FileInfoDTO].self, from: Data((try row.get(expectedTaskFiles)).utf8))
+            let images = try JSONDecoder().decode([ClipboardImageDTO].self, from: Data((try row.get(expectedTaskImages)).utf8))
+            guard files.count == task.files.count, images.count == task.images.count else { return false }
+            return zip(files, task.files).allSatisfy { saved, live in
+                saved.name.utf8.elementsEqual(live.name.utf8) && saved.type == live.type.rawValue
+                    && saved.path.map { Data($0.utf8) } == live.path.map { Data($0.utf8) }
+            } && zip(images, task.images).allSatisfy { saved, live in
+                saved.base64.utf8.elementsEqual(live.base64.utf8)
+                    && saved.mimeType.utf8.elementsEqual(live.mimeType.utf8)
+            }
+        } catch { return false }
+    }
+
     /// - Input: id
     /// - Output: none
     /// - What: removes one row

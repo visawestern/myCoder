@@ -203,7 +203,18 @@ extension SubagentRunner {
     /// - What: recheck the actual child row and parent on both sides of physical I/O.
     /// - Dependencies: the exact guided owner witness.
     @MainActor static func guidedChildCurrent(_ childID: String, context: Context) -> Bool {
-        guard let guidance = context.capturedGuidance else { return true }
+        guard let guidance = context.capturedGuidance else {
+            if context.expectedTaskChildOwner != nil {
+                guard let child = context.expectedTaskChild,
+                      child.witness.childID.utf8.elementsEqual(childID.utf8) else { return false }
+                return child.current()
+            }
+            do {
+                try context.requestAuthorization?()
+                return true
+            }
+            catch { return false }
+        }
         guard let witness = context.capturedChild else { return false }
         return guidance.matchesTransport(context.transport) && guidance.childCurrent(childID, witness: witness)
     }
@@ -239,7 +250,13 @@ extension SubagentRunner {
                 return true
             } catch { return false }
         }
-        DatabaseBridge.shared.setSubagentStatus(sessionID: childID, status: failed ? statusFailed : statusDone)
+        if context.expectedTaskChildOwner != nil {
+            guard let child = context.expectedTaskChild,
+                  child.witness.childID.utf8.elementsEqual(childID.utf8) else { return false }
+            return child.settle(failed: failed)
+        }
+        (context.requestDatabase ?? DatabaseBridge.shared).setSubagentStatus(
+            sessionID: childID, status: failed ? statusFailed : statusDone)
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
         return true
     }

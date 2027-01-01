@@ -12,6 +12,8 @@ package final class ExpectedTaskStore: ObservableObject {
     @Published package private(set) var tasksBySessionID: [String: [ExpectedTask]] = [:]
 
     private let bridge: DatabaseBridge
+    private var assessmentClaims: [UUID: UUID] = [:]
+    private var mutatingTaskCache = false
 
     /// - Input: the database bridge (tests inject an in-memory one);
     ///   `markInterrupted` clears the in-flight statuses left by a crash.
@@ -22,20 +24,74 @@ package final class ExpectedTaskStore: ObservableObject {
         }
     }
 
+    /// - Input: the actual owning database bridge.
+    /// - Output: true only for this store's exact persistence domain.
+    /// - What: prevent another window/test store from lending its in-memory task cache.
+    /// - Dependencies: the injected DatabaseBridge.
+    package func ownsDatabase(_ database: DatabaseBridge) -> Bool { bridge === database }
+
+    /// - Input: the cached exact active directive.
+    /// - Output: one claim before publishing assessing, or nil for another claimant.
+    /// - What: a reentrant/deferred checkpoint cannot launch a second model for the same directive.
+    /// - Dependencies: legal expected-task transitions and the original persisted cache.
+    package func claimAssessment(_ task: ExpectedTask, owner: ExpectedTaskChildOwner? = nil) -> UUID? {
+        guard !mutatingTaskCache, assessmentClaims[task.id] == nil,
+              let current = tasks(for: task.sessionID).first(where: { $0.id == task.id }),
+              current.sessionID.utf8.elementsEqual(task.sessionID.utf8),
+              current.text.utf8.elementsEqual(task.text.utf8),
+              ExpectedTaskStatusLogic.canTransition(from: current.status, to: .assessing) else { return nil }
+        let claim = UUID()
+        assessmentClaims[task.id] = claim
+        guard update(id: task.id, sessionID: task.sessionID, owner: owner, { stored in
+            _ = ExpectedTaskStatusLogic.transition(&stored, to: .assessing)
+        }) else {
+            finishAssessment(task.id, claim: claim)
+            return nil
+        }
+        return claim
+    }
+
+    /// - Input: original task and optional exact assessment nonce.
+    /// - Output: whether one assessment owns this task.
+    /// - What: no stale result can alter a replacement claim.
+    /// - Dependencies: assessmentClaims.
+    package func ownsAssessment(_ taskID: UUID, claim: UUID? = nil) -> Bool {
+        guard let active = assessmentClaims[taskID] else { return false }
+        return claim.map { active == $0 } ?? true
+    }
+
+    /// - Input: original task and its exact nonce.
+    /// - Output: none.
+    /// - What: only the original assessor relinquishes its claim.
+    /// - Dependencies: assessmentClaims.
+    package func finishAssessment(_ taskID: UUID, claim: UUID) {
+        guard assessmentClaims[taskID] == claim else { return }
+        assessmentClaims[taskID] = nil
+    }
+
     /// Load one chat's tasks from the database into the published cache.
     /// - Input: sessionID
     /// - Output: none
     /// - What: replaces the cached list from the database
     /// - Dependencies: DatabaseBridge.expectedTasks
     package func load(sessionID: String) {
+        guard !mutatingTaskCache else { return }
+        mutatingTaskCache = true
+        defer { mutatingTaskCache = false }
         var tasks = bridge.expectedTasks(sessionId: sessionID)
         // Восстановление после краха (F-ET-3): interrupted не имеет пути
         // вперёд сам по себе — ведём его через легальные assessing→deferred,
         // чтобы существующий reevaluate подобрал директиву снова.
         for index in tasks.indices where tasks[index].status == .interrupted {
-            if ExpectedTaskStatusLogic.transition(&tasks[index], to: .assessing) {
-                _ = ExpectedTaskStatusLogic.transition(&tasks[index], to: .deferred)
-                bridge.updateExpectedTask(tasks[index])
+            let previous = tasks[index]
+            var recovered = previous
+            if ExpectedTaskStatusLogic.transition(&recovered, to: .assessing) {
+                _ = ExpectedTaskStatusLogic.transition(&recovered, to: .deferred)
+                do {
+                    if try bridge.db.compareAndUpdateExpectedTask(expected: previous, replacement: recovered) {
+                        tasks[index] = recovered
+                    }
+                } catch { AppLog.reportFailure("Recover expected task", error: error) }
             }
         }
         tasksBySessionID[sessionID] = tasks
@@ -65,17 +121,66 @@ package final class ExpectedTaskStore: ObservableObject {
         return copy
     }
 
-    /// Mutate one task in place (status, reason, child ids…) and persist it.
-    /// - Input: id, sessionID, body
-    /// - Output: none
-    /// - What: mutates one task and persists it
-    /// - Dependencies: DatabaseBridge.updateExpectedTask
-    package func update(id: UUID, sessionID: String, _ body: (inout ExpectedTask) -> Void) {
-        guard var tasks = tasksBySessionID[sessionID],
-              let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        body(&tasks[index])
-        bridge.updateExpectedTask(tasks[index])
-        tasksBySessionID[sessionID] = tasks
+    /// - Input: exact cached directive and optional original physical parent plus mutation.
+    /// - Output: true only after a verified durable update and matching cache publication.
+    /// - What: do not publish a false status or overwrite another store's newer row.
+    /// - Dependencies: checked database compare-and-set.
+    @discardableResult
+    package func update(id: UUID, sessionID: String, expected: ExpectedTask? = nil,
+                        owner: ExpectedTaskChildOwner? = nil, _ body: (inout ExpectedTask) -> Void) -> Bool {
+        guard !mutatingTaskCache, var tasks = tasksBySessionID[sessionID],
+              let index = tasks.firstIndex(where: { $0.id == id }),
+              tasks[index].sessionID.utf8.elementsEqual(sessionID.utf8) else { return false }
+        mutatingTaskCache = true
+        defer { mutatingTaskCache = false }
+        let original = expected ?? tasks[index]
+        guard original.id == id, original.sessionID.utf8.elementsEqual(sessionID.utf8),
+              original.text.utf8.elementsEqual(tasks[index].text.utf8) else { return false }
+        var replacement = original
+        body(&replacement)
+        do {
+            guard try bridge.db.compareAndUpdateExpectedTask(expected: original, replacement: replacement, owner: owner)
+            else { return false }
+            tasks[index] = replacement
+            tasksBySessionID[sessionID] = tasks
+            return try bridge.db.isExpectedTaskCASCurrent(replacement, owner: owner)
+        } catch {
+            AppLog.reportFailure("Commit expected task update", error: error)
+            return false
+        }
+    }
+
+    /// - Input: just committed task image and optional original physical owner.
+    /// - Output: true only for the same persisted task, never cache-only.
+    /// - What: recheck between outward notifications when an earlier callback may retire storage.
+    /// - Dependencies: checked database read.
+    package func isCommittedCurrent(_ task: ExpectedTask, owner: ExpectedTaskChildOwner? = nil) -> Bool {
+        do { return try bridge.db.isExpectedTaskCASCurrent(task, owner: owner) }
+        catch { return false }
+    }
+
+    /// - Input: typed queue settlement already committed atomically with the saved user row.
+    /// - Output: current cache adopted that exact persisted terminal image or false.
+    /// - What: never write the expected-task row again after its human transaction.
+    /// - Dependencies: explicit storage identity and exact current task image.
+    package func publishCommittedQueuedSettlement(_ settlement: QueuedExpectedTaskSettlement) -> Bool {
+        let task = settlement.replacement
+        guard !mutatingTaskCache, settlement.belongs(to: bridge.db),
+              var tasks = tasksBySessionID[task.sessionID],
+              let index = tasks.firstIndex(where: { $0.id == task.id }),
+              tasks[index].sessionID.utf8.elementsEqual(task.sessionID.utf8),
+              tasks[index].text.utf8.elementsEqual(task.text.utf8) else { return false }
+        mutatingTaskCache = true
+        defer { mutatingTaskCache = false }
+        do {
+            guard try bridge.db.isQueuedExpectedTaskSettlementCurrent(settlement) else { return false }
+            tasks[index] = task
+            tasksBySessionID[task.sessionID] = tasks
+            return try bridge.db.isQueuedExpectedTaskSettlementCurrent(settlement)
+        } catch {
+            AppLog.reportFailure("Publish committed queued task", error: error)
+            return false
+        }
     }
 
     /// Convenience for the cancel button.

@@ -62,10 +62,8 @@ package final class WorktreeWorkerCoordinator {
                 try WorktreeService.patch(worktreePath: worktree)
             },
             runSubagent: { context, description, prompt in
-                let child = SubagentRunner.makeChild(
+                let outcome = await SubagentRunner.runExpectedTaskOrLegacy(
                     description: description, prompt: prompt, context: context)
-                let outcome = await SubagentRunner.runChild(
-                    child, description: description, prompt: prompt, context: context)
                 return (outcome.text, outcome.failed)
             },
             merge: { worktree, repoRoot in
@@ -95,6 +93,7 @@ package final class WorktreeWorkerCoordinator {
              context: SubagentRunner.Context,
              workerPrompt: String) async -> Outcome {
         let deps = dependencies
+        guard admitsExpectedParent(context) else { return .notMerged("expected task owner retired before worktree creation") }
         let worktree: URL
         do {
             worktree = try deps.createWorktree(repoRoot, task.text)
@@ -132,6 +131,10 @@ package final class WorktreeWorkerCoordinator {
             "Verify diff: \(task.text)",
             WorktreeDiffVerificationLogic.verificationPrompt(taskTitle: task.text, diff: diff)
         )
+        guard !verification.failed, admitsExpectedParent(context) else {
+            try? deps.removeWorktree(repoRoot, worktree) // best-effort: failed verifier must not leave its worktree
+            return .notMerged("verifier failed or expected task owner retired")
+        }
         switch WorktreeDiffVerificationLogic.decision(from: verification.text) {
         case .rejected(let reason):
             try? deps.removeWorktree(repoRoot, worktree)
@@ -145,8 +148,11 @@ package final class WorktreeWorkerCoordinator {
             return .notMerged("cancelled before merge")
         }
 
-        let mergeResult = await serializedMerge(repoRoot: repoRoot) {
-            await deps.merge(worktree, repoRoot)
+        let mergeResult = await serializedMerge(repoRoot: repoRoot) { [self] in
+            guard admitsExpectedParent(context), !deps.isCancelled(task.id) else {
+                return .conflict("expected task owner retired before merge")
+            }
+            return await deps.merge(worktree, repoRoot)
         }
         try? deps.removeWorktree(repoRoot, worktree)
         switch mergeResult {
@@ -162,6 +168,20 @@ package final class WorktreeWorkerCoordinator {
         case .rollbackFailed(let reason):
             return .notMerged("rollback failed: \(reason)")
         }
+    }
+
+    /// - Input: original expected-task worker context.
+    /// - Output: same retained owner remains current, or unchanged legacy admission.
+    /// - What: don't begin or merge a worktree after the captured route/owner was revoked.
+    /// - Dependencies: original expected-task authorization.
+    private func admitsExpectedParent(_ context: SubagentRunner.Context) -> Bool {
+        guard context.expectedTaskChildOwner != nil else { return true }
+        guard let authorize = context.requestAuthorization else { return false }
+        do {
+            try authorize()
+            return true
+        }
+        catch { return false }
     }
 
     /// - Input: the repository root and the merge to run.

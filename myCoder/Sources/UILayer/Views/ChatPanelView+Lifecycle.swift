@@ -65,6 +65,9 @@ extension ChatPanelView {
         let projectID = appState.selectedWorkspace?.id
             ?? appState.selectedWorkspace?.path ?? "global"
         appState.showPanelForChatIfPooled(projectID: projectID, chatID: sessionID)
+        if messageStore.loadingSessionID == nil {
+            resumeExpectedTasksForCurrentOwner(sessionID: sessionID)
+        }
     }
 
     /// Prewarming only pays off when it uses exactly the render profile of the

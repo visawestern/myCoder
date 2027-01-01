@@ -122,11 +122,7 @@ package final class ExpectedTaskDispatcher: ObservableObject {
                               prompt: String,
                               context: SubagentRunner.Context) async
         -> (childID: String, text: String, failed: Bool) {
-        let child = SubagentRunner.makeChild(
-            description: description, prompt: prompt, context: context)
-        let outcome = await SubagentRunner.runChild(
-            child, description: description, prompt: prompt, context: context)
-        return (child.id, outcome.text, outcome.failed)
+        await SubagentRunner.runExpectedTaskOrLegacy(description: description, prompt: prompt, context: context)
     }
 
     /// Apply settings limits. The semaphore is only rebuilt while idle: tasks
@@ -160,7 +156,9 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         let active = store.tasks(for: sessionID).filter {
             OrchestratorIntakeLogic.activeStatuses.contains($0.status)
         }
-        guard active.count < limits.maxPerChat else { return nil }
+        guard active.count < limits.maxPerChat,
+              let admitted = store.tasks(for: sessionID).first(where: { $0.id == taskID }),
+              admitted.sessionID.utf8.elementsEqual(sessionID.utf8) else { return nil }
         // The run acquires and releases the SAME semaphore even if
         // `applyLimits` swaps it meanwhile (F46).
         let gate = semaphore
@@ -168,8 +166,7 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         let handle = Task { [weak self] in
             await gate.acquire()
             if let self, !Task.isCancelled {
-                await self.run(taskID: taskID, sessionID: sessionID,
-                               context: context, prompt: prompt)
+                await self.run(task: admitted, context: context, prompt: prompt)
             }
             await gate.release()
             self?.running[taskID] = nil
@@ -207,6 +204,20 @@ package final class ExpectedTaskDispatcher: ObservableObject {
 
     // MARK: - One task
 
+    /// - Input: worker context and its original owner authorization.
+    /// - Output: true for retained expected-task scope, or unchanged legacy admission.
+    /// - What: never publish a child outcome to a replaced parent after an async return.
+    /// - Dependencies: original expected-task authorization.
+    private func admitsExpectedParent(_ context: SubagentRunner.Context) -> Bool {
+        guard context.expectedTaskChildOwner != nil else { return true }
+        guard let authorize = context.requestAuthorization else { return false }
+        do {
+            try authorize()
+            return true
+        }
+        catch { return false }
+    }
+
     /// - Input: host summary, original child provenance and returned evidence.
     /// - Output: a visible report whose details do not enter raw dialogue.
     /// - What: retain user-visible child reports without granting them authority.
@@ -219,93 +230,128 @@ package final class ExpectedTaskDispatcher: ObservableObject {
         evidenceSink?(sessionID, message)
     }
 
-    /// - Input: taskID, sessionID, context, prompt
-    /// - Output: none
-    /// - What: worker then verifier, updating the task
-    /// - Dependencies: worker, store, ExpectedTaskVerificationLogic
-    private func run(taskID: UUID,
-                     sessionID: String,
-                     context: SubagentRunner.Context,
-                     prompt: String) async {
-        guard let task = store.tasks(for: sessionID).first(where: { $0.id == taskID }) else { return }
-        // Задача, отменённая через стор (восстановленная/внешняя отмена),
-        // не запускается: терминальный статус — стоп до воркера (F-ET-1).
-        guard !ExpectedTaskStatusLogic.isTerminal(task.status) else { return }
-        store.update(id: taskID, sessionID: sessionID) { task in
-            if task.status == .pending || task.status == .deferred {
-                _ = ExpectedTaskStatusLogic.transition(&task, to: .assessing)
-            }
-            _ = ExpectedTaskStatusLogic.transition(&task, to: .runningParallel)
-            task.disposition = .parallel
-        }
+    /// - Input: original queue snapshot, context and prompt.
+    /// - Output: none; every externally visible status is verified persisted first.
+    /// - What: preserve the pre-await task image; a stale callback or refused write never publishes green.
+    /// - Dependencies: exact task CAS, original owner and worker verification.
+    private func run(task: ExpectedTask, context: SubagentRunner.Context, prompt: String) async {
+        let taskID = task.id, sessionID = task.sessionID, owner = context.expectedTaskChildOwner
+        guard [.pending, .deferred, .assessing].contains(task.status),
+              !isNowTerminal(taskID: taskID, sessionID: sessionID),
+              store.update(id: taskID, sessionID: sessionID, expected: task, owner: owner, { stored in
+                  if stored.status == .pending || stored.status == .deferred {
+                      _ = ExpectedTaskStatusLogic.transition(&stored, to: .assessing)
+                  }
+                  _ = ExpectedTaskStatusLogic.transition(&stored, to: .runningParallel)
+                  stored.disposition = .parallel
+              }),
+              let runningTask = currentTask(taskID: taskID, sessionID: sessionID, status: .runningParallel),
+              admitsExpectedParent(context) else { return }
         let title = String(task.text.prefix(80))
         noteSink?(sessionID, "⚡️ Parallel sub-agent launched: \(title). Before commit, wait for its result and verify it.")
-
-        // The legacy child puts its description in the system message.
+        guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID),
+              admitsExpectedParent(context) else { return }
         // A strategy objection is local history, not its model-facing role.
         let research = OrchestratorWorkOrder.challengesApproach(task.text)
         let workerContext = research ? store.strategyResearchContext(task: task, context: context) : context
         let outcome = await worker(research ? "Task: Independent strategy research" : "Task: \(task.text)", prompt, workerContext)
-        // Отмена через стор не отменяет Task диспетчера: проверяем и статус,
-        // иначе верификатор запускается и пишет в отменённую строку (F-ET-1).
-        guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID) else { return }
-        store.update(id: taskID, sessionID: sessionID) { $0.childSessionID = outcome.childID }
+        guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID),
+              admitsExpectedParent(context) else { return }
+        await finishWorker(task: runningTask, context: context, workerContext: workerContext,
+            outcome: outcome, research: research, title: title, prompt: prompt)
+    }
 
-        if outcome.failed {
-            store.update(id: taskID, sessionID: sessionID) { task in
-                _ = ExpectedTaskStatusLogic.transition(&task, to: .failed)
-                task.reason = String(outcome.text.prefix(OrchestratorIntakeLogic.maxReasonLength))
+    /// - Input: exact snapshot captured before the worker awaited.
+    /// - Output: failed state or admitted verifying phase, only following a successful CAS.
+    /// - What: child result and next phase are one persisted mutation.
+    /// - Dependencies: original owner, expected store and verifier.
+    private func finishWorker(task: ExpectedTask, context: SubagentRunner.Context, workerContext: SubagentRunner.Context,
+        outcome: (childID: String, text: String, failed: Bool), research: Bool, title: String, prompt: String) async {
+        let taskID = task.id, sessionID = task.sessionID, owner = context.expectedTaskChildOwner
+        let committed = store.update(id: taskID, sessionID: sessionID, expected: task, owner: owner) { stored in
+            if !outcome.childID.isEmpty { stored.childSessionID = outcome.childID }
+            if outcome.failed {
+                _ = ExpectedTaskStatusLogic.transition(&stored, to: .failed)
+                stored.reason = String(outcome.text.prefix(OrchestratorIntakeLogic.maxReasonLength))
+            } else {
+                _ = ExpectedTaskStatusLogic.transition(&stored, to: .verifying)
             }
+        }
+        guard committed else { return }
+        if outcome.failed {
             publishEvidence(sessionID: sessionID, summary: "❌ Parallel sub-agent failed: \(title).",
                             source: "Worker \(outcome.childID)", text: outcome.text)
             return
         }
-
-        store.update(id: taskID, sessionID: sessionID) { task in
-            _ = ExpectedTaskStatusLogic.transition(&task, to: .verifying)
-        }
-
-        guard task.verifyRequired && limits.verifyRequired else {
-            store.update(id: taskID, sessionID: sessionID) { task in
-                _ = ExpectedTaskStatusLogic.transition(&task, to: .done)
-                task.reason = "verification disabled by settings"
+        guard let verifying = currentTask(taskID: taskID, sessionID: sessionID, status: .verifying),
+              admitsExpectedParent(context) else { return }
+        // An explicit strategy comparison requires independent evidence; routine review settings do not waive it.
+        guard research || (task.verifyRequired && limits.verifyRequired) else {
+            _ = store.update(id: taskID, sessionID: sessionID, expected: verifying, owner: owner) { stored in
+                _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
+                stored.reason = "verification disabled by settings"
             }
             return
         }
-
         let verification = await worker(
             research ? "Verify: Independent strategy research" : "Verify: \(task.text)",
             ExpectedTaskVerificationLogic.verificationPrompt(task: task, result: outcome.text, assignment: prompt),
-            workerContext
-        )
-        guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID) else { return }
-        store.update(id: taskID, sessionID: sessionID) { $0.verifySessionID = verification.childID }
+            workerContext)
+        guard !Task.isCancelled, !isNowTerminal(taskID: taskID, sessionID: sessionID),
+              admitsExpectedParent(context) else { return }
+        finishVerification(task: verifying, context: context, outcome: outcome,
+            verification: verification, research: research, title: title)
+    }
 
+    /// - Input: exact pre-verifier task image and observed result.
+    /// - Output: terminal task note/report only after the row and owner actually committed.
+    /// - What: a rejected status UPDATE cannot publish a green verification.
+    /// - Dependencies: verification verdict and persisted task CAS.
+    private func finishVerification(task: ExpectedTask, context: SubagentRunner.Context,
+        outcome: (childID: String, text: String, failed: Bool),
+        verification: (childID: String, text: String, failed: Bool), research: Bool, title: String) {
+        let taskID = task.id, sessionID = task.sessionID, owner = context.expectedTaskChildOwner
         let verdict: VerificationVerdict = verification.failed
             ? .fail("verifier did not complete; see the verifier chat")
-            : ExpectedTaskVerificationLogic.verdict(from: verification.text)
+            : ExpectedTaskVerificationLogic.verdict(from: verification.text, strategy: research)
+        guard store.update(id: taskID, sessionID: sessionID, expected: task, owner: owner, { stored in
+            if !verification.childID.isEmpty { stored.verifySessionID = verification.childID }
+            switch verdict {
+            case .pass:
+                _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
+                stored.reason = research ? String(outcome.text.prefix(OrchestratorIntakeLogic.maxReasonLength)) : nil
+            case .fail(let reason):
+                _ = ExpectedTaskStatusLogic.transition(&stored, to: .failed)
+                stored.reason = reason
+            }
+        }) else { return }
         switch verdict {
         case .pass:
-            store.update(id: taskID, sessionID: sessionID) { task in
-                _ = ExpectedTaskStatusLogic.transition(&task, to: .done)
-                task.reason = OrchestratorWorkOrder.challengesApproach(task.text)
-                    ? String(outcome.text.prefix(OrchestratorIntakeLogic.maxReasonLength)) : nil
-            }
+            guard let committed = currentTask(taskID: taskID, sessionID: sessionID, status: .done) else { return }
             noteSink?(sessionID, "✅ Parallel sub-agent finished and verified: \(title).")
-            if research {
+            if research, store.isCommittedCurrent(committed, owner: owner) {
                 publishEvidence(sessionID: sessionID,
-                                summary: "Independent comparison checked. Review the displayed evidence before choosing a strategy.",
-                                source: "Worker \(outcome.childID); verifier \(verification.childID)", text: outcome.text)
+                    summary: "Independent comparison checked. Review the displayed evidence before choosing a strategy.",
+                    source: "Worker \(outcome.childID); verifier \(verification.childID)", text: outcome.text)
             }
-        case .fail(let reason):
-            store.update(id: taskID, sessionID: sessionID) { task in
-                _ = ExpectedTaskStatusLogic.transition(&task, to: .failed)
-                task.reason = reason
-            }
+        case .fail:
+            guard let committed = currentTask(taskID: taskID, sessionID: sessionID, status: .failed) else { return }
             let summary = "❌ Parallel sub-agent failed verification: \(title)."
             noteSink?(sessionID, summary)
+            guard store.isCommittedCurrent(committed, owner: owner) else { return }
             publishEvidence(sessionID: sessionID, summary: "Verifier explanation (see details).",
                             source: "Verifier \(verification.childID)", text: verification.text)
         }
     }
+
+    /// - Input: task identity and required persisted phase.
+    /// - Output: exact current cache image for the next await.
+    /// - What: never recapture another task or a terminal row.
+    /// - Dependencies: committed ExpectedTaskStore.
+    private func currentTask(taskID: UUID, sessionID: String, status: ExpectedTask.Status) -> ExpectedTask? {
+        store.tasks(for: sessionID).first {
+            $0.id == taskID && $0.sessionID.utf8.elementsEqual(sessionID.utf8) && $0.status == status
+        }
+    }
+
 }

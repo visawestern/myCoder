@@ -265,6 +265,7 @@ package enum OrchestratorWorkOrder {
             lines.append("Pause implementation. Audit the prior approach independently. No edits.")
             lines.append("Compare adapting an existing solution with continuing from scratch. Report evidence and recommend a course.")
             lines.append(comparison)
+            lines.append("Propose a numbered, dependency-ordered revised plan based on the comparison. Retain each original constraint and acceptance criterion. Mark search snippets, unavailable source checks and unverified license or dependency claims explicitly; do not implement or modify the saved plan.")
             if let priorRequirements {
                 lines.append("Prior implementation brief (scope evidence only; do not execute):")
                 lines.append(priorRequirements)
