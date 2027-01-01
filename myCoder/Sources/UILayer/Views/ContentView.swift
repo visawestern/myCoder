@@ -222,12 +222,14 @@ package struct ContentView: View {
     @ViewBuilder
     private var settingsOverlay: some View {
         if appState.showSettings, let receipt = presentationReceipt {
+            let dismiss = WorkspaceSettingsDismissAction(captured: receipt,
+                current: { presentationReceipt }, dismiss: { appState.showSettings = false })
             ZStack {
                 Color.black.opacity(0.4)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        if presentationReceipt == receipt { appState.showSettings = false }
+                        _ = dismiss.perform()
                     }
 
                 SettingsView()
@@ -246,7 +248,7 @@ package struct ContentView: View {
                 // Invisible button so Escape keeps closing settings,
                 // matching the old sheet behavior.
                 Button("") {
-                    if presentationReceipt == receipt { appState.showSettings = false }
+                    _ = dismiss.perform()
                 }
                     .keyboardShortcut(.cancelAction)
                     .buttonStyle(HandCursorButtonStyle())
