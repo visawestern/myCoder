@@ -12,9 +12,11 @@ package final class DirectTurnEngineState {
     package var approvedCalls: Set<String> = []
     /// Из них разрешённые именно на красной карточке разрушительной команды.
     package var destructiveApproved: Set<String> = []
-    /// Вызовы без результата (для честной пометки при отмене).
-    package var startedCalls: [String: String] = [:]
-    package var finishedCalls: Set<String> = []
+    /// Exact, attempt-local display receipts; only the presentation reducer
+    /// may correlate starts/results or settle pending tool rows.
+    var pendingDisplayTools: [Data: String] = [:]
+    var completedDisplayToolIDs: Set<Data> = []
+    var ambiguousDisplayToolIDs: Set<Data> = []
     package var finalText = ""
     package var finalUsage: UsageCapture?
     package var allRawEvents: [String] = []

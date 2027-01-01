@@ -3,23 +3,6 @@ import AppKit
 
 import MyCoderServices
 
-/// - Input: `parts`; `result`; `callID` — какой вызов обновить.
-/// - Output: части, где результат вызова заменён.
-/// - What: находит toolCall с нужным id и подставляет новый результат.
-/// - Dependencies: `MessagePartContent`.
-func localToolParts(
-    _ parts: [MessagePartContent],
-    settingResult result: String,
-    callID: String
-) -> [MessagePartContent] {
-    parts.map { part in
-        guard case .toolCall(let name, let args, _, let id) = part, id == callID else {
-            return part
-        }
-        return .toolCall(name: name, args: args, result: result, callID: id)
-    }
-}
-
 /// Composer contents saved while a queued message is being edited. Restored
 /// after that edited message is sent so the user's in-progress draft is not lost.
 package struct ComposerDraftSnapshot {

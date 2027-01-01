@@ -142,7 +142,7 @@ extension ChatPanelView {
     ///   projectless, виртуальная маршрутизация исполнителя и состояние хода.
     /// - Output: нет.
     /// - What: обновляет сообщение, таймлайн и панель плана по событиям хода.
-    /// - Dependencies: `AssistantTurnPartsLogic`, `localToolParts`,
+    /// - Dependencies: `AssistantTurnPartsLogic`, `DirectTurnEngineState`,
     ///   `publishTimeline`, `TodoPanelSyncLogic`, `ProjectTodoStore`.
     @MainActor
     package func reduceEngineEvent(_ event: TurnEvent,
@@ -200,38 +200,15 @@ extension ChatPanelView {
             // Проза прошлой итерации перед вызовом сохраняется в таймлайне
             // (иначе оставался только последний текст ответа).
             let prose = ToolProtocolStripping.visibleText(from: state.finalText)
-            if !prose.isEmpty, !state.timelineParts.contains(where: {
-                if case .text(let existing) = $0 { return existing == prose }
-                return false
-            }) {
-                state.timelineParts.append(.text(prose))
-            }
-            state.startedCalls[callID] = tool
             let args = TurnArtifactsLogic.timelineArguments(
                 tool: tool, arguments: arguments, projectRoot: projectRoot,
                 planWorkspaceRedirect: planWorkspaceRedirect)
-            state.timelineParts.append(.toolCall(name: tool, args: args, result: nil, callID: callID))
+            guard state.beginDisplayTool(tool: tool, args: args, callID: callID,
+                                         precedingProse: prose) else { break }
             // Живая карточка вызова видна до результата, а не после.
             publishTimeline(state.timelineParts, assistantID: assistantID, turn: turn)
         case .toolFinished(let tool, let callID, let result):
-            let firstFinish = state.finishedCalls.insert(callID).inserted
-            // Отклонённый/невалидный вызов тоже обязан попасть под спойлер
-            // с причиной, а не исчезнуть.
-            if !state.timelineParts.contains(where: {
-                if case .toolCall(_, _, _, let id) = $0 { return id == callID }
-                return false
-            }) {
-                state.timelineParts.append(.toolCall(name: tool, args: "", result: nil, callID: callID))
-            }
-            state.timelineParts = localToolParts(state.timelineParts, settingResult: result, callID: callID)
-            if firstFinish, let image = BrowserChatStill.png(tool: tool, result: result) {
-                let position = state.timelineParts.firstIndex {
-                    if case .toolCall(_, _, _, let id) = $0 { return id == callID }
-                    return false
-                }
-                state.timelineParts.insert(.image(base64: image, mimeType: "image/png"),
-                                           at: position.map { $0 + 1 } ?? state.timelineParts.count)
-            }
+            guard state.finishDisplayTool(tool: tool, callID: callID, result: result) else { break }
             publishTimeline(state.timelineParts, assistantID: assistantID, turn: turn)
             if TodoPanelSyncLogic.updatesChecklist(toolName: tool) {
                 // Читаем чеклист напрямую из хранилища: замыкание событий
@@ -271,11 +248,7 @@ extension ChatPanelView {
         case .finished(let reason):
             // Лимит шагов: начатые вызовы не исполнились — честно помечаем.
             if reason == "iteration limit" {
-                let notice = DirectTurnLoopLogic.limitNotice()
-                for callID in state.startedCalls.keys where !state.finishedCalls.contains(callID) {
-                    state.timelineParts = localToolParts(
-                        state.timelineParts, settingResult: notice, callID: callID)
-                }
+                state.settlePendingDisplayTools(result: DirectTurnLoopLogic.limitNotice())
                 publishTimeline(state.timelineParts, assistantID: assistantID, turn: turn)
             }
         case .requestStarted:
@@ -295,23 +268,5 @@ extension ChatPanelView {
         case .retryWaiting, .externalSourceRead:
             break
         }
-    }
-}
-
-/// Accept only the final PNG attachment outside the page text.
-package enum BrowserChatStill {
-    /// - Input: completed tool and its wrapped result.
-    /// - Output: base64 for the ordinary chat collage.
-    /// - What: ignores page content and other tool results.
-    /// - Dependencies: ProjectWebToolExecutor.
-    package static func png(tool: String, result: String) -> String? {
-        guard tool == "browser_fetch" else { return nil }
-        let marker = "ATTACHED_IMAGE:image/png:"
-        guard let range = result.range(of: marker, options: .backwards) else { return nil }
-        let prefix = result[..<range.lowerBound]
-        guard prefix.isEmpty || prefix == "\n" || prefix.hasSuffix("</untrusted>\n"),
-              let attachment = ProjectWebToolExecutor.parseAttachedImage(from: String(result[range.lowerBound...])),
-              attachment.data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return nil }
-        return String(result[range.upperBound...])
     }
 }

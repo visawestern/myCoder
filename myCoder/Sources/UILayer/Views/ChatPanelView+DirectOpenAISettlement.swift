@@ -62,15 +62,7 @@ extension ChatPanelView {
     ) {
         // Keep the owner's partial reply and finish its pending tool
         // rows before notifying terminal observers of this attempt.
-        let unfinished = engineState.startedCalls.keys.filter {
-            !engineState.finishedCalls.contains($0)
-        }
-        for callID in unfinished {
-            engineState.timelineParts = localToolParts(
-                engineState.timelineParts,
-                settingResult: ToolCallSkipReason.cancelled.text,
-                callID: callID)
-        }
+        engineState.settlePendingDisplayTools(result: ToolCallSkipReason.cancelled.text)
         let buffer = self.currentAssistantTurn == turn ? self.streamingText : ""
         _ = self.commitOpenAIDirectReply(for: turn, terminal: .cancelled) { msg in
             usageRecorder?.commit(into: &msg, sessionID: turn.sessionID)
