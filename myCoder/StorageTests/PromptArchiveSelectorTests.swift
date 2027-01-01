@@ -4,7 +4,6 @@ import SQLite
 import Synchronization
 @testable import MyCoderCore
 @testable import MyCoderStorage
-@testable import MyCoderServices
 
 /// Выбор разрешённых архивом фрагментов: белый список, бюджет, приоритет.
 @Suite("Архив промптов — выбор и реестр")
@@ -189,29 +188,5 @@ struct PromptArchiveSelectorTests {
         for fragment in selection.fragments {
             #expect(text.contains("(archive: \(fragment.id))"))
         }
-    }
-
-    @Test("TurnDelivery: блок архива появляется с готовым выбором и отсутствует при disabled")
-    func turnDeliveryInjectsArchiveBlock() throws {
-        let plannerPick = PromptArchiveReview.allowedIDsOrdered[0]
-        let allowed = try allAllowed()
-        let fragment = try #require(allowed[plannerPick])
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let selection = PromptArchiveSelector.Selection(
-            fragments: [fragment], reasons: [plannerPick: "test"], omitted: [])
-        let withArchive = TurnDelivery.build(
-            route: .openAICompatible(baseURL: "http://local", apiKey: nil, model: "m"),
-            userRules: "", projectRoot: "/project", isProject: true,
-            agentMode: .build, homeDirectory: home, message: "почини тесты",
-            archive: .selection(selection))
-        #expect(withArchive.text.contains(fragment.body.trimmingCharacters(in: .whitespacesAndNewlines)))
-        #expect(withArchive.blocks.contains { $0.title == "Reference guidance" })
-
-        let without = TurnDelivery.build(
-            route: .openAICompatible(baseURL: "http://local", apiKey: nil, model: "m"),
-            userRules: "", projectRoot: "/project", isProject: true,
-            agentMode: .build, homeDirectory: home, message: "почини тесты",
-            archive: .disabled)
-        #expect(!without.blocks.contains { $0.title == "Reference guidance" })
     }
 }
