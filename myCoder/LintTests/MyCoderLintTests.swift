@@ -218,10 +218,9 @@ struct MyCoderLintTests {
     // MARK: - root hygiene
 
     @Test func strayRootFileIsReported() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("lint-root-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try OwnedLintFixtureDirectory.make()
+        let root = fixture.root
+        defer { fixture.remove() }
         try "x".write(to: root.appendingPathComponent("dns-records.txt"),
                       atomically: true, encoding: .utf8)
         try "x".write(to: root.appendingPathComponent("README.md"),
@@ -267,9 +266,9 @@ struct MyCoderLintTests {
     }
 
     @Test func baselineRoundTripKeepsCounts() throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("lint-baseline-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let fixture = try OwnedLintFixtureDirectory.make()
+        let url = fixture.root.appendingPathComponent("baseline.json")
+        defer { fixture.remove() }
         let v = LintViolation(rule: "file-max-lines", path: "Old.swift", line: 601, message: "too long")
         try LintBaseline.write(violations: [v, v], url: url)
         let table = LintBaseline.load(url: url)

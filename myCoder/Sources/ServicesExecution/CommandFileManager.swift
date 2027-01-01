@@ -27,7 +27,12 @@ package struct CommandEntry: Identifiable, Equatable {
 /// Narrow disabled-name state used by command CRUD. The normal app still
 /// uses its existing UserDefaults key; isolated callers can supply local state.
 package protocol CommandDisabledStateStore {
+    /// - Input: the state owner. - Output: disabled command names.
+    /// - What: read without mutation. - Dependencies: the concrete state store.
     func disabledCommandNames() -> [String]
+
+    /// - Input: complete replacement names. - Output: none.
+    /// - What: save only this owner's state. - Dependencies: the concrete state store.
     func replaceDisabledCommandNames(_ names: [String])
 }
 
