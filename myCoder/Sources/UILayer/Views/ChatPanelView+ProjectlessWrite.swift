@@ -16,20 +16,17 @@ import MyCoderStorage
 /// (notice), `TurnNoticeBuilder` and `SheetModalSupport`.
 @MainActor
 package final class PendingProjectSelection {
-    var path: String?
+    var handoff: ProjectlessFirstWriteHandoff?
     var generation: UUID?
-    var storageGeneration: DatabaseStartupReadReceipt?
-    private(set) var firstWrittenFile: URL?
+    var path: String? { handoff?.path }
+    var firstWrittenFile: URL? { handoff?.firstWrittenFile }
 
     /// - Input: actual file URL returned by the exclusive write.
     /// - Output: none; retains only the first file in the selected root.
     /// - What: distinguish selecting a folder from successfully creating a file there.
-    /// - Dependencies: URL, exact selected root.
-    func recordFirstWrite(_ url: URL) {
-        guard firstWrittenFile == nil, let path,
-              url.deletingLastPathComponent().path.utf8.elementsEqual(path.utf8) else { return }
-        firstWrittenFile = url
-    }
+    /// - Dependencies: captured physical standalone handoff.
+    func recordFirstWrite(_ url: URL) { handoff?.recordFirstWrite(url) }
+
 }
 
 extension ChatPanelView {
@@ -58,7 +55,7 @@ extension ChatPanelView {
     /// - Dependencies: `NSAlert`, `AppLocalizationKey.locProjectlessWriteTitle`, `AppLocalizationKey.locProjectlessWriteBody`, `AppLocalizationKey.locProjectlessWriteCreate`, `AppLocalizationKey.locCancel`, `SheetModalSupport.alert`
     package func promptCreateProjectForFileWrite(suggestedName: String,
                                          sessionID: String?, pending: PendingProjectSelection) async -> String? {
-        guard let sessionID, let storage = appState.databaseBridge.db.startupReadReceipt else { return nil }
+        guard let sessionID, let selected = appState.selectedSession else { return nil }
         let generation = appState.presentation.projectlessBindingSelectionGeneration
         guard appState.isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation) else {
             return nil
@@ -66,6 +63,11 @@ extension ChatPanelView {
         if let path = pending.path {
             return isCurrentProjectlessWriteSelection(sessionID: sessionID, root: path, pending: pending) ? path : nil
         }
+        let handoff: ProjectlessFirstWriteHandoff
+        do {
+            handoff = try ProjectlessFirstWriteHandoff(bridge: appState.databaseBridge,
+                sessionID: sessionID, directory: selected.directory)
+        } catch { return nil }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = L.t(AppLocalizationKey.locProjectlessWriteTitle)
@@ -88,10 +90,9 @@ extension ChatPanelView {
             panel, timeoutSeconds: Self.projectlessPromptTimeoutSeconds) == .OK, let url = panel.url,
               appState.isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation) else { return nil }
 
-        pending.path = url.resolvingSymlinksInPath().path
         pending.generation = generation
-        pending.storageGeneration = storage
-        guard let path = pending.path,
+        pending.handoff = handoff
+        guard let path = handoff.select(url),
               isCurrentProjectlessWriteSelection(sessionID: sessionID, root: path, pending: pending) else { return nil }
         return path
     }
@@ -102,15 +103,12 @@ extension ChatPanelView {
     /// - Dependencies: app selection generation, DatabaseManager.readOrdinaryHistoryScope.
     @MainActor func isCurrentProjectlessWriteSelection(sessionID: String?, root: String,
                                                      pending: PendingProjectSelection) -> Bool {
-        guard let sessionID, let generation = pending.generation, let storage = pending.storageGeneration,
-              pending.path?.utf8.elementsEqual(root.utf8) == true,
-              appState.isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation),
-              let selected = appState.selectedSession else { return false }
-        do {
-            let scope = try appState.databaseBridge.db.readOrdinaryHistoryScope(
-                sessionID: sessionID, expectedDirectory: selected.directory, expectedGeneration: storage)
-            return scope.owner.storedProjectID.utf8.elementsEqual(ChatSession.standaloneProjectKey.utf8)
-        } catch { return false }
+        guard let sessionID, let generation = pending.generation, let handoff = pending.handoff,
+              handoff.bridge === appState.databaseBridge,
+              handoff.owner.scope.owner.sessionID.utf8.elementsEqual(sessionID.utf8),
+              appState.isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation)
+        else { return false }
+        return handoff.permits(root)
     }
 
     /// - Input: original session, selected directory and selection generation.
@@ -118,9 +116,10 @@ extension ChatPanelView {
     /// - What: bind only after the current wire receipt has been settled.
     /// - Dependencies: AppState, MessageStore.
     @MainActor @discardableResult
-    func commitSelectedProject(_ sessionID: String, url: URL, generation: UUID) -> String? {
+    func commitSelectedProject(_ sessionID: String, url: URL, generation: UUID, pending: PendingProjectSelection) -> String? {
+        guard let handoff = pending.handoff, isCurrentProjectlessWriteSelection(sessionID: sessionID, root: url.path, pending: pending) else { return nil }
         guard let path = appState.bindProjectlessSessionToProject(
-            sessionID: sessionID, path: url.path, generation: generation
+            sessionID: sessionID, path: url.path, generation: generation, handoff: handoff
         ) else {
             guard appState.isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation) else { return nil }
             let error = L.t("Could not save this chat’s project binding. Try again.")

@@ -135,7 +135,7 @@ extension ChatPanelView {
                   chosenProject.firstWrittenFile == nil, let generation = chosenProject.generation else { return }
             chosenProject.recordFirstWrite(url)
             if chosenProject.firstWrittenFile != nil {
-                commitSelectedProject(sessionID, url: url.deletingLastPathComponent(), generation: generation)
+                commitSelectedProject(sessionID, url: url.deletingLastPathComponent(), generation: generation, pending: chosenProject)
             }
         }
     }

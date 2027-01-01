@@ -55,7 +55,7 @@ extension ChatPanelView {
                let session = sendSessionID, let path = chosenProject.path, let generation = chosenProject.generation,
                phases.turn(for: session) == turn, phases.phase(for: session) == .finished,
                isCurrentProjectlessWriteSelection(sessionID: session, root: path, pending: chosenProject) {
-                commitSelectedProject(session, url: URL(fileURLWithPath: path), generation: generation)
+                commitSelectedProject(session, url: URL(fileURLWithPath: path), generation: generation, pending: chosenProject)
             }
         }
         var ordinaryPresentation: OrdinaryWirePresentationBinding?

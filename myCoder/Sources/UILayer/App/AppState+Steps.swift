@@ -56,7 +56,8 @@ extension AppState {
     @MainActor
     @discardableResult
     package func bindSessionToProject(sessionID: String?, path: String,
-                                      expectedStoredProjectID: String? = nil) -> String? {
+                                      expectedStoredProjectID: String? = nil,
+                                      handoff: ProjectlessFirstWriteHandoff? = nil) -> String? {
         guard let sessionID,
               !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let original = sessions.first(where: { $0.id == sessionID }) else {
@@ -69,10 +70,20 @@ extension AppState {
             name: (normalized as NSString).lastPathComponent,
             path: normalized
         )
-        guard let binding = databaseBridge.bindSessionToRegisteredProject(
-            sessionId: sessionID, projectPath: normalized, projectName: workspace.name,
-            expectedStoredProjectID: expectedStoredProjectID
-        ) else { return nil }
+        let binding: DatabaseManager.SessionProjectBinding?
+        if let handoff {
+            do {
+                binding = try handoff.commit(bridge: databaseBridge, sessionID: sessionID,
+                    root: normalized, projectName: workspace.name)
+            } catch {
+                AppLog.reportFailure("Bind owned projectless chat", error: error)
+                return nil
+            }
+        } else {
+            binding = databaseBridge.bindSessionToRegisteredProject(sessionId: sessionID,
+                projectPath: normalized, projectName: workspace.name, expectedStoredProjectID: expectedStoredProjectID)
+        }
+        guard let binding else { return nil }
 
         if existing == nil {
             // A project missing from the workspace list can still have a stored draft.
@@ -109,10 +120,10 @@ extension AppState {
     /// - Output: persisted path or nil; no visible binding on stale selection or stored ownership.
     /// - What: promotes only a chat still owned by the standalone group in SQLite.
     /// - Dependencies: isCurrentProjectlessBindingSelection, bindSessionToProject.
-    package func bindProjectlessSessionToProject(sessionID: String, path: String, generation: UUID) -> String? {
+    package func bindProjectlessSessionToProject(sessionID: String, path: String, generation: UUID, handoff: ProjectlessFirstWriteHandoff) -> String? {
         guard isCurrentProjectlessBindingSelection(sessionID: sessionID, generation: generation) else { return nil }
         return bindSessionToProject(
-            sessionID: sessionID, path: path, expectedStoredProjectID: ChatSession.standaloneProjectKey
+            sessionID: sessionID, path: path, expectedStoredProjectID: ChatSession.standaloneProjectKey, handoff: handoff
         )
     }
 }
