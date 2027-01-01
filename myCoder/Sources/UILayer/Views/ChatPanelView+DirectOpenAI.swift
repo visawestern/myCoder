@@ -29,6 +29,7 @@ extension ChatPanelView {
         ordinaryPredecessorScope: OrdinaryStoredHistoryScope? = nil,
         ordinaryGuidance: OrdinaryTaskGuidanceHostInput? = nil, capturedToolRoot: String? = nil,
         pointGuidance: PointTaskGuidanceDispatchInput? = nil, editorialDispatch: PointEditorialDispatchInput? = nil,
+        editLaunch: ComposerLaunchReceipt? = nil,
         capturedBrowserTab: CapturedBrowserTabKey? = nil,
         capturedRoutedRegistry: CapturedRoutedProjectRegistryWitness? = nil,
         capturedRoutedTargets: [RotationTarget]? = nil,
@@ -350,6 +351,13 @@ extension ChatPanelView {
             fallbackTransport: fallbackTransport,
             quotaGate: appState.environment.quotaGate,
             cooldowns: appState.environment.modelCooldowns)
+        var localEditCurrent: (@MainActor () -> Bool)?
+        if case .orchestrator = historyAdmission, delegation == nil, let editLaunch,
+           let scope = ordinaryPredecessorScope, let root = capturedToolRoot,
+           root.utf8.elementsEqual(projectRoot.utf8), agentMode == .build, !isProjectlessTurn,
+           editLaunch.permitsProjectEdit(self, scope: scope, root: root) {
+            localEditCurrent = { editLaunch.permitsProjectEdit(self, scope: scope, root: root) }
+        }
         let tools = LocalTurnToolRuntime(
             executor: executor, state: engineState,
             presenter: ChatApprovalPresenter(view: self, turn: turn, delegation: delegation),
@@ -362,7 +370,8 @@ extension ChatPanelView {
                     isProjectless: isProjectlessTurn, predecessor: ordinaryPredecessorScope,
                     preparedOrdinary: preparedOrdinary, handoff: projectContinuationHandoff,
                     knownNotice: projectContinuationNotice, capturedRoutedRegistry: capturedRoutedRegistry)
-            })
+            }, legacyDelegationTools: localEditCurrent == nil ? nil : CapturedTurnToolAdmission(contract: instruction.contract),
+            localEditCurrent: localEditCurrent)
         let planWorkspaceRedirect = executor.planWorkspaceRedirect
         // A captured routed writer has only its originally authorized repair role.
         // A missing scope must not call the process's mutable internal model, or use

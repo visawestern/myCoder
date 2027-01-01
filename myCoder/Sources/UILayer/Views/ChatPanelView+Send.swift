@@ -342,7 +342,9 @@ extension ChatPanelView {
         guard let reservation else { return .busy }
         let payload = ComposerDraftSnapshot(text: text, files: files, images: images)
         guard let launch = ComposerLaunchReceipt(panel: self, sessionID: targetSessionID,
-            predecessor: predecessor, token: reservation, input: payload, originalDraft: originalDraft) else {
+            predecessor: predecessor, token: reservation, input: payload, originalDraft: originalDraft,
+            originalHumanEdit: origin.isHumanAuthored && isPlainComposerRequest && !wasLoading
+                && TaskGuidanceProfileSelection.requestsProjectEdit(text)) else {
             environment.workspaceActivity.release(targetSessionID, token: reservation)
             messageText = originalDraft.text
             appState.shellActionNotice = L.t("The original chat or model changed. The draft was not sent.")

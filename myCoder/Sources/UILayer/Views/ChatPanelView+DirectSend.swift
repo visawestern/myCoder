@@ -414,6 +414,8 @@ extension ChatPanelView {
                     ordinaryPredecessorScope: prepared.ordinaryPredecessorScope,
                     ordinaryGuidance: ordinaryGuidance, capturedToolRoot: capturedToolRoot,
                     pointGuidance: pointDispatch, editorialDispatch: editorialDispatch,
+                    editLaunch: initialPlain && prepared.collectionMode == .orchestrator
+                        && prepared.capturedRoutingMode == .single ? composerLaunch : nil,
                     capturedBrowserTab: prepared.capturedBrowserTab
                 )
                 // Stop or supersession before dispatch leaves preparation open.

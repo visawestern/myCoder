@@ -21,6 +21,7 @@ package final class ComposerLaunchReceipt {
     private let originalDraft: ComposerDraftSnapshot
     private let queuedEdit: Bool
     private let choice: LaunchChoice
+    private let originalHumanEdit: Bool
     private var claimed = false
     private var consumedDraft = false
     private var committedWithoutSend = false
@@ -32,7 +33,9 @@ package final class ComposerLaunchReceipt {
     /// - What: never derive authority from the later visible chat.
     /// - Dependencies: original storage, composer visits and actual transport resolver.
     init?(panel: ChatPanelView, sessionID: String?, predecessor: OrdinaryStoredHistoryScope?,
-          token: UUID, input: ComposerDraftSnapshot, originalDraft: ComposerDraftSnapshot) {
+          token: UUID, input: ComposerDraftSnapshot, originalDraft: ComposerDraftSnapshot,
+          originalHumanEdit: Bool = false) {
+        self.originalHumanEdit = originalHumanEdit
         let state = panel.appState
         let bridge = state.databaseBridge
         guard let owner = HeldDraft.Owner(panel: panel, sessionID: sessionID, predecessor: predecessor),
@@ -56,6 +59,22 @@ package final class ComposerLaunchReceipt {
     }
 
     var route: SendRoute { choice.route }
+
+    /// - Input: live panel, exact original committed owner and project.
+    /// - Output: permission to consider an ordinary local file edit only.
+    /// - What: independent of optional guidance compilation. Never authorizes
+    ///   a command, a new project, an automated turn or a different incarnation.
+    /// - Dependencies: captured choice and persisted launch witness.
+    func permitsProjectEdit(_ panel: ChatPanelView, scope: OrdinaryStoredHistoryScope, root: String) -> Bool {
+        originalHumanEdit && committed && claimed && !queuedEdit && !Task.isCancelled
+            && state === panel.appState && bridge === panel.appState.databaseBridge
+            && choice.agent == .build && choice.context == .orchestrator
+            && state.effectiveContextMode == .orchestrator && state.agentMode == .build
+            && owner.workspaceRoot?.utf8.elementsEqual(root.utf8) == true
+            && scope.owner.storedDirectory.utf8.elementsEqual(root.utf8)
+            && scope.owner.storedProjectID.utf8.elementsEqual(root.utf8)
+            && ownerForAppend(scope) != nil
+    }
     /// - Input: exact detached payload, not a new user gesture.
     /// - Output: one initial claim only.
     /// - What: deny before any selected-route or tool-side effect.

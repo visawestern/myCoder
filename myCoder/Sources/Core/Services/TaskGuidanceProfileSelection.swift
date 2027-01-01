@@ -421,3 +421,27 @@ package enum TaskGuidanceProfileSelection {
         return TaskGuidanceCatalogHint(queryText: terms, verifiedStack: profile.isSoftwareSpecific ? stack : nil)
     }
 }
+
+
+extension TaskGuidanceProfileSelection {
+    /// - Input: original unexpanded human text in a registered coding project.
+    /// - Output: whether the user explicitly asked for local implementation.
+    /// - What: file-edit intent is distinct from selecting an optional guidance
+    ///   profile. Retractions, quoted text and read-only constraints still win.
+    /// - Dependencies: normalizedRequest and existing task qualifiers.
+    package static func requestsProjectEdit(_ prompt: String) -> Bool {
+        guard let text = normalizedRequest(prompt), !text.hasPrefix("/"),
+              !hasReadOnlyQualifier(text), !hasNonSoftwareQualifier(text),
+              !["не меняй", "не трогай", "без изменений", "только проверь", "do not change",
+                "read only", "read-only", "don't change", "without changes"].contains(where: text.contains)
+        else { return false }
+        if classify(text, softwareScope: true)?.isExecutionOriented == true { return true }
+        if matches(text, ["сделай 3d html", "создай 3d html", "создай html", "сделай html",
+                          "создай файл", "измени файл", "create a file", "create an html file",
+                          "write a file", "edit the file"]) { return true }
+        // A compound request may start with a check, then explicitly direct
+        // the agent to write a named project file.
+        return matches(text, ["check", "проверь"]) && text.contains("/")
+            && [", write ", ", create file ", ", затем запиши ", ", создай файл "].contains(where: text.contains)
+    }
+}

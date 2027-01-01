@@ -50,6 +50,7 @@ package final class LocalTurnToolRuntime {
     private let repeatOwnerID = UUID()
     private let advertisedTools: CapturedTurnToolAdmission?
     private let capturedScopeCurrent: @MainActor () -> Bool
+    private let localEditCurrent: (@MainActor () -> Bool)?
     private let legacyDelegationTools: CapturedTurnToolAdmission?
 
     /// - Input: исполнитель проекта, состояние хода, показ решений, id
@@ -64,7 +65,9 @@ package final class LocalTurnToolRuntime {
                  phases: TurnPhaseCenter, turn: TurnPhaseCenter.Turn? = nil,
                  advertisedTools: CapturedTurnToolAdmission? = nil,
                  capturedScopeCurrent: @escaping @MainActor () -> Bool = { true },
-                 legacyDelegationTools: CapturedTurnToolAdmission? = nil) {
+                 legacyDelegationTools: CapturedTurnToolAdmission? = nil,
+                 localEditCurrent: (@MainActor () -> Bool)? = nil) {
+        self.localEditCurrent = localEditCurrent
         self.executor = executor
         self.state = state
         self.presenter = presenter
@@ -123,7 +126,8 @@ package final class LocalTurnToolRuntime {
     private var delegatedAuthorityCurrent: Bool {
         !Task.isCancelled && turn.map(phases.isActive) != false && capturedOwnerCurrent
             && (legacyDelegationTools == nil || scopedToolOwnerCurrent)
-            && presenter.delegatesToolDecisions && accessLevel() == .askBeforeChanges
+            && (presenter.delegatesToolDecisions || localEditCurrent?() == true)
+            && accessLevel() == .askBeforeChanges
     }
 
     /// Legacy Serve keeps its manual behavior for calls outside the original
@@ -189,6 +193,14 @@ package final class LocalTurnToolRuntime {
         }
         if let denial = item.denialReason { return .deny(reason: denial) }
         if let approval = item.approval {
+            if !internalReview, localEditCurrent != nil, legacyDelegationTools != nil,
+               agentMode == .build, !afterExternalRead, !pendingExternalReadInBatch,
+               !OrchestratorAutoAnswerLogic.isCriticalApproval(approval),
+               delegatedAuthorityCurrent, permitsLegacyDelegation(call),
+               OrchestratorToolRisk.route(call, executor: executor) == .projectEdit {
+                delegated[DirectTurnEngineState.fingerprint(call)] = .projectEdit
+                return .allow
+            }
             if internalReview, !OrchestratorAutoAnswerLogic.isCriticalApproval(approval),
                let verdict = await delegateIfEligible(call, approval: approval) { return verdict }
             if let turn { phases.move(to: .awaitingApproval(tool: call.name), for: turn) }
