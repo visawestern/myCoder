@@ -23,7 +23,9 @@ struct DirectSendMemoryPreparationTests {
     @Test("The owning saved tail and unpersisted feed are mined once; journal counts only new facts")
     func recordsPersistedAndUnsavedMemoryOnceInOwningDatabase() async throws {
         let root = try TestDatabaseScratch.directory("direct-turn-memory")
-        let project = root.appendingPathComponent("Project", isDirectory: true)
+        let directory = root.appendingPathComponent("Project", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let project = URL(fileURLWithPath: ChatSession.normalizedPath(directory.path), isDirectory: true)
         let homeA = root.appendingPathComponent("OwnerA", isDirectory: true)
         let homeB = root.appendingPathComponent("OwnerB", isDirectory: true)
         defer {
@@ -31,9 +33,10 @@ struct DirectSendMemoryPreparationTests {
             ProjectDatabaseManager.evictProject(projectPath: project.path, homeDirectory: homeB)
             try? FileManager.default.removeItem(at: root)
         }
-        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let ownerA = try fixture(project: project, home: homeA, instruction: "Always keep the display ordering stable.")
         let ownerB = try fixture(project: project, home: homeB, instruction: "Never forget the archived chart.")
+        #expect(ownerA.sessionDirectory(forSessionID: chat) == project.path)
+        #expect(ownerB.sessionDirectory(forSessionID: chat) == project.path)
         let feedA = [
             Message(id: row, role: .user, content: "Always prefer this stale duplicate instead."),
             Message(id: "new", role: .user, content: "Remember: display headings use title case."),

@@ -227,9 +227,10 @@ struct DangerousCommandAnalyzerTests {
         let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+BackgroundTools.swift")
         for function in ["startBackgroundCommand", "runCommandInBackground"] {
             let body = try #require(source.components(separatedBy: "package func \(function)(")
-                .dropFirst().first?.components(separatedBy: "package func ").first)
+                .dropFirst().first?.components(separatedBy: "\n    }").first)
             let review = try #require(body.range(of: "ProjectShellRunner.safetyBlock("))
-            let launch = try #require(body.range(of: "services.backgroundCommands.start("))
+            let launch = try #require(body.range(of: "await startAdmittedShellCommand("))
+            #expect(!body.contains("services.backgroundCommands.start"))
             #expect(review.lowerBound < launch.lowerBound, "проверка должна предшествовать созданию задачи: \(function)")
         }
     }

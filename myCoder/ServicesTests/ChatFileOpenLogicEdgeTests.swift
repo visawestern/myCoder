@@ -50,9 +50,9 @@ struct ChatFileOpenLogicEdgeTests {
         try "content".write(to: file, atomically: true, encoding: .utf8)
 
         #expect(ChatFileOpenLogic.resolveFilePath(
-            "App.swift.", projectRoot: root.path) == file.path)
+            "App.swift.", projectRoot: root.path) == file.standardizedFileURL.path)
         #expect(ChatFileOpenLogic.resolveFilePath(
-            "App.swift,", projectRoot: root.path) == file.path)
+            "App.swift,", projectRoot: root.path) == file.standardizedFileURL.path)
         // Открывающая скобка в начале НЕ снимается (только хвостовая пунктуация).
         #expect(ChatFileOpenLogic.resolveFilePath(
             "(App.swift)", projectRoot: root.path) == nil)
