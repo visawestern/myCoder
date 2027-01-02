@@ -7,6 +7,29 @@ import MyCoderStorageTestSupport
 
 @Suite("План закрывается только собственной подтверждённой работой")
 struct PlanWorkEvidenceTests {
+    @Test func unchangedWritesDoNotAdvanceThePlan() async throws {
+        let tool = try executor()
+        defer { cleanup(tool) }
+        let plan = #"[{"id":"1","content":"Save","status":"pending"}]"#
+        #expect(tool.todoWrite(todosJson: plan).hasPrefix("ok"))
+        #expect(tool.todoWrite(todosJson: plan).contains("changed nothing"))
+        let write = WebToolCall(name: "write_file", arguments: ["path": "result.txt", "content": "abc"])
+        let first = await tool.execute(write)
+        #expect(first.hasPrefix("ok:"))
+        let repeated = await tool.execute(write)
+        #expect(repeated.contains("changed nothing"))
+        let url = URL(fileURLWithPath: tool.projectRoot).appendingPathComponent("result.txt")
+        try Data([255, 254, 255]).write(to: url)
+        let append = WebToolCall(name: "append_file", arguments: ["path": "result.txt", "content": "x"])
+        let refused = await tool.execute(append)
+        #expect(refused.hasPrefix("error:"))
+        #expect(try Data(contentsOf: url) == Data([255, 254, 255]))
+        try FileManager.default.removeItem(at: url)
+        let created = await tool.execute(append)
+        #expect(created.hasPrefix("ok:"))
+        #expect(try Data(contentsOf: url) == Data("x".utf8))
+    }
+
     @Test func unchangedTaskIsAnError() throws {
         let tool = try executor()
         defer { cleanup(tool) }
@@ -80,7 +103,14 @@ struct PlanWorkEvidenceTests {
         ]))
         _ = await exec.execute(close)
         #expect(exec.loadTodoItems().compactMap { $0["status"] as? String } == ["in_progress", "in_progress"])
-        _ = await exec.execute(write)
+        let unchanged = await exec.execute(write)
+        #expect(unchanged.contains("changed nothing"))
+        _ = await exec.execute(close)
+        #expect(exec.loadTodoItems().compactMap { $0["status"] as? String } == ["in_progress", "in_progress"])
+        let changed = await exec.execute(WebToolCall(name: "write_file", arguments: [
+            "path": "Auth.swift", "content": "struct Auth { let enabled: Bool }"
+        ]))
+        #expect(changed.hasPrefix("ok: wrote"))
         let partial = await exec.execute(close)
         #expect(partial.contains("Billing.swift"))
         #expect(exec.loadTodoItems().compactMap { $0["status"] as? String } == ["completed", "in_progress"])

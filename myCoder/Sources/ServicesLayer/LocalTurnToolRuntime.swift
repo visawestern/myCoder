@@ -423,7 +423,7 @@ package final class LocalTurnToolRuntime {
         }
         // Legacy successful replay does no physical work: it must not turn an
         // alternating A/cached-B/A failure loop into apparent fresh progress.
-        if let cached = state.repeatCache.cachedResult(for: call) {
+        if ToolCallRepeatCache.canonicalTool(call) != .writeFile, let cached = state.repeatCache.cachedResult(for: call) {
             return TurnToolExecution(text: cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]",
                                      cachedReplay: true)
         }
@@ -448,7 +448,7 @@ package final class LocalTurnToolRuntime {
         guard state.repeatCache.validateReplayOwner(ownerID: repeatOwnerID, accessLevel: accessLevel()) else {
             return TurnToolExecution(text: ToolCallSkipReason.cancelled.text, disposition: .cancelled)
         }
-        if let cached = state.repeatCache.cachedResult(for: call) {
+        if ToolCallRepeatCache.canonicalTool(call) != .writeFile, let cached = state.repeatCache.cachedResult(for: call) {
             return TurnToolExecution(text: cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]",
                                      cachedReplay: true)
         }

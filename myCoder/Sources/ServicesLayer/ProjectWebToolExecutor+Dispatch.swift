@@ -152,6 +152,12 @@ extension ProjectWebToolExecutor {
                         return "error: project folder selection expired before the write"
                     }
                 } else {
+                    if let attributes = try? fileManager.attributesOfItem(atPath: url.path),
+                       attributes[.type] as? FileAttributeType == .typeRegular,
+                       (attributes[.size] as? NSNumber)?.uint64Value == UInt64(content.utf8.count),
+                       try Data(contentsOf: url).elementsEqual(content.utf8) {
+                        return "error: write_file changed nothing. Verify the existing file or proceed to the next task."
+                    }
                     try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try performFileOperation(operation: "write_file", fileURL: url, writtenUTF8: content)
                 }

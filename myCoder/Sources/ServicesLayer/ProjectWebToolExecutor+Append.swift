@@ -27,7 +27,15 @@ extension ProjectWebToolExecutor {
             return await appendPlanRedirect(path: path, content: content)
         }
         let url = url(for: path)
-        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        guard !content.isEmpty else { return "error: append_file changed nothing. Supply non-empty content." }
+        let existing: String
+        do {
+            existing = try String(contentsOf: url, encoding: .utf8)
+        } catch CocoaError.fileReadNoSuchFile {
+            existing = ""
+        } catch {
+            return "error: cannot read existing UTF-8 file. Nothing was appended."
+        }
         let updated = existing + content
         if let refusal = FileLengthGuardLogic.refusal(
             action: "append_file", path: path, content: updated, singleFile: singleFileDeliverable

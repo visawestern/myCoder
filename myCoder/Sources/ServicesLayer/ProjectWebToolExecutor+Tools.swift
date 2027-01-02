@@ -112,8 +112,12 @@ extension ProjectWebToolExecutor {
             return "error: duplicate todo id"
         }
         return services.evidence.withChecklistWrite {
-            guard let merged = Self.mergeTodos(baseline: baseline, current: loadTodoItems(), proposed: normalized) else {
+            let current = loadTodoItems()
+            guard let merged = Self.mergeTodos(baseline: baseline, current: current, proposed: normalized) else {
                 return "error: concurrent changes to the same todo. Read the latest list via todo_read and retry."
+            }
+            if !current.isEmpty, (current as NSArray).isEqual(to: merged) {
+                return "error: todo_write changed nothing. Do the next task instead of resubmitting this plan."
             }
             return saveTodoItems(merged, operation: "todo_write")
         }
