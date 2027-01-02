@@ -16,6 +16,15 @@ import MyCoderStorage
 /// Dependencies: `ProjectlessWriteLogic`, `WebToolProtocolEmulator`, and the
 /// `isProjectless` / `projectlessWritePrompt` properties of the executor.
 extension ProjectWebToolExecutor {
+    /// - Input: A validated call in a build turn with delegated approvals.
+    /// - Output: Whether the host can request a destination for a first write.
+    /// - What: The selected root still has to pass the physical edit checks.
+    /// - Dependencies: Projectless selection hooks and the canonical tool name.
+    func canDelegateFirstWrite(_ call: WebToolCall) -> Bool {
+        isProjectless && projectlessWritePrompt != nil && projectlessWriteSelectionCurrent != nil
+            && !planWorkspaceRedirect && ToolCallRepeatCache.canonicalTool(call) == .writeFile
+    }
+
     /// - Input: one exclusive routed file and exact UTF-8 bytes.
     /// - Output: false without touching disk if the originating selection changed.
     /// - What: the last selection check, physical write and receipt are one synchronous actor step.
