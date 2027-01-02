@@ -245,6 +245,17 @@ package final class LocalTurnToolRuntime {
         }
         if let denial = item.denialReason { return .deny(reason: denial) }
         if let approval = item.approval {
+            // Delegate only the folder handoff. The selected destination must
+            // pass the normal edit checks before exclusive first-file creation.
+            if internalReview, agentMode == .build, executor.isProjectless,
+               executor.projectlessWritePrompt != nil, executor.projectlessWriteSelectionCurrent != nil,
+               !executor.planWorkspaceRedirect, !afterExternalRead, !pendingExternalReadInBatch,
+               !OrchestratorAutoAnswerLogic.isCriticalApproval(approval),
+               delegatedAuthorityCurrent, permitsLegacyDelegation(call),
+               ToolCallRepeatCache.canonicalTool(call) == .writeFile {
+                delegated[DirectTurnEngineState.fingerprint(call)] = .projectEdit
+                return .allow
+            }
             if !internalReview, localEditCurrent != nil, legacyDelegationTools != nil,
                agentMode == .build, !afterExternalRead, !pendingExternalReadInBatch,
                !OrchestratorAutoAnswerLogic.isCriticalApproval(approval),

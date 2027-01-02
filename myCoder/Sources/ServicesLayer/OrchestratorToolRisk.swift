@@ -11,6 +11,13 @@ package enum OrchestratorToolRisk: Sendable {
     /// - What: classify the operation, not words in the file contents or card text.
     /// - Dependencies: tool normalization, host destructive guard and external-source ledger.
     static func route(_ call: WebToolCall, executor: ProjectWebToolExecutor) -> Self {
+        // The new root has no stored search scope until the first write commits.
+        if executor.creatingFirstProjectFile, !executor.isProjectless,
+           executor.projectlessWriteSelectionCurrent != nil,
+           !executor.untrustedSources.hasExternalRead,
+           WebToolProtocolEmulator.canonicalized(call).name == "write_file" {
+            return route(call, root: executor.projectRoot, reviewedOutput: false)
+        }
         guard executor.effectiveProjectSearchScope != nil else { return .manual }
         if executor.untrustedSources.hasExternalRead && !executor.untrustedSources.hasOnlyReviewedCommands {
             // External text cannot authorize any operation. Only ordinary project edits

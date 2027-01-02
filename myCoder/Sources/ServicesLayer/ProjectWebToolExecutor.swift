@@ -246,7 +246,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
         if let refusal = ProjectToolRuleGate.refusal(call: call, projectRoot: projectRoot) {
             return .admissionRefused(refusal)
         }
-        if let outcome = await projectlessWriteOutcome(for: call, approved: false, liveAccessLevel: liveAccessLevel) {
+        if let outcome = await projectlessWriteOutcome(for: call, approved: false, decision: decision, liveAccessLevel: liveAccessLevel) {
             return outcome
         }
         if let decision {

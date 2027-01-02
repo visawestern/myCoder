@@ -35,7 +35,7 @@ extension ProjectWebToolExecutor {
     /// - Output: String?
     /// - What: Asks the host to create a project when a projectless chat tries to change a file. Returns the refusal text, or nil when the tool may run.
     /// - Dependencies: `WebToolCall`, `WebToolProtocolEmulator.canonicalized`, `WebEmulatedTool`, `WebToolProtocolEmulator.normalizedArguments`, `PlanWorkspacePath.isVirtual`, `ProjectlessWriteLogic.requiresProject`
-    func projectlessWriteOutcome(for call: WebToolCall, approved: Bool,
+    func projectlessWriteOutcome(for call: WebToolCall, approved: Bool, decision: OrchestratorToolRisk? = nil,
                                  liveAccessLevel: (@MainActor () -> AccessLevel?)?) async -> AutomaticExecution? {
         let canonical = WebToolProtocolEmulator.canonicalized(call)
         let tool = WebEmulatedTool(rawValue: canonical.name)
@@ -94,6 +94,6 @@ extension ProjectWebToolExecutor {
         if approved {
             return .result(await destination.execute(call, userApproved: true))
         }
-        return await destination.executeAutomatically(call, liveAccessLevel: liveAccessLevel)
+        return await destination.executeAutomatically(call, decision: decision, liveAccessLevel: liveAccessLevel)
     }
 }

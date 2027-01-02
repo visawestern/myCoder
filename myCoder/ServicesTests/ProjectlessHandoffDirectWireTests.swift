@@ -48,7 +48,11 @@ struct ProjectlessHandoffDirectWireTests {
     private final class Presenter: TurnApprovalPresenter {
         let assistantID: String
         var calls: [PendingToolApproval] = []
-        init(_ assistantID: String) { self.assistantID = assistantID }
+        let delegatesToolDecisions: Bool
+        init(_ assistantID: String, delegated: Bool = false) {
+            self.assistantID = assistantID
+            self.delegatesToolDecisions = delegated
+        }
         func presentApprovals(_ approvals: [PendingToolApproval], assistantID: String) {
             #expect(assistantID == self.assistantID)
             calls += approvals
@@ -154,8 +158,8 @@ struct ProjectlessHandoffDirectWireTests {
         }
     }
 
-    @Test("Actual Direct model writes once through an explicit selection; the next owner-bound model request reads the same physical file")
-    func sameChatSecondRead() async throws {
+    @Test("Actual Direct model writes once through an explicit selection; the next owner-bound model request reads the same physical file", arguments: [false, true])
+    func sameChatSecondRead(delegated: Bool) async throws {
         let f = try Fixture()
         defer { f.cleanup() }
         let firstAssistant = UUID().uuidString
@@ -180,7 +184,7 @@ struct ProjectlessHandoffDirectWireTests {
             f.phases.isActive(firstTurn) && handoff.permits($0)
         }
         executor.projectlessFirstWriteCompleted = { handoff.recordFirstWrite($0) }
-        let presenter = Presenter(firstAssistant)
+        let presenter = Presenter(firstAssistant, delegated: delegated)
         let first = LocalTurnToolRuntime(executor: executor, state: DirectTurnEngineState(), presenter: presenter,
             assistantID: firstAssistant, sessionID: f.a, projectRoot: f.home.path, agentMode: .build,
             accessLevel: { .askBeforeChanges }, phases: f.phases, turn: firstTurn)
@@ -192,7 +196,11 @@ struct ProjectlessHandoffDirectWireTests {
                 await MainActor.run { if case .finished = event { return }; _ = phases.receive(event, for: firstTurn) }
             }
         try #require(wrote == .finalAnswer && picks == ["first"])
-        try #require(presenter.calls.count == 1 && presenter.calls.first?.tool == "write_file")
+        if delegated {
+            try #require(presenter.calls.isEmpty)
+        } else {
+            try #require(presenter.calls.count == 1 && presenter.calls.first?.tool == "write_file")
+        }
         let path = try #require(handoff.path)
         let target = f.project.appendingPathComponent("first.html")
         let written = try #require(handoff.firstWrittenFile)
